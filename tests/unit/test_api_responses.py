@@ -135,6 +135,17 @@ def _db_error_app(orig: BaseException) -> FastAPI:
     return app
 
 
+def test_wrapped_postgresql_error_keeps_lock_timeout_response() -> None:
+    wrapped = RuntimeError("driver translated the error")
+    wrapped.__cause__ = pg_errors.LockNotAvailable("canceling statement due to lock timeout")
+    with TestClient(_db_error_app(wrapped), raise_server_exceptions=False) as client:
+        response = client.post("/v2/geocode")
+
+    assert response.status_code == 504
+    assert "waiting for a lock" in response.text
+    assert "driver translated the error" not in response.text
+
+
 @pytest.mark.parametrize(
     ("orig", "error_type", "message", "hint_marker"),
     [

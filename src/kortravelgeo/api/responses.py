@@ -11,6 +11,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import ORJSONResponse
+from kortravelcommon.pg_errors import pg_error_info
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -284,8 +285,10 @@ def _classify_operational_error(orig: BaseException | None) -> _DbErrorClass | N
     ``sqlstate=None``, so an error without a SQLSTATE failed outside a statement and counts as
     a connection failure unless its message says auth/permission or connection limit.
     """
-    sqlstate = _sqlstate(orig)
-    message = str(orig).lower() if orig is not None else ""
+    info = pg_error_info(orig) if orig is not None else None
+    sqlstate = info.sqlstate if info is not None else None
+    primary_message = info.message if info is not None else None
+    message = (primary_message or (str(orig) if orig is not None else "")).lower()
     if sqlstate == "57014":  # query_canceled: statement_timeout or pg_cancel_backend
         return _DB_STATEMENT_TIMEOUT if "statement timeout" in message else _DB_QUERY_CANCELED
     if sqlstate == "55P03":  # lock_not_available: lock_timeout
@@ -303,12 +306,6 @@ def _classify_operational_error(orig: BaseException | None) -> _DbErrorClass | N
     if sqlstate is None or sqlstate.startswith("08") or sqlstate in _SERVER_UNAVAILABLE_SQLSTATES:
         return _DB_CONNECTION_FAILED
     return None
-
-
-def _sqlstate(orig: BaseException | None) -> str | None:
-    # psycopg 3 exposes ``sqlstate``; psycopg2-style drivers use ``pgcode``.
-    value = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
-    return value if isinstance(value, str) and value else None
 
 
 def _validation_error_to_domain(exc: ValidationError) -> KorTravelGeoError:
