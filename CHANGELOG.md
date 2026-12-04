@@ -2,6 +2,10 @@
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.
 
+## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
+
+관리 UI에 Common UI 0.2.9, tokens 0.1.10, toast 0.1.9 정본을 적용했다. 수집 파이프라인의 ‘오류 로그만 보기’ 버튼은 켜짐 상태를 밝은 테마와 어두운 테마 모두에서 표시한다.
+
 ## 2026-11-28 — Dagster 실행과 서비스 제어
 
 Geo 관리자 화면의 수집 파이프라인 메뉴와 Dagster 조작 화면을 Common UI로 구성한다. 데몬 하트비트와 단계별 오류 로그를 확인하고, 실행의 즉시 취소를 요청하거나 실패한 실행을 처음부터 재실행할 수 있다. 적재와 복원 상태를 보유한 실행의 재실행은 해당 작업 화면에서 처리한다.
