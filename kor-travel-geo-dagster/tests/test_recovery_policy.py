@@ -7,7 +7,12 @@ from dagster import DagsterInstance, DagsterRunStatus
 from kortravelcommon.dagster import PROJECT_TAG
 
 from kortravelgeo_dagster.definitions import defs
-from kortravelgeo_dagster.recovery import LONG_JOBS, policy_for_job, schedule_eligible
+from kortravelgeo_dagster.recovery import (
+    LONG_JOBS,
+    SINGLE_PROCESS_JOBS,
+    policy_for_job,
+    schedule_eligible,
+)
 
 
 def test_only_read_only_verify_allows_infrastructure_retry() -> None:
@@ -22,10 +27,28 @@ def test_only_read_only_verify_allows_infrastructure_retry() -> None:
             assert int(job.tags["dagster/max_runtime"]) == (
                 86400 if job.name in LONG_JOBS else 21600
             )
+        if job.name in SINGLE_PROCESS_JOBS:
+            assert job.executor_def.name == "in_process"
+            continue
         assert job.executor_def.name == "multiprocess"
         result = job.executor_def.apply_config_mapping({"config": {}})
         assert result.success
         assert result.value["config"]["max_concurrent"] == 1
+
+
+def test_only_the_frequent_onramp_runs_in_one_process() -> None:
+    """in-process는 RetryPolicy 대기가 없는 짧은 job만. 나머지는 step 프로세스 격리를 유지한다."""
+    jobs = {job.name: job for job in defs.resolve_all_job_defs()}
+    assert {"scheduled_backup_run_due"} == SINGLE_PROCESS_JOBS
+    assert set(jobs) >= SINGLE_PROCESS_JOBS
+    for name in SINGLE_PROCESS_JOBS:
+        job = jobs[name]
+        for node in job.graph.iterate_op_defs():
+            policy = node.retry_policy
+            assert policy is None or not policy.delay, name
+        assert not job.op_retry_policy or not job.op_retry_policy.delay
+    assert {job.executor_def.name for name, job in jobs.items()
+            if name not in SINGLE_PROCESS_JOBS} == {"multiprocess"}
 
 
 def test_same_job_other_project_does_not_block_but_geo_does() -> None:

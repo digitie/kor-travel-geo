@@ -91,6 +91,11 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
 > 두 에이전트 병행 권장 순서·병행 운영 원칙(PR/리뷰 루프)은
 > [`docs/runbooks/agent-workflow.md`](runbooks/agent-workflow.md)를 본다.
 
+- [ ] **T-328** — 운영 `db_backup` 실패율 조사 (규모 S, 조사 먼저). 2026-12-12 운영 Dagster(읽기 전용, 14일)에서
+  `db_backup` run이 FAILURE 63·SUCCESS 13·CANCELED 1이었다. 실패 run은 실행 p50 42초·p95 55초로 일찍 끝났다(성공은
+  p50 6,183초). 실패 이벤트의 오류 종류·단계(adopt/pg_dump/업로드)·예약 run-due와의 관계를 분류하고, 재가동 순서(ADR-070
+  D5)와 맞는지 확인한다. Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
+
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch
 PostgreSQL DB를 구축하는 방향으로 완료했다. 상세 계획과 Task 분해는

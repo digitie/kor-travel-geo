@@ -6,6 +6,20 @@
 - UI 이미지 runtime 단계에 curl을 설치한다. Common frontend guard가 Node Dockerfile RUN에 npm·정적 script만 허용하므로 `kor-travel-geo-ui/docker/install-healthcheck-curl.sh`(`apk add --no-cache curl` + `curl --version`)를 COPY해 `sh`로 실행하고 지운다. UI 상태 점검 정본은 Manager Compose(`/login`, node 프로브)이며 Manager 쪽 전환은 별도다.
 - 시험: `tests/unit/test_image_curl_healthcheck.py`가 선언된 argv를 그대로 host curl로 실행한다 — 200/204/299 → 0, 302 → 47, 503 → 22, 잘린 본문 → 18, 1 MiB 초과 → 63, 정지 서버 → 28(5초 안), 닫힌 포트 → 7, stdout·stderr 비어 있음. 두 이미지의 runtime 단계 curl 설치도 확인한다. 옛 `http_health` 계약 시험 두 개는 지웠다.
 - 로컬 docker(`--network host`, `init: true`, PORT=14321): 선언된 HEALTHCHECK로 healthy, 서버 SIGSTOP → unhealthy(약 10초), SIGCONT → healthy, 서버 kill → tini와 함께 컨테이너 종료(137), `depends_on: service_healthy` 대기 동작 확인.
+## 2026-12-12 — 15분 백업 예약 onramp를 in-process executor로, Common py 0.1.0.dev5
+
+운영 Dagster(읽기 전용, 14일)에서 geo run 1,067개 중 975개가 15분 예약 onramp `scheduled_backup_run_due`(API run-due 호출 한 번)였다.
+표본 82개(14일에 고르게)의 이벤트 구간 p50/p90: run 시작 → step 자식 기동 시작 0.9/2.0초, step 자식 기동 16.7/22.9초,
+step 자식 기동 → step 시작(code location 재import·resource) 10.1/14.4초, op 본문 1.5/3.4초, step 성공 → run 성공 4.6/6.7초,
+run 시작 → 성공 34.0/45.3초. run마다 step 자식 프로세스 하나가 code location을 다시 import하는 데 약 27초를 썼다.
+이 job만 `kortravelcommon.dagster_runtime.SINGLE_PROCESS_EXECUTOR`로 돌린다(`recovery.SINGLE_PROCESS_JOBS`). RetryPolicy가 없어
+재시도 대기로 종료 요청이 막히는 경우가 없다. 백업·복원·적재·MV 교체·검증·복사·janitor는 실행 시간에 비해 기동 비용이 작고
+pg_dump 같은 자식 프로세스를 다루므로 기존 직렬 multiprocess를 유지한다.
+
+나머지 공용화 항목의 판단: 앱 소스 bytecode는 이미 있다 — 이미지가 non-editable `pip install --prefix`로 설치해 pip가 site-packages의
+`kortravelgeo`·`kortravelgeo_dagster`·`kortravelcommon`을 모두 컴파일했고(운영 컨테이너 .py 170·15·21개 = pyc 수, `definitions` pyc의 mtime·
+크기가 소스와 같다), stdlib은 `build_bytecode --stdlib`이 준비한다. Dagster code location은 Prometheus multiprocess를 쓰지 않는다
+(metrics는 API 단일 프로세스), 그래서 `prometheus_multiprocess`·`process_role`은 해당이 없다. Common 핀은 `py-v0.1.0.dev5`(#109 병합 커밋 `8216eeb`)다.
 
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 
