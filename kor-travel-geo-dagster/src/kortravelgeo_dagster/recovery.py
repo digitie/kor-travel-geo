@@ -9,6 +9,7 @@ from typing import Any
 from dagster import SensorDefinition, job, multiprocess_executor
 from kortravelcommon.dagster import RecoveryPolicy, has_active_run
 from kortravelcommon.dagster_recovery import native_incarnation_recovery_sensor
+from kortravelcommon.dagster_runtime import SINGLE_PROCESS_EXECUTOR
 from kortravelcommon.deadline import call_with_deadline
 
 PROJECT = "geo"
@@ -18,6 +19,15 @@ LOCATION_NAME = environ.get(
 LONG_JOBS = frozenset({"full_load_batch", "load_source", "db_restore", "backup_restore_drill"})
 IDEMPOTENT_RETRY_JOBS = frozenset({"backup_verify"})
 GEO_EXECUTOR = multiprocess_executor.configured({"max_concurrent": 1})
+# run 하나 = 프로세스 하나(in-process executor)로 도는 짧은 job. multiprocess executor는 run
+# worker 위에 step 자식 프로세스를 하나 더 띄워 code location을 다시 import한다. 15분 예약
+# onramp(API 호출 한 번, op 본문 p50 1.5초)는 14일 동안 geo run 1,067개 중 975개였고, run마다
+# step 자식 기동·import에 p50 약 27초(기동 16.7초 + step 시작까지 10.1초)를 썼다
+# (2026-12-12 운영 Dagster 이벤트, 표본 82). 장시간·비멱등이거나 pg_dump 같은 자식 프로세스를
+# 띄우는 job(백업·복원·적재·MV 교체)은 기동 비용이 실행 시간에 비해 작아 기존 step 프로세스
+# 격리와 종료 동작을 유지한다. RetryPolicy 대기가 있는 op는 넣지 않는다(in-process에서 재시도
+# 대기는 종료 요청을 막는다 — kortravelcommon.dagster_runtime).
+SINGLE_PROCESS_JOBS = frozenset({"scheduled_backup_run_due"})
 
 
 def native_recovery_sensors() -> list[SensorDefinition]:
@@ -54,12 +64,17 @@ def policy_for_job(name: str) -> RecoveryPolicy:
     )
 
 
+def executor_for_job(name: str) -> Any:
+    """짧은 onramp는 in-process, 나머지는 직렬 multiprocess(``SINGLE_PROCESS_JOBS``)."""
+    return SINGLE_PROCESS_EXECUTOR if name in SINGLE_PROCESS_JOBS else GEO_EXECUTOR
+
+
 def geo_job(*, name: str, tags: Mapping[str, str] | None = None, **kwargs: Any) -> Any:
     """각 직접 실행·예약·API 발화에도 같은 실행 상한과 메모리 예산을 적용한다."""
     return job(
         name=name,
         tags={**(tags or {}), **policy_for_job(name).tags(project=PROJECT, job_name=name)},
-        executor_def=GEO_EXECUTOR,
+        executor_def=executor_for_job(name),
         **kwargs,
     )
 

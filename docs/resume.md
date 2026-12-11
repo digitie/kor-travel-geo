@@ -1,3 +1,9 @@
+## 2026-12-12 — 15분 백업 예약 onramp in-process, Common py 0.1.0.dev5
+
+`scheduled_backup_run_due`(geo run의 91%)를 in-process executor로 돌려 run마다 step 자식 프로세스 기동·재import(p50 약 27초)를
+없앤다. 다른 job은 기존 직렬 multiprocess. Common 핀은 `py-v0.1.0.dev5`(#109 병합 커밋 `8216eeb`). 다음 한 작업: PR 병합 →
+code server 재빌드·배포 뒤 이 job의 run 시작 → 성공 p50(기준 34.0초)과 step 자식 이벤트 0건을 확인한다. [상세](journal.md)
+
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 
 관리 UI에 Common UI 0.2.9, tokens 0.1.10, toast 0.1.9 정본을 적용했다. 수집 파이프라인의 ‘오류 로그만 보기’ 버튼은 켜짐 상태를 밝은 테마와 어두운 테마 모두에서 표시한다. 자세한 출처는 [정본 산출물 채택](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)에 기록했다.
