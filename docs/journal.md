@@ -6,6 +6,7 @@
 - UI 이미지 runtime 단계에 curl을 설치한다. Common frontend guard가 Node Dockerfile RUN에 npm·정적 script만 허용하므로 `kor-travel-geo-ui/docker/install-healthcheck-curl.sh`(`apk add --no-cache curl` + `curl --version`)를 COPY해 `sh`로 실행하고 지운다. UI 상태 점검 정본은 Manager Compose(`/login`, node 프로브)이며 Manager 쪽 전환은 별도다.
 - 시험: `tests/unit/test_image_curl_healthcheck.py`가 선언된 argv를 그대로 host curl로 실행한다 — 200/204/299 → 0, 302 → 47, 503 → 22, 잘린 본문 → 18, 1 MiB 초과 → 63, 정지 서버 → 28(5초 안), 닫힌 포트 → 7, stdout·stderr 비어 있음. 두 이미지의 runtime 단계 curl 설치도 확인한다. 옛 `http_health` 계약 시험 두 개는 지웠다.
 - 로컬 docker(`--network host`, `init: true`, PORT=14321): 선언된 HEALTHCHECK로 healthy, 서버 SIGSTOP → unhealthy(약 10초), SIGCONT → healthy, 서버 kill → tini와 함께 컨테이너 종료(137), `depends_on: service_healthy` 대기 동작 확인.
+
 ## 2026-12-12 — 15분 백업 예약 onramp를 in-process executor로, Common py 0.1.0.dev5
 
 운영 Dagster(읽기 전용, 14일)에서 geo run 1,067개 중 975개가 15분 예약 onramp `scheduled_backup_run_due`(API run-due 호출 한 번)였다.
