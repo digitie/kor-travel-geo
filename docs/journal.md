@@ -11,7 +11,7 @@ pg_dump 같은 자식 프로세스를 다루므로 기존 직렬 multiprocess를
 나머지 공용화 항목의 판단: 앱 소스 bytecode는 이미 있다 — 이미지가 non-editable `pip install --prefix`로 설치해 pip가 site-packages의
 `kortravelgeo`·`kortravelgeo_dagster`·`kortravelcommon`을 모두 컴파일했고(운영 컨테이너 .py 170·15·21개 = pyc 수, `definitions` pyc의 mtime·
 크기가 소스와 같다), stdlib은 `build_bytecode --stdlib`이 준비한다. Dagster code location은 Prometheus multiprocess를 쓰지 않는다
-(metrics는 API 단일 프로세스), 그래서 `prometheus_multiprocess`·`process_role`은 해당이 없다. Common 핀은 PR #109 소스 `3acbe76`(py 0.1.0.dev5)다.
+(metrics는 API 단일 프로세스), 그래서 `prometheus_multiprocess`·`process_role`은 해당이 없다. Common 핀은 `py-v0.1.0.dev5`(#109 병합 커밋 `8216eeb`)다.
 
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 

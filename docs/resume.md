@@ -1,7 +1,7 @@
 ## 2026-12-12 — 15분 백업 예약 onramp in-process, Common py 0.1.0.dev5
 
 `scheduled_backup_run_due`(geo run의 91%)를 in-process executor로 돌려 run마다 step 자식 프로세스 기동·재import(p50 약 27초)를
-없앤다. 다른 job은 기존 직렬 multiprocess. Common 핀은 PR #109 소스 `3acbe76`. 다음 한 작업: Common 병합·발행 뒤 핀을 확인하고 병합 →
+없앤다. 다른 job은 기존 직렬 multiprocess. Common 핀은 `py-v0.1.0.dev5`(#109 병합 커밋 `8216eeb`). 다음 한 작업: PR 병합 →
 code server 재빌드·배포 뒤 이 job의 run 시작 → 성공 p50(기준 34.0초)과 step 자식 이벤트 0건을 확인한다. [상세](journal.md)
 
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
