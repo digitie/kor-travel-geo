@@ -1032,10 +1032,13 @@ class ScheduledBackupStatus(FrozenModel):
     keep_min: int
     retention_class: BackupRetentionClass = "scheduled"
     due: bool
-    reason: Literal["disabled", "in_progress", "due_initial", "due", "not_due"]
+    reason: Literal["disabled", "in_progress", "due_initial", "due", "not_due", "backoff"]
     in_progress: bool = False
     last_scheduled_at: datetime | None = None
     next_due_at: datetime | None = None
+    # T-328: failed scheduled attempts since the last non-failed one; ``backoff`` holds a
+    # due backup until 15 min / 1 h / 4 h after the latest of them.
+    consecutive_failures: int = 0
 
 
 class ScheduledBackupRunResult(FrozenModel):
