@@ -1,3 +1,14 @@
+## 2026-12-12 — T-328 db_backup 디스크 preflight 과대 추정으로 하루 63회 실패 (by claude)
+
+- 계기: 운영 Dagster(127.0.0.1:11002) 최근 14일 `db_backup` 실패 63·성공 13.
+- 사실(읽기 전용): 실패 63건은 **모두 2026-12-03 04:01~22:16 UTC 하루**에 몰려 있고 전부 같은 오류다 — `insufficient disk space for backup (db=48,957,126,335B x factor 1.3; free temp=56.7GB dest=56.7GB; same_fs=False)`. 15분 onramp가 실패 artifact를 due-check에서 빼므로 매 회 다시 enqueue해 1건의 공백이 63건이 됐다. 22:45 시도부터 성공했고 그 뒤 매일 성공이다. 실패 run의 op 본문은 1초 이내(실행 p50 42초는 Dagster 프로세스 기동), pg_dump까지 가지 않았다. 호스트 부하·OOM·잠금·RustFS·pg_dump 버전과 무관하다.
+- 원인 1(추정식): preflight가 dump·archive를 각각 `pg_database_size × 1.3` = 63.6GB로 잡았다. 실제 `serving-ready` 아카이브는 4.76GB(db 크기의 0.0973; 7~12월 40건 0.096~0.134) — 인덱스·MV 저장공간은 dump에 없고 `--format=directory`가 테이블 데이터를 gzip한다. 13배 과대 추정이라 NVMe 여유가 52~62GB이던 12-03에 정상 백업을 막았다(오늘 여유 199GB).
+- 원인 2(같은 FS 판정): 코드 서버의 temp(`/tmp/kor-travel-geo-backup`, overlay 루트)와 destination(bind mount)은 같은 NVMe인데 `st_dev`가 달라 `same_fs=False`였다. 그래서 dump+archive 합산 대신 각각 비교했다(설계보다 느슨).
+- 수정: `_query_backup_size_reference`가 같은 profile·MV 선택의 가장 최근 완료 백업(`size_bytes` 기록, available/expired/deleted)의 아카이브 크기와 manifest의 당시 db 크기를 읽고, 이후 db 증가율만큼 키운 값을 예상 아카이브로 쓴다(줄어든 경우는 그대로). 기준이 없으면 종전처럼 db 크기. temp·dest는 각각 `예상 × 1.3`. `disk_usage`의 total이 같고 free 차이가 1GiB 이하면 같은 FS로 보고 합산한다. 진행·오류 메시지에 `basis`·예상 아카이브·필요량을 싣는다. 운영 수치 적용 시 필요량 63.6GB(각각) → 약 12.4GB(합산).
+- 측정(운영, 읽기 전용, 9회): 새 기준 조회 p50 3.6ms·p95 15ms(Seq Scan 127행), 기존 `pg_database_size` p50 9.8ms. 백업 1회당 1번 실행.
+- 시험: 12-03 실측값 재현(db 기준 → 실패, 이전 백업 기준 → 통과·합산), 증가율 보정, 기준 없음·0 폴백, 실제 부족은 여전히 실패, usage 기반 FS 판정 5경우. 통합(postgis 18): 최신 완료·동일 shape만 고르고 failed/creating/다른 profile/MV 제외/db 크기 없음은 제외.
+- 남은 것: 실패 시 15분마다 재시도해 실패 run이 쌓이는 동작은 그대로 둔다(일시 오류 회복용). 디스크가 실제로 부족하면 여전히 실패한다 — NVMe 여유 감시는 운영 몫.
+
 ## 2026-12-12 — 15분 백업 예약 onramp를 in-process executor로, Common py 0.1.0.dev5
 
 운영 Dagster(읽기 전용, 14일)에서 geo run 1,067개 중 975개가 15분 예약 onramp `scheduled_backup_run_due`(API run-due 호출 한 번)였다.

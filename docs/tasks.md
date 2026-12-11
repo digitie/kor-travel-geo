@@ -51,6 +51,8 @@ main cae24c6, #573–580은 머지됐고 열린 Geo PR은 없었다. 운영자�
 
 ## 진행 중
 
+- [ ] **T-328** — 운영 `db_backup` 14일 실패 63건(12-03 하루, 디스크 preflight가 `pg_database_size × 1.3`으로 13배 과대 추정 + overlay/bind 같은 FS 오판) 정정. 최근 완료 백업 크기 기준 추정·usage 기반 같은 FS 판정. PR 리뷰·머지 → 배포 후 다음 scheduled 백업 진행 메시지에서 `basis=previous_backup` 확인. (Claude)
+
 ### T-290 — geo 독립 Dagster 오케스트레이션 이관 (epic)
 
 결정 [ADR-066](adr/066-geo-independent-dagster-orchestration.md), 구현 정본

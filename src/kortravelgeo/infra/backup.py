@@ -199,17 +199,25 @@ async def run_backup_job(
         _ensure_not_cancelled(cancel_event)
         if settings.backup_require_free_space_check:
             db_size_bytes = await _query_database_size_bytes(engine)
+            reference = await _query_backup_size_reference(
+                engine,
+                profile=req.profile,
+                include_materialized_views=req.include_materialized_views,
+            )
             estimate = estimate_backup_space_requirement(
                 db_size_bytes=db_size_bytes,
                 settings=settings,
                 temp_dir=settings.backup_temp_dir,
                 destination_dir=destination_dir,
+                reference=reference,
             )
             await progress(
                 progress=0.03,
                 stage="preflight",
                 message=(
                     f"disk preflight: db={format_bytes(db_size_bytes)} "
+                    f"예상 아카이브={format_bytes(estimate.expected_archive_bytes)}"
+                    f"({estimate.basis}) "
                     f"필요(temp/dest)={format_bytes(estimate.required_temp_bytes)}/"
                     f"{format_bytes(estimate.required_dest_bytes)} "
                     f"여유(temp/dest)={format_bytes(estimate.free_temp_bytes)}/"
@@ -219,7 +227,11 @@ async def run_backup_job(
             if not estimate.ok:
                 msg = (
                     "insufficient disk space for backup "
-                    f"(db={db_size_bytes}B x factor {settings.backup_space_safety_factor}; "
+                    f"(expected archive={estimate.expected_archive_bytes}B "
+                    f"basis={estimate.basis} db={db_size_bytes}B "
+                    f"x factor {settings.backup_space_safety_factor}; "
+                    f"required temp={estimate.required_temp_bytes}B "
+                    f"dest={estimate.required_dest_bytes}B; "
                     f"free temp={estimate.free_temp_bytes}B dest={estimate.free_dest_bytes}B; "
                     f"same_fs={estimate.same_filesystem}). "
                     "Set KTG_BACKUP_REQUIRE_FREE_SPACE_CHECK=false to override."
@@ -2778,21 +2790,48 @@ def _preflight_backup_tools() -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class BackupSpaceEstimate:
-    """Disk-space sufficiency estimate for a backup (T-228).
+class BackupSizeReference:
+    """Size of the most recent finished backup with the same dump shape (T-328).
 
-    Conservative: dump (temp) and archive (destination) are each estimated at
-    ``database_size_bytes x backup_space_safety_factor``. When temp and destination
-    share a filesystem, both coexist during ``tar`` so their requirements are summed.
+    ``archive_bytes`` is the final ``.tar.zst`` size and ``db_size_bytes`` the
+    ``pg_database_size`` recorded in that backup's manifest. Their ratio is the observed
+    dump/database ratio (odroid 2026-07~12: 0.096~0.134 for ``serving-ready``), far below
+    the old ``db_size x factor`` assumption — indexes and MV storage are not dumped and
+    ``pg_dump --format=directory`` compresses table data.
+    """
+
+    archive_bytes: int
+    db_size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class BackupSpaceEstimate:
+    """Disk-space sufficiency estimate for a backup (T-228, T-328).
+
+    ``expected_archive_bytes`` comes from the most recent finished backup of the same shape,
+    scaled by database growth since then (``basis="previous_backup"``). With no usable
+    reference it falls back to the whole ``pg_database_size`` (``basis="database_size"``),
+    which overestimates a compressed dump roughly tenfold but is safe for a first backup.
+    The dump directory (temp) and the archive (destination) are each budgeted at
+    ``expected_archive_bytes x backup_space_safety_factor`` — the gzip-compressed directory
+    dump and its zstd tar are about the same size. When temp and destination share a
+    filesystem, both coexist during ``tar`` so their requirements are summed.
     """
 
     db_size_bytes: int
+    expected_archive_bytes: int
+    basis: str
     required_temp_bytes: int
     required_dest_bytes: int
     free_temp_bytes: int
     free_dest_bytes: int
     same_filesystem: bool
     ok: bool
+
+
+# Two ``disk_usage`` readings of one filesystem taken back to back can differ by whatever
+# other writers did in between; this is the drift still treated as "the same free figure".
+_SAME_FS_FREE_TOLERANCE_BYTES = 1024**3
 
 
 def _existing_ancestor(path: Path) -> Path:
@@ -2810,27 +2849,66 @@ def _same_filesystem(a: Path, b: Path) -> bool:
         return a == b
 
 
+def _usage_looks_like_same_filesystem(
+    *, temp_total: int, temp_free: int, dest_total: int, dest_free: int
+) -> bool:
+    """Same total size and (almost) the same free bytes → treat as one filesystem (T-328).
+
+    ``st_dev`` misses this case in a container: the default temp dir lives on the overlay
+    root while the destination is a bind mount, so the device ids differ even though both
+    are the same NVMe filesystem (odroid: identical total/free on every failed preflight,
+    ``same_fs=False``). Erring towards "same" only makes the check stricter.
+    """
+    return (
+        temp_total > 0
+        and temp_total == dest_total
+        and abs(temp_free - dest_free) <= _SAME_FS_FREE_TOLERANCE_BYTES
+    )
+
+
+def _expected_archive_bytes(
+    db_size_bytes: int, reference: BackupSizeReference | None
+) -> tuple[int, str]:
+    if reference is None or reference.archive_bytes <= 0 or reference.db_size_bytes <= 0:
+        return db_size_bytes, "database_size"
+    # Scale by growth only: a database that shrank since the reference keeps the reference
+    # size (a smaller dump is not something to bet free space on).
+    growth = max(1.0, db_size_bytes / reference.db_size_bytes)
+    return int(reference.archive_bytes * growth), "previous_backup"
+
+
 def estimate_backup_space_requirement(
     *,
     db_size_bytes: int,
     settings: Settings,
     temp_dir: Path,
     destination_dir: Path,
+    reference: BackupSizeReference | None = None,
 ) -> BackupSpaceEstimate:
     factor = settings.backup_space_safety_factor
-    required_temp = int(db_size_bytes * factor)
-    required_dest = int(db_size_bytes * factor)
+    expected_archive, basis = _expected_archive_bytes(db_size_bytes, reference)
+    required_temp = int(expected_archive * factor)
+    required_dest = int(expected_archive * factor)
     temp_anchor = _existing_ancestor(temp_dir)
     dest_anchor = _existing_ancestor(destination_dir)
-    free_temp = shutil.disk_usage(temp_anchor).free
-    free_dest = shutil.disk_usage(dest_anchor).free
-    same_fs = _same_filesystem(temp_anchor, dest_anchor)
+    temp_usage = shutil.disk_usage(temp_anchor)
+    dest_usage = shutil.disk_usage(dest_anchor)
+    free_temp = temp_usage.free
+    free_dest = dest_usage.free
+    same_fs = _same_filesystem(temp_anchor, dest_anchor) or _usage_looks_like_same_filesystem(
+        temp_total=temp_usage.total,
+        temp_free=free_temp,
+        dest_total=dest_usage.total,
+        dest_free=free_dest,
+    )
     if same_fs:
-        ok = free_temp >= required_temp + required_dest
+        ok = min(free_temp, free_dest) >= required_temp + required_dest
     else:
         ok = free_temp >= required_temp and free_dest >= required_dest
     return BackupSpaceEstimate(
         db_size_bytes=db_size_bytes,
+        expected_archive_bytes=expected_archive,
+        basis=basis,
         required_temp_bytes=required_temp,
         required_dest_bytes=required_dest,
         free_temp_bytes=free_temp,
@@ -2838,6 +2916,45 @@ def estimate_backup_space_requirement(
         same_filesystem=same_fs,
         ok=ok,
     )
+
+
+async def _query_backup_size_reference(
+    engine: AsyncEngine, *, profile: str, include_materialized_views: bool
+) -> BackupSizeReference | None:
+    """Newest finished db_backup with the same profile/MV choice, or ``None`` (T-328).
+
+    Only rows with a recorded ``size_bytes`` (i.e. the archive was finalized) count; the
+    file itself may since have expired or been deleted — its size is still a valid sample.
+    """
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    """
+SELECT size_bytes,
+       (manifest -> 'database' ->> 'database_size_bytes')::bigint AS db_size_bytes
+  FROM ops.artifacts
+ WHERE artifact_type = :artifact_type
+   AND size_bytes IS NOT NULL
+   AND state IN ('available', 'expired', 'deleted')
+   AND manifest -> 'backup' ->> 'profile' = :profile
+   AND COALESCE((manifest -> 'backup' ->> 'include_materialized_views')::boolean, true)
+       = :include_mv
+   AND manifest -> 'database' ->> 'database_size_bytes' IS NOT NULL
+ ORDER BY created_at DESC
+ LIMIT 1
+"""
+                ),
+                {
+                    "artifact_type": BACKUP_ARTIFACT_TYPE,
+                    "profile": profile,
+                    "include_mv": include_materialized_views,
+                },
+            )
+        ).first()
+    if row is None:
+        return None
+    return BackupSizeReference(archive_bytes=int(row[0]), db_size_bytes=int(row[1]))
 
 
 async def _query_database_size_bytes(engine: AsyncEngine) -> int:
