@@ -1,4 +1,4 @@
-- [/] H1-B — Common 고정을 #111 head 9c2952e(heartbeat)로(Draft). Common #111 머지 후 재고정 필요, code-server command·healthcheck는 Manager.
+- [/] H1-B — Common 고정을 #111 head 291cc6d(heartbeat)로(Draft). Common #111 머지 후 재고정 필요, code-server command·healthcheck는 Manager.
 - [/] Pinvi650 — 공식 원천/실제COPY·MV·HTTP·두브라우저 WSL증거 완료, 최종리뷰·CI후Geo623머지. 운영0건원인은미확정이며동일endpoint/worker·DB/MV·요청입력의최종prod대조는Claude담당; 실제확인전이슈열림.
 # tasks.md — 백로그
 
