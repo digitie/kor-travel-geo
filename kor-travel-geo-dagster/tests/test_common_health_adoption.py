@@ -16,7 +16,7 @@ import pytest
 from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COMMON_COMMIT = "8216eeb4007eef8d34cf882d1e8af6a63d979650"
+_COMMON_COMMIT = "9c2952e01ecdd699a1faee9051d8d7ade8e2138a"
 
 
 def test_dagster_package_installs_exact_common_with_explicit_grpc_extra() -> None:
@@ -52,6 +52,10 @@ def test_installed_common_is_the_declared_commit() -> None:
     direct_url = json.loads(distribution.read_text("direct_url.json") or "{}")
     assert direct_url["vcs_info"]["commit_id"] == _COMMON_COMMIT
     assert distribution.locate_file("kortravelcommon/grpc_health.py").is_file()
+    # H1: code-server는 heartbeat 래퍼로 serving 경로를 프로세스 안에서 점검하고 Docker는
+    # 파일 신선도(find -mmin)만 본다. 래퍼와 Dagster probe가 이미지에 있어야 한다.
+    assert distribution.locate_file("kortravelcommon/heartbeat.py").is_file()
+    assert distribution.locate_file("kortravelcommon/dagster_heartbeat.py").is_file()
 
 
 _BLOCK_HEAVY = """
@@ -156,3 +160,34 @@ assert kortravelgeo.AsyncAddressClient.__name__ == "AsyncAddressClient"
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == result.stderr == ""
+
+
+_HEARTBEAT_HEALTHCHECK = ["find", "{file}", "-mmin", "+2", "-exec", "false", "{}", "+"]
+
+
+@pytest.mark.parametrize(("age_seconds", "expected"), [(0, 0), (180, 1), (None, 1)])
+def test_heartbeat_file_freshness_contract(
+    tmp_path: Path, age_seconds: int | None, expected: int,
+) -> None:
+    """Manager code-server healthcheck(find -mmin)와 Common `heartbeat check`의 판정이 같다."""
+    import shutil
+    import time
+
+    find = shutil.which("find")
+    if find is None:
+        pytest.skip("GNU find가 없다")
+    beat = tmp_path / "kt-heartbeat"
+    if age_seconds is not None:
+        beat.write_text("ok")
+        stamp = time.time() - age_seconds
+        os.utime(beat, (stamp, stamp))
+    argv = [find if word == "find" else word.replace("{file}", str(beat))
+            for word in _HEARTBEAT_HEALTHCHECK]
+    found = subprocess.run(argv, capture_output=True, text=True, timeout=5, check=False)
+    assert (found.returncode != 0) == bool(expected)
+    checked = subprocess.run(
+        [sys.executable, "-I", "-m", "kortravelcommon.heartbeat", "check",
+         "--file", str(beat), "--max-age", "120"],
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    assert checked.returncode == expected
