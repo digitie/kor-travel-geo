@@ -5,6 +5,10 @@
 failed 63 scheduled backups in a row. The JSONB predicates (profile, MV choice, recorded db size)
 and the "finished archives only" filter are what this checks — a mock cannot.
 
+It also covers the two other T-328 inputs: whether the newest settled backup failed past
+the preflight (forces the whole-db budget) and the failed-scheduled-attempt count that drives
+the run-due backoff.
+
 Run with a disposable scratch database that has the geo schema (`ktgctl init-db`)::
 
     KTG_TEST_PG_DSN=postgresql+psycopg://<user>:<password>@127.0.0.1:<port>/kor_travel_geo_test \
@@ -23,7 +27,12 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import text
 
-from kortravelgeo.infra.backup import BackupSizeReference, _query_backup_size_reference
+from kortravelgeo.infra.backup import (
+    BackupSizeReference,
+    _last_backup_failed_after_preflight,
+    _query_backup_size_reference,
+)
+from kortravelgeo.infra.backup_schedule import _scheduled_failures_since
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
@@ -71,6 +80,7 @@ async def _insert(
     profile: str = "serving-ready",
     include_mv: bool | None = True,
     db_size_bytes: int | None = 48_000_000_000,
+    failure: dict[str, object] | None = None,
 ) -> None:
     backup: dict[str, object] = {"profile": profile}
     if include_mv is not None:
@@ -78,6 +88,8 @@ async def _insert(
     manifest: dict[str, object] = {"backup": backup}
     if db_size_bytes is not None:
         manifest["database"] = {"database_size_bytes": db_size_bytes}
+    if failure is not None:  # run_backup_job replaces the manifest on failure
+        manifest = dict(failure)
     async with engine.begin() as conn:
         await conn.execute(
             text(
@@ -176,3 +188,66 @@ async def test_no_matching_backup_returns_none(engine: AsyncEngine) -> None:
         engine, profile="no-such-profile", include_materialized_views=True
     )
     assert ref is None
+
+
+@pytest.mark.asyncio
+async def test_failure_past_preflight_is_detected_only_when_newest(engine: AsyncEngine) -> None:
+    await _insert(
+        engine,
+        created_at=_BASE,
+        state="failed",
+        size_bytes=None,
+        failure={"error": "pg_dump: No space left on device", "failure_stage": "execution"},
+    )
+    # The current attempt's own artifact is 'creating' and must be ignored.
+    await _insert(engine, created_at=_BASE + timedelta(hours=1), state="creating", size_bytes=None)
+    assert await _last_backup_failed_after_preflight(engine) is True
+
+    # A preflight failure on top is not an ENOSPC signal.
+    await _insert(
+        engine,
+        created_at=_BASE + timedelta(hours=2),
+        state="failed",
+        size_bytes=None,
+        failure={"error": "insufficient disk space", "failure_stage": "preflight"},
+    )
+    assert await _last_backup_failed_after_preflight(engine) is False
+
+    # Nor is an operator cancel mid-dump.
+    await _insert(
+        engine,
+        created_at=_BASE + timedelta(hours=3),
+        state="failed",
+        size_bytes=None,
+        failure={"error": "cancelled", "failure_stage": "execution"},
+    )
+    assert await _last_backup_failed_after_preflight(engine) is False
+
+    # A success clears it.
+    await _insert(
+        engine,
+        created_at=_BASE + timedelta(hours=4),
+        state="failed",
+        size_bytes=None,
+        failure={"error": "boom", "failure_stage": "execution"},
+    )
+    assert await _last_backup_failed_after_preflight(engine) is True
+    await _insert(engine, created_at=_BASE + timedelta(hours=5), state="available", size_bytes=10)
+    assert await _last_backup_failed_after_preflight(engine) is False
+
+
+@pytest.mark.asyncio
+async def test_scheduled_failures_are_counted_since_the_last_good_one(engine: AsyncEngine) -> None:
+    good = _BASE + timedelta(days=1)
+    await _insert(engine, created_at=_BASE, state="failed", size_bytes=None)  # before → ignored
+    await _insert(engine, created_at=good, state="available", size_bytes=10)
+    for minutes in (15, 30, 45):
+        await _insert(
+            engine, created_at=good + timedelta(minutes=minutes), state="failed", size_bytes=None
+        )
+    count, last = await _scheduled_failures_since(engine, good)
+    assert count == 3
+    assert last == good + timedelta(minutes=45)
+
+    count_all, _ = await _scheduled_failures_since(engine, None)
+    assert count_all >= 4  # no good backup yet → every failed scheduled attempt counts

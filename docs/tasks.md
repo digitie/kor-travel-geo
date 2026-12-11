@@ -51,7 +51,6 @@ main cae24c6, #573–580은 머지됐고 열린 Geo PR은 없었다. 운영자�
 
 ## 진행 중
 
-- [ ] **T-328** — 운영 `db_backup` 14일 실패 63건(12-03 하루, 디스크 preflight가 `pg_database_size × 1.3`으로 13배 과대 추정 + overlay/bind 같은 FS 오판) 정정. 최근 완료 백업 크기 기준 추정·usage 기반 같은 FS 판정. PR 리뷰·머지 → 배포 후 다음 scheduled 백업 진행 메시지에서 `basis=previous_backup` 확인. (Claude)
 
 ### T-290 — geo 독립 Dagster 오케스트레이션 이관 (epic)
 
@@ -92,10 +91,13 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
 > 두 에이전트 병행 권장 순서·병행 운영 원칙(PR/리뷰 루프)은
 > [`docs/runbooks/agent-workflow.md`](runbooks/agent-workflow.md)를 본다.
 
-- [ ] **T-328** — 운영 `db_backup` 실패율 조사 (규모 S, 조사 먼저). 2026-12-12 운영 Dagster(읽기 전용, 14일)에서
-  `db_backup` run이 FAILURE 63·SUCCESS 13·CANCELED 1이었다. 실패 run은 실행 p50 42초·p95 55초로 일찍 끝났다(성공은
-  p50 6,183초). 실패 이벤트의 오류 종류·단계(adopt/pg_dump/업로드)·예약 run-due와의 관계를 분류하고, 재가동 순서(ADR-070
-  D5)와 맞는지 확인한다. Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
+- [ ] **T-328** — 운영 `db_backup` 실패율 조사·수정 (규모 S, Claude). 2026-12-12 운영 Dagster(읽기 전용, 14일)
+  `db_backup` FAILURE 63·SUCCESS 13·CANCELED 1. **조사 완료**: 실패 63건은 12-03 하루, 전부 디스크 preflight 거부
+  (`pg_database_size × 1.3` = 63.6GB 요구 vs 실제 아카이브 4.76GB, overlay/bind 같은 FS 오판) — pg_dump·업로드 단계 실패
+  없음, 호스트 부하와 무관. 15분 run-due가 실패 artifact를 건너뛰어 1건 공백이 63건이 됐다. **수정 PR #664**: 예상치
+  max(최근 완료 백업 × 증가율, db × 0.2)·실행 중 실패 뒤 db 전체·남길 여유 max(20GiB, 2%)·usage 기반 같은 FS·scheduled
+  backoff 15분→1시간→4시간. 남은 것: 리뷰·머지 → 배포 후 다음 scheduled 백업의 `disk preflight` 메시지 확인.
+  Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
 
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch

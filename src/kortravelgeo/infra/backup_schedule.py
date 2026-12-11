@@ -9,8 +9,10 @@ an *idempotent* due-check: an external cron periodically hits
 The decision (`decide_scheduled_backup`) is a pure function so the policy is unit-tested
 without a database. `resolve_scheduled_backup_status` resolves the two DB inputs it needs:
 
-1. the most recent **non-failed** ``retention_class='scheduled'`` backup artifact, and
-2. whether a scheduled backup job is currently ``queued``/``running``.
+1. the most recent **non-failed** ``retention_class='scheduled'`` backup artifact,
+2. whether a scheduled backup job is currently ``queued``/``running``, and
+
+3. how many scheduled attempts failed since (1), and when the latest one was (T-328).
 
 (2) closes the enqueue→worker-start window where the artifact does not exist yet, so two
 near-simultaneous triggers cannot both decide "due" and double-enqueue. The router additionally
@@ -31,6 +33,22 @@ from kortravelgeo.settings import Settings
 
 SCHEDULED_RETENTION_CLASS = "scheduled"
 
+# T-328: wait after the n-th consecutive failed scheduled attempt (the last entry repeats).
+# Failed artifacts do not count as "last scheduled", so without this a persistent failure
+# was re-enqueued by every 15-minute run-due call (odroid 2026-12-03: 63 failed runs) — and
+# a failure past the preflight would repeat a full dump each time.
+SCHEDULED_FAILURE_BACKOFF: tuple[timedelta, ...] = (
+    timedelta(minutes=15),
+    timedelta(hours=1),
+    timedelta(hours=4),
+)
+
+
+def scheduled_failure_backoff(consecutive_failures: int) -> timedelta:
+    """Wait after ``consecutive_failures`` (>= 1) failed scheduled attempts in a row."""
+    index = min(consecutive_failures, len(SCHEDULED_FAILURE_BACKOFF)) - 1
+    return SCHEDULED_FAILURE_BACKOFF[max(index, 0)]
+
 
 def decide_scheduled_backup(
     *,
@@ -40,12 +58,16 @@ def decide_scheduled_backup(
     interval_hours: float,
     keep_min: int,
     now: datetime,
+    consecutive_failures: int = 0,
+    last_failed_at: datetime | None = None,
 ) -> ScheduledBackupStatus:
     """Pure policy: should a scheduled backup be enqueued at ``now``?
 
-    Order of precedence: disabled → in-progress → never-run (due) → interval elapsed.
-    ``next_due_at`` is ``last_scheduled_at + interval`` (``None`` if none has ever run);
-    the ``due`` flag already encodes whether ``now`` has reached it.
+    Order of precedence: disabled → in-progress → never-run (due) → interval elapsed, and
+    a due backup is held back (``backoff``) until ``scheduled_failure_backoff`` has passed
+    since the latest of ``consecutive_failures`` failed attempts (T-328).
+    ``next_due_at`` is ``last_scheduled_at + interval`` (``None`` if none has ever run), or
+    the end of the backoff; the ``due`` flag already encodes whether ``now`` has reached it.
     """
     interval = timedelta(hours=interval_hours)
     next_due_at = last_scheduled_at + interval if last_scheduled_at is not None else None
@@ -61,17 +83,23 @@ def decide_scheduled_backup(
             in_progress=has_active_scheduled_job,
             last_scheduled_at=last_scheduled_at,
             next_due_at=next_due_at,
+            consecutive_failures=consecutive_failures,
         )
 
     if not enabled:
         return status(due=False, reason="disabled")
     if has_active_scheduled_job:
         return status(due=False, reason="in_progress")
+    if last_scheduled_at is not None and now < next_due_at:  # type: ignore[operator]
+        return status(due=False, reason="not_due")
+    if consecutive_failures > 0 and last_failed_at is not None:
+        retry_at = last_failed_at + scheduled_failure_backoff(consecutive_failures)
+        if now < retry_at:
+            next_due_at = retry_at
+            return status(due=False, reason="backoff")
     if last_scheduled_at is None:
         return status(due=True, reason="due_initial")
-    if now >= next_due_at:  # type: ignore[operator]
-        return status(due=True, reason="due")
-    return status(due=False, reason="not_due")
+    return status(due=True, reason="due")
 
 
 def scheduled_backup_payload(settings: Settings) -> dict[str, Any]:
@@ -110,6 +138,36 @@ SELECT created_at
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+async def _scheduled_failures_since(
+    engine: AsyncEngine, since: datetime | None
+) -> tuple[int, datetime | None]:
+    """(count, latest created_at) of failed scheduled backups newer than ``since`` (T-328)."""
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    """
+SELECT count(*) AS failures, max(created_at) AS last_failed_at
+  FROM ops.artifacts
+ WHERE artifact_type = :artifact_type
+   AND retention_class = :retention_class
+   AND state = 'failed'
+   AND (CAST(:since AS timestamptz) IS NULL OR created_at > CAST(:since AS timestamptz))
+"""
+                ),
+                {
+                    "artifact_type": BACKUP_ARTIFACT_TYPE,
+                    "retention_class": SCHEDULED_RETENTION_CLASS,
+                    "since": since,
+                },
+            )
+        ).one()
+    last_failed_at = row.last_failed_at
+    if isinstance(last_failed_at, datetime) and last_failed_at.tzinfo is None:
+        last_failed_at = last_failed_at.replace(tzinfo=UTC)
+    return int(row.failures or 0), last_failed_at if isinstance(last_failed_at, datetime) else None
+
+
 async def _has_active_scheduled_backup_job(engine: AsyncEngine) -> bool:
     """True if a scheduled backup job is currently queued or running."""
     async with engine.connect() as conn:
@@ -142,6 +200,7 @@ async def resolve_scheduled_backup_status(
     effective_now = now if isinstance(now, datetime) else datetime.now(UTC)
     last_scheduled_at = await _last_scheduled_backup_at(engine)
     has_active = await _has_active_scheduled_backup_job(engine)
+    failures, last_failed_at = await _scheduled_failures_since(engine, last_scheduled_at)
     return decide_scheduled_backup(
         enabled=settings.backup_schedule_enabled,
         last_scheduled_at=last_scheduled_at,
@@ -149,4 +208,6 @@ async def resolve_scheduled_backup_status(
         interval_hours=settings.backup_schedule_interval_hours,
         keep_min=settings.backup_retention_keep_min,
         now=effective_now,
+        consecutive_failures=failures,
+        last_failed_at=last_failed_at,
     )

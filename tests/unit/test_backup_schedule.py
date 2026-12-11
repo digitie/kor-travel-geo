@@ -10,10 +10,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from kortravelgeo.infra.backup_schedule import (
     SCHEDULED_RETENTION_CLASS,
     decide_scheduled_backup,
     scheduled_backup_payload,
+    scheduled_failure_backoff,
 )
 from kortravelgeo.settings import Settings
 
@@ -93,3 +96,80 @@ def test_payload_tags_scheduled_retention_class() -> None:
     assert payload["retention_class"] == SCHEDULED_RETENTION_CLASS
     # default profile is preserved so a scheduled backup is serving-ready by default
     assert payload["profile"] == "serving-ready"
+
+
+# --- T-328: failed scheduled attempts back off 15 min → 1 h → 4 h -----------------------
+
+
+@pytest.mark.parametrize(
+    ("failures", "expected"),
+    [
+        (1, timedelta(minutes=15)),
+        (2, timedelta(hours=1)),
+        (3, timedelta(hours=4)),
+        (63, timedelta(hours=4)),
+    ],
+)
+def test_failure_backoff_steps(failures: int, expected: timedelta) -> None:
+    assert scheduled_failure_backoff(failures) == expected
+
+
+def test_due_backup_waits_out_the_backoff_after_failures() -> None:
+    status = _decide(
+        last_scheduled_at=_NOW - timedelta(days=2),
+        consecutive_failures=2,
+        last_failed_at=_NOW - timedelta(minutes=30),
+    )
+    assert status.due is False
+    assert status.reason == "backoff"
+    assert status.consecutive_failures == 2
+    assert status.next_due_at == _NOW + timedelta(minutes=30)  # failed + 1 h
+
+
+def test_backoff_elapsed_is_due_again() -> None:
+    status = _decide(
+        last_scheduled_at=_NOW - timedelta(days=2),
+        consecutive_failures=3,
+        last_failed_at=_NOW - timedelta(hours=4),
+    )
+    assert status.due is True
+    assert status.reason == "due"
+
+
+def test_backoff_also_holds_the_initial_backup() -> None:
+    status = _decide(
+        last_scheduled_at=None,
+        consecutive_failures=1,
+        last_failed_at=_NOW - timedelta(minutes=5),
+    )
+    assert status.reason == "backoff"
+    assert status.next_due_at == _NOW + timedelta(minutes=10)
+
+
+def test_odroid_20261203_retry_storm_is_bounded() -> None:
+    """63 failures in 18 h at 15-minute retries; with backoff the same day allows ~7."""
+    start = datetime(2026, 12, 3, 4, 0, tzinfo=UTC)
+    end = datetime(2026, 12, 3, 22, 30, tzinfo=UTC)
+    now, failures, last_failed_at, attempts = start, 0, None, 0
+    while now < end:
+        status = _decide(
+            last_scheduled_at=start - timedelta(days=1, hours=1),
+            consecutive_failures=failures,
+            last_failed_at=last_failed_at,
+            now=now,
+        )
+        if status.due:  # every attempt fails the preflight that day
+            attempts += 1
+            failures += 1
+            last_failed_at = now
+        now += timedelta(minutes=15)
+    assert attempts <= 7
+
+
+def test_not_due_wins_over_backoff_inside_the_interval() -> None:
+    status = _decide(
+        last_scheduled_at=_NOW - timedelta(hours=1),
+        consecutive_failures=1,
+        last_failed_at=_NOW - timedelta(minutes=1),
+    )
+    assert status.reason == "not_due"
