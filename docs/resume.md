@@ -1,3 +1,7 @@
+## 2026-12-12 — 상태 점검 curl 전환 (H1)
+
+API 이미지 HEALTHCHECK가 Python 대신 curl로 `/v1/healthz`를 확인한다(2xx만 통과, redirect 실패, 4초·1 MiB 상한). UI 이미지에는 운영 Compose의 curl 점검을 위해 curl을 설치했다. Manager Compose의 명시 healthcheck가 이미지 값보다 우선하므로 운영 적용은 Manager PR과 재배포 뒤다. 상세는 [작업 기록](journal.md).
+
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 
 관리 UI에 Common UI 0.2.9, tokens 0.1.10, toast 0.1.9 정본을 적용했다. 수집 파이프라인의 ‘오류 로그만 보기’ 버튼은 켜짐 상태를 밝은 테마와 어두운 테마 모두에서 표시한다. 자세한 출처는 [정본 산출물 채택](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)에 기록했다.

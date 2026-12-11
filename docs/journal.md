@@ -1,3 +1,12 @@
+## 2026-12-12 — 상태 점검을 interpreter 대신 curl로 (H1, by claude)
+
+- 계기: Docker 상태 점검이 매번 새 Python/Node interpreter를 띄운다. odroid(ARM 4코어)·n150이 바쁠 때 점검 자체가 시간 초과해 건강한 서비스를 unhealthy로 표시했다. 로컬 x86 점검 1회 CPU(30회 평균): `python -I -m kortravelcommon.http_health` 25.8 ms, `node -e` 29.5 ms, curl 5.9 ms.
+- API 이미지 HEALTHCHECK를 Common `http_health`에서 curl로 바꿨다. 인자는 transport #372와 같다: 2xx만 통과, redirect는 실패(`--location --max-redirs 0` → exit 47), 응답 1 MiB 상한, 전체 4초, 프록시 환경 무시, 출력 없음. interval 30s·timeout 5s·retries 12·start-period 30s는 그대로다. API 이미지는 이미 apt로 curl을 설치하므로 크기 변화가 없다.
+- 포트는 CMD와 같은 `${PORT:-12501}`을 따른다. 이 값을 펼치려고 `sh -c "exec curl …"`을 남겼다. dash는 변수만 펼친 뒤 curl로 대체되며, python:3.13 컨테이너에서 30회 평균 점검 CPU는 curl 직접 10.2 ms, `sh -c exec curl` 12.1 ms, 기존 Manager의 `python -c urllib` 90.9 ms였다. 운영 Manager는 PORT를 `KOR_TRAVEL_GEO_API_CONTAINER_PORT`로 바꿀 수 있어 고정 포트 exec는 그 설정에서 오판한다.
+- UI 이미지 runtime 단계에 curl을 설치한다. Common frontend guard가 Node Dockerfile RUN에 npm·정적 script만 허용하므로 `kor-travel-geo-ui/docker/install-healthcheck-curl.sh`(`apk add --no-cache curl` + `curl --version`)를 COPY해 `sh`로 실행하고 지운다. UI 상태 점검 정본은 Manager Compose(`/login`, node 프로브)이며 Manager 쪽 전환은 별도다.
+- 시험: `tests/unit/test_image_curl_healthcheck.py`가 선언된 argv를 그대로 host curl로 실행한다 — 200/204/299 → 0, 302 → 47, 503 → 22, 잘린 본문 → 18, 1 MiB 초과 → 63, 정지 서버 → 28(5초 안), 닫힌 포트 → 7, stdout·stderr 비어 있음. 두 이미지의 runtime 단계 curl 설치도 확인한다. 옛 `http_health` 계약 시험 두 개는 지웠다.
+- 로컬 docker(`--network host`, `init: true`, PORT=14321): 선언된 HEALTHCHECK로 healthy, 서버 SIGSTOP → unhealthy(약 10초), SIGCONT → healthy, 서버 kill → tini와 함께 컨테이너 종료(137), `depends_on: service_healthy` 대기 동작 확인.
+
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 
 관리 UI에 Common UI 0.2.9, tokens 0.1.10, toast 0.1.9 정본을 적용했다. 수집 파이프라인의 ‘오류 로그만 보기’ 버튼은 켜짐 상태를 밝은 테마와 어두운 테마 모두에서 표시한다. 자세한 출처는 [정본 산출물 채택](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)에 기록했다.
