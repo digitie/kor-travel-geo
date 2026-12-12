@@ -30,15 +30,15 @@ test.describe("LIVE admin read-only", () => {
       "Live full-stack test — run with LIVE_E2E=1 and the stack up (DB+API+UI)"
     );
     await loginLiveAdmin(request);
-    await loginLiveAdminPage(page, "/admin/ops");
+    await loginLiveAdminPage(page, "/admin/ops/x/history");
   });
 
   test("/admin/ops renders the Ops console and Serving Releases table", async ({ page }) => {
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
-    // 상단 바 h1("지오 - 페이지")은 lib/admin-pages.ts(ADMIN_PAGES.ops.title)와 동기.
+    // 상단 바 h1("지오 - 페이지")은 lib/admin-pages.ts(ADMIN_PAGES.opsHistory.title)와 동기.
     await expect(
-      page.getByRole("heading", { name: adminPageHeading(ADMIN_PAGES.ops.title), exact: true })
+      page.getByRole("heading", { name: adminPageHeading(ADMIN_PAGES.opsHistory.title), exact: true })
     ).toBeVisible({
       timeout: TIMEOUT
     });

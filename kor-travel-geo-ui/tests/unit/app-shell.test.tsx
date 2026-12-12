@@ -47,11 +47,34 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(links[0]).toBe(ADMIN_PAGES.home.title);
     expect(links.slice(1, 5)).toEqual(["Geocode", "Reverse", "Normalize", "Explain"]);
     expect(links.slice(5)).toEqual(
-      ADMIN_NAV_GROUPS.flatMap((group) => group.keys.map((key) => ADMIN_PAGES[key].title))
+      ADMIN_NAV_GROUPS.flatMap((group) => group.keys.map((key) => ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title))
     );
     for (const title of ["조회·진단", ...ADMIN_NAV_GROUPS.map((group) => group.title)]) {
       expect(within(nav).getByText(title)).toBeInTheDocument();
     }
+  });
+
+  it("운영 묶음은 공용 운영 콘솔 화면 뒤에 geo 앱 확장 칸을 두고 옛 Dagster·로그 메뉴는 없다", () => {
+    renderShell();
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
+    const links = within(nav).getAllByRole("link");
+    const labels = links.map((link) => link.getAttribute("aria-label"));
+    const start = labels.indexOf("운영 개요");
+    expect(labels.slice(start, start + 8)).toEqual([
+      "운영 개요",
+      "Dagster 카탈로그",
+      "실패 알림",
+      "스케줄·센서",
+      "데이터셋 신선도",
+      "원천 파일",
+      "운영 이력·릴리스·스냅샷·유지보수 창",
+      "캐시 지표"
+    ]);
+    const hrefs = links.map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual(expect.arrayContaining(["/admin/ops", "/admin/ops/dagster", "/admin/ops/x/history"]));
+    expect(hrefs).not.toContain("/admin/dagster");
+    expect(hrefs).not.toContain("/admin/logs");
+    expect(within(nav).getByText("운영")).toBeInTheDocument();
   });
 
   it("가장 긴 경로 일치 항목만 현재 페이지로 표시한다", () => {
@@ -91,7 +114,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("로그아웃하지 못했습니다");
   });
   it("Common 상단 바 한 곳에 페이지 제목·설명·동작을 등록하고 본문 메타를 유지한다", () => {
-    pathname.current = ADMIN_PAGES.ops.path;
+    pathname.current = ADMIN_PAGES.opsHistory.path;
     render(
       <AppShell>
         <PageHeader title="운영 이력" description="최근 운영 기록" actions={<button>새로 고침</button>} meta="기록 3건" />

@@ -1737,16 +1737,24 @@ def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[O
 async def _backup_artifact(rest: OpsRest, job_id: str | None) -> OpsBackupArtifact | None:
     if not job_id:
         return None
-    from kortravelgeo.api.routers.dagster import _backup_artifact_dto
     from kortravelgeo.client import AsyncAddressClient
-    from kortravelgeo.infra.backup import BACKUP_ARTIFACT_TYPE
+    from kortravelgeo.infra.backup import BACKUP_ARTIFACT_TYPE, backup_download_url
 
     client = AsyncAddressClient(rest.settings, engine=rest.engine)
     artifact = await client.get_artifact_by_job_id(job_id, artifact_type=BACKUP_ARTIFACT_TYPE)
     if artifact is None:
         return None
-    dto = _backup_artifact_dto(artifact, settings=rest.settings)
-    return OpsBackupArtifact(**dto.model_dump())
+    # 다운로드 URL은 sha256이 확정된 available 산출물에만 발급한다.
+    download_url = None
+    if artifact.state == "available" and artifact.sha256:
+        download_url = backup_download_url(artifact, rest.settings)
+    return OpsBackupArtifact(
+        artifact_id=artifact.artifact_id,
+        state=artifact.state,
+        display_name=artifact.display_name,
+        size_bytes=artifact.size_bytes,
+        download_url=download_url,
+    )
 
 
 _NO_FLAGS = {"quarantined": False, "cooldown": False, "quota_exhausted": False}

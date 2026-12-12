@@ -107,7 +107,7 @@ test.describe("성능·검증 요약 /admin/ops (T-222)", () => {
         rscRequests.push(request.url());
       }
     });
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     const panel = page.locator(".panel", { hasText: "성능·검증 요약" });
     await expect(panel).toBeVisible();
@@ -149,7 +149,7 @@ test.describe("성능·검증 요약 /admin/ops (T-222)", () => {
       }
       await route.fulfill(jsonRoute([])); // benchmark 포함 전부 빈 배열
     });
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     const panel = page.locator(".panel", { hasText: "성능·검증 요약" });
     await expect(panel.getByText("등록된 benchmark artifact가 없습니다", { exact: false })).toBeVisible();

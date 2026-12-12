@@ -90,7 +90,7 @@ test.describe("운영 콘솔 접근성·회복성 /admin/ops (T-227)", () => {
     page
   }) => {
     await mockOpsApi(page, { artifactsStatus: 500 });
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     // 성능·검증 요약 패널은 살아 있고 오류를 role=alert로 노출한다(앱이 죽지 않음).
     const perf = page.locator(".panel", { hasText: "성능·검증 요약" });
@@ -102,7 +102,7 @@ test.describe("운영 콘솔 접근성·회복성 /admin/ops (T-227)", () => {
 
   test("키보드: 정합성 상세 링크를 focus→Enter로 이동할 수 있다", async ({ page }) => {
     await mockOpsApi(page);
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     const perf = page.locator(".panel", { hasText: "성능·검증 요약" });
     const detail = perf.getByRole("link", { name: /상세/ });
@@ -114,7 +114,7 @@ test.describe("운영 콘솔 접근성·회복성 /admin/ops (T-227)", () => {
 
   test("회복성: refresh 후 성능·검증 요약이 다시 적재된다", async ({ page }) => {
     await mockOpsApi(page);
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     const perf = page.locator(".panel", { hasText: "성능·검증 요약" });
     await expect(perf.getByText("load_matrix")).toBeVisible();

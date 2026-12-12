@@ -204,6 +204,39 @@ def test_t290h_run_failure_alerts_migration() -> None:
     assert "DROP TABLE IF EXISTS ops.run_failure_alerts" in migration
 
 
+def test_t329_drop_run_failure_alerts_migration() -> None:
+    from kortravelgeo.infra.sql import INDEX_SQL, SCHEMA_SQL
+
+    migration = Path(
+        "alembic/versions/0035_drop_run_failure_alerts.py"
+    ).read_text(encoding="utf-8")
+    old = Path(
+        "alembic/versions/0025_t290h_run_failure_alerts.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0035_drop_run_failure_alerts"' in migration
+    assert 'down_revision = "0034_ops_console_bridge"' in migration
+    assert "SET LOCAL lock_timeout = '5s'" in migration
+    assert "DROP TABLE IF EXISTS ops.run_failure_alerts" in migration
+    # downgrade는 0025와 같은 문장으로 표·인덱스를 다시 만든다.
+    for stmt in (
+        "CREATE TABLE IF NOT EXISTS ops.run_failure_alerts (",
+        "acknowledged_at TIMESTAMPTZ\n);",
+        "CREATE INDEX IF NOT EXISTS idx_ops_run_failure_alerts_unacked_recent\n"
+        "  ON ops.run_failure_alerts (run_failed_at DESC)\n"
+        "  WHERE acknowledged_at IS NULL;",
+    ):
+        assert stmt in old
+        assert stmt in migration
+    # fresh init DDL에서도 빠졌다(schema-drift 3곳 규칙).
+    for ddl in (
+        SCHEMA_SQL,
+        INDEX_SQL,
+        Path("sql/ddl/001_schema.sql").read_text(encoding="utf-8"),
+        Path("sql/indexes.sql").read_text(encoding="utf-8"),
+    ):
+        assert "run_failure_alerts" not in ddl
+
+
 def test_t311_road_rn_trgm_migration_matches_fresh_init_index() -> None:
     from kortravelgeo.infra.sql import INDEX_SQL
 

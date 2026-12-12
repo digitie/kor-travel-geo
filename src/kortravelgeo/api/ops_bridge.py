@@ -16,8 +16,8 @@ advisory 잠금)·epoch fencing·겹쳐 읽기·`dagster.run`/`dagster.step` 이
 `KT_OPS_TELEGRAM_CHAT_ID`로 주입)은 commit 뒤 leader의 sweeper가 한다: 5분이 지난 `pending`과
 `failed`를 지수 backoff(5분 → 최대 1시간)로 다시 보내고 5회 실패하면 멈춘다(at-least-once).
 
-기존 Dagster 실패 sensor(`ops.run_failure_alerts`)는 같은 사실을 따로 쓴다 — 그 sensor·표·
-`/v1/ops/dagster/*` 실패 경로는 `{ops}` REST가 들어오는 다음 PR에서 함께 지운다.
+옛 Dagster 실패 sensor와 그 표(`ops.run_failure_alerts`)·옛 observe 라우터는 이 경로로
+대체되어 제거됐다(alembic `0035_drop_run_failure_alerts`).
 """
 
 from __future__ import annotations

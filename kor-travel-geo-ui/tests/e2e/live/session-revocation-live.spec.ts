@@ -19,8 +19,9 @@ import { liveAdminCredentials } from "./_live";
 const PROTECTED_PAGES = [
   "/admin",
   "/admin/tables",
-  // Server-renders KTG_DAGSTER_PUBLIC_URL, so a revoked session used to read config off it.
-  "/admin/dagster",
+  // The admin layout server-renders runtime values (ops live URL, session roles), so a revoked
+  // session must not read them off any admin page — the ops console catalog is one of them.
+  "/admin/ops/dagster",
   "/debug/geocode",
   // Matches the `[report_id]` dynamic route but is skipped by the middleware matcher's
   // `\.js$` negative lookahead — only the Node-side guard can gate it.
@@ -81,22 +82,22 @@ test.describe("LIVE 세션 폐기 (#513)", () => {
     //    streams a 200 carrying the redirect digest AND the rendered payload for RSC requests,
     //    and skips already-matching segments on client-side navigation so the layout never runs.
     //    The authoritative gate is `proxy.ts` (Node runtime); these assert it covers both.
-    const rsc = await api.get("/admin/dagster", {
+    const rsc = await api.get("/admin/ops/dagster", {
       headers: { cookie: cookieHeader, RSC: "1" },
       maxRedirects: 0
     });
     expect(rsc.status(), "RSC 요청도 폐기 세션을 거부해야 한다").toBeGreaterThanOrEqual(300);
-    expect(await rsc.text()).not.toContain("dagsterUrl");
+    expect(await rsc.text()).not.toContain("opsLiveUrl");
 
     const routerStateTree = encodeURIComponent(
       JSON.stringify(["", { children: ["admin", { children: ["logs", { children: ["__PAGE__", {}] }] }] }])
     );
-    const rscNav = await api.get("/admin/dagster", {
+    const rscNav = await api.get("/admin/ops/dagster", {
       headers: { cookie: cookieHeader, RSC: "1", "Next-Router-State-Tree": routerStateTree },
       maxRedirects: 0
     });
     expect(rscNav.status(), "클라이언트 내비게이션 RSC 요청도 거부").toBeGreaterThanOrEqual(300);
-    expect(await rscNav.text()).not.toContain("dagsterUrl");
+    expect(await rscNav.text()).not.toContain("opsLiveUrl");
 
     // 6. …and the route that hands out the VWorld API key must 401 without leaking it.
     const runtimeConfig = await api.get("/api/runtime-config", {

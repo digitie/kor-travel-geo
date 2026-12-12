@@ -65,8 +65,7 @@ describe("/api/runtime-config 는 세션을 직접 검증한다 (#513)", () => {
   it("세션이 무효하면 401을 주고 VWorld 키를 노출하지 않는다", async () => {
     vi.doMock("@/lib/session-guard", () => ({ sessionIsValidInNode: async () => false }));
     vi.doMock("@/lib/runtime-config", () => ({
-      resolveVWorldApiKey: () => "SECRET-VWORLD-KEY",
-      resolveDagsterPublicUrl: () => "http://dagster.invalid"
+      resolveVWorldApiKey: () => "SECRET-VWORLD-KEY"
     }));
     const { GET } = await import("@/app/api/runtime-config/route");
 
@@ -82,8 +81,7 @@ describe("/api/runtime-config 는 세션을 직접 검증한다 (#513)", () => {
   it("세션이 유효하면 런타임 설정을 반환한다", async () => {
     vi.doMock("@/lib/session-guard", () => ({ sessionIsValidInNode: async () => true }));
     vi.doMock("@/lib/runtime-config", () => ({
-      resolveVWorldApiKey: () => "SECRET-VWORLD-KEY",
-      resolveDagsterPublicUrl: () => "http://dagster.invalid"
+      resolveVWorldApiKey: () => "SECRET-VWORLD-KEY"
     }));
     const { GET } = await import("@/app/api/runtime-config/route");
 

@@ -43,10 +43,11 @@ test.describe("LIVE admin browser read-only pages", () => {
     await expect(page.getByText("expired")).toBeVisible();
   });
 
-  test("/admin/logs renders the log tail panel", async ({ page }) => {
-    await gotoAdmin(page, "/admin/logs", ADMIN_PAGES.logs.title);
-    await expect(page.getByRole("heading", { name: "최근 로그" })).toBeVisible();
-    await expect(page.locator("pre.json-box")).toBeVisible({ timeout: LIVE_TIMEOUT });
+  test("퇴역한 /admin/logs·/admin/dagster는 Dagster 카탈로그로 보낸다", async ({ page }) => {
+    for (const legacy of ["/admin/logs", "/admin/dagster"]) {
+      await gotoAdmin(page, legacy, ADMIN_PAGES.opsDagster.title);
+      await expect(page).toHaveURL(/\/admin\/ops\/dagster$/);
+    }
   });
 
   test("/admin/settings renders VWorld and RustFS panels", async ({ page }) => {
@@ -217,11 +218,11 @@ test.describe("LIVE source-files admin browser tabs", () => {
 test.describe("LIVE ops and consistency browser panels", () => {
   test.beforeEach(async ({ page }) => {
     test.skip(!isLiveE2EEnabled(), "Live full-stack test — run with LIVE_E2E=1 and the stack up");
-    await loginLiveAdminPage(page, "/admin/ops");
+    await loginLiveAdminPage(page, "/admin/ops/x/history");
   });
 
   test("ops renders serving release and snapshot tables", async ({ page }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     await expect(page.getByRole("table", { name: "서빙 릴리스 목록" })).toBeVisible();
     await expect(page.getByRole("table", { name: "데이터셋 스냅샷 목록" })).toBeVisible();
   });
@@ -231,7 +232,7 @@ test.describe("LIVE ops and consistency browser panels", () => {
   test("ops serving release detail dialog shows version_token and previews /v2/dataset/version", async ({
     page
   }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     const releaseTable = page.getByRole("table", { name: "서빙 릴리스 목록" });
     await expect(releaseTable).toBeVisible();
     const detailButton = releaseTable
@@ -249,7 +250,7 @@ test.describe("LIVE ops and consistency browser panels", () => {
   });
 
   test("ops renders the maintenance window form and table", async ({ page }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     await expect(page.getByRole("heading", { name: "유지보수 윈도우" })).toBeVisible();
     // exact:true 필수 — HelpTip 버튼("작업 종류 도움말")과 substring 충돌 방지.
     await expect(page.getByLabel("작업 종류", { exact: true })).toBeVisible();
@@ -257,25 +258,25 @@ test.describe("LIVE ops and consistency browser panels", () => {
   });
 
   test("ops renders table-stats snapshot panel", async ({ page }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     await expect(page.getByRole("heading", { name: "테이블 통계 스냅샷" })).toBeVisible();
     await expect(page.getByRole("table", { name: "테이블 통계 스냅샷 목록" })).toBeVisible();
   });
 
   test("ops renders pg_stat statements panel", async ({ page }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     await expect(page.getByRole("heading", { name: "쿼리 통계" })).toBeVisible();
     await expect(page.getByRole("table", { name: "pg_stat_statements 상위 쿼리 목록" })).toBeVisible();
   });
 
   test("ops renders artifacts and audit-event tables", async ({ page }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     await expect(page.getByRole("table", { name: "아티팩트 목록" })).toBeVisible();
     await expect(page.getByRole("table", { name: "감사 이벤트 목록" })).toBeVisible();
   });
 
   test("ops renders Last Response panel for partial-load diagnostics", async ({ page }) => {
-    await gotoAdmin(page, "/admin/ops", ADMIN_PAGES.ops.title);
+    await gotoAdmin(page, "/admin/ops/x/history", ADMIN_PAGES.opsHistory.title);
     await expect(page.getByRole("heading", { name: "최근 결과" })).toBeVisible();
 
     // The panel has TWO valid states: the empty hint until an action has run, and the JSON body

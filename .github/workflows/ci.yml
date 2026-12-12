@@ -116,7 +116,7 @@ jobs:
               assert seq is not None and seq >= 1, seq
           asyncio.run(main())
           PY
-      - name: Run the ops console migrations both ways (0033·0034 really execute)
+      - name: Run the ops console migrations both ways (0033·0034·0035 really execute)
         run: |
           alembic downgrade 0032_road_address_exact_index
           python - <<'PY'
@@ -133,6 +133,10 @@ jobs:
                   left = await conn.scalar(text("SELECT to_regclass('ops.ops_run_summary')"))
               await engine.dispose()
               assert left is None, "0034 downgrade left ops.ops_run_summary"
+              async with engine.connect() as conn:
+                  restored = await conn.scalar(text("SELECT to_regclass('ops.run_failure_alerts')"))
+              await engine.dispose()
+              assert restored is not None, "0035 downgrade did not recreate ops.run_failure_alerts"
           asyncio.run(main())
           PY
           alembic upgrade head
@@ -152,6 +156,10 @@ jobs:
                       " 'ops_failure_occurrence', 'ops_alert_delivery')"))
               await engine.dispose()
               assert found == 15, found
+              async with engine.connect() as conn:
+                  dropped = await conn.scalar(text("SELECT to_regclass('ops.run_failure_alerts')"))
+              await engine.dispose()
+              assert dropped is None, "0035 upgrade left ops.run_failure_alerts"
           asyncio.run(main())
           PY
       - name: Integration suites

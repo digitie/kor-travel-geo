@@ -30,3 +30,63 @@ export function roleLabel(role: string): string {
 export function roleLabels(roles: string[]): string {
   return roles.map(roleLabel).join(" + ");
 }
+
+/** 관리 UI 세션이 API에 싣는 역할 목록 환경변수(쉼표 구분). */
+export const ADMIN_SESSION_ROLES_ENV = "KTG_ADMIN_SESSION_ROLES";
+
+/**
+ * `KTG_ADMIN_SESSION_ROLES`가 없을 때의 세션 역할. 파괴적 작업 권한(`destructive_admin` — run 강제 종료·재실행,
+ * 스케줄·센서 켜고 끄기, 복원·교체 등)은 운영자가 명시해야만 붙는다.
+ */
+export const DEFAULT_ADMIN_SESSION_ROLES: readonly AdminRole[] = [
+  "source_file_viewer",
+  "source_file_manager",
+  "rebuild_operator"
+];
+
+/** 세션 역할로 절대 허용하지 않는 값. `scheduler`는 Dagster 시스템 경로 전용이다(사람 세션이 쓰지 않는다). */
+const FORBIDDEN_SESSION_ROLES = new Set(["scheduler"]);
+
+export class AdminSessionRolesError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AdminSessionRolesError";
+  }
+}
+
+/**
+ * `KTG_ADMIN_SESSION_ROLES`를 읽어 세션 역할을 정한다. 값이 없거나 공백뿐이면 기본값이다.
+ * 알 수 없는 역할·`scheduler`가 하나라도 있으면 오타로 권한이 조용히 넓어지거나 좁아지지 않도록
+ * `AdminSessionRolesError`를 던진다(호출자는 fail-closed로 요청을 막는다).
+ */
+export function resolveAdminSessionRoles(
+  env: Record<string, string | undefined> = process.env
+): AdminRole[] {
+  const raw = env[ADMIN_SESSION_ROLES_ENV]?.trim();
+  if (!raw) {
+    return [...DEFAULT_ADMIN_SESSION_ROLES];
+  }
+  const known = new Set<string>(KNOWN_ADMIN_ROLES);
+  const roles = new Set<AdminRole>();
+  for (const entry of raw.split(",")) {
+    const role = entry.trim();
+    if (!role) continue;
+    if (FORBIDDEN_SESSION_ROLES.has(role)) {
+      throw new AdminSessionRolesError(`${ADMIN_SESSION_ROLES_ENV}에 ${role} 역할은 쓸 수 없습니다.`);
+    }
+    if (!known.has(role)) {
+      throw new AdminSessionRolesError(`${ADMIN_SESSION_ROLES_ENV}에 알 수 없는 역할이 있습니다: ${role}`);
+    }
+    roles.add(role as AdminRole);
+  }
+  if (roles.size === 0) {
+    throw new AdminSessionRolesError(`${ADMIN_SESSION_ROLES_ENV}에 유효한 역할이 없습니다.`);
+  }
+  return [...roles];
+}
+
+/** 세션 역할이 필요한 역할 중 하나라도 갖는가(화면 안내용 — 권한 판정은 API가 한다). */
+export function sessionHasAnyRole(sessionRoles: readonly string[], required: readonly string[]): boolean {
+  const held = new Set(sessionRoles);
+  return required.some((role) => held.has(role));
+}

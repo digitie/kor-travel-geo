@@ -1,14 +1,18 @@
 "use client";
 
 import {
+  Activity,
   Archive,
   ArrowRight,
   BarChart3,
+  BellRing,
+  CalendarClock,
   Database,
-  FileText,
   Files,
   FolderUp,
+  Hourglass,
   ListChecks,
+  ScrollText,
   Settings,
   ShieldCheck,
   Workflow
@@ -40,9 +44,12 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
   files: Files,
   consistency: ListChecks,
   backups: Archive,
-  dagster: Workflow,
-  ops: ShieldCheck,
-  logs: FileText,
+  opsOverview: Activity,
+  opsDagster: Workflow,
+  opsFailures: BellRing,
+  opsSchedules: CalendarClock,
+  opsDatasets: Hourglass,
+  opsHistory: ScrollText,
   tables: Database,
   cache: BarChart3,
   settings: Settings,
@@ -73,7 +80,7 @@ export function AdminHome() {
                     <Icon aria-hidden="true" className="size-4 shrink-0 text-brand" />
                     <span className="grid min-w-0 gap-0.5">
                       <span className="text-sm font-medium text-text-primary">
-                        {page.title}
+                        {page.navLabel ?? page.title}
                       </span>
                       {page.description ? (
                         <span className="text-xs text-text-secondary">
