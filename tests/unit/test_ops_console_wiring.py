@@ -153,3 +153,25 @@ def test_call_log_transport_is_off_without_a_sink() -> None:
         assert set(kwargs) == {"transport"}
     finally:
         ops_calllog.set_call_sink(None)
+
+
+def test_live_origins_are_canonicalized_and_unsafe_values_rejected() -> None:
+    settings = Settings(ops_live_allowed_origins="https://Geo-Admin.test:443/, http://x.test:8080")
+    assert settings.ops_live_allowed_origins == ("https://geo-admin.test", "http://x.test:8080")
+    for bad in ("null", "*", "https://a.test/path", "ftp://a.test"):
+        with pytest.raises(ValueError):
+            Settings(ops_live_allowed_origins=bad)
+
+
+def test_unprefixed_ops_env_names_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_APP", "evil")
+    monkeypatch.setenv("KT_OPS_LIVE_ALLOWED_ORIGINS", "")
+    assert Settings().ops_app == "geo"
+    monkeypatch.setenv("KT_OPS_APP", "geo2")
+    assert Settings().ops_app == "geo2"
+
+
+def test_disabled_live_paths_are_404_problems() -> None:
+    client = TestClient(create_app())  # 허용 origin 없음 → 실시간 채널 꺼짐
+    response = client.get("/v1/ops/live/events")
+    assert response.status_code in (403, 404)  # GeoIP gate가 먼저 거절할 수 있다

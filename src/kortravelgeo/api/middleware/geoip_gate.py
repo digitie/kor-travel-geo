@@ -31,6 +31,13 @@ def install_geoip_gate(
     if settings.geoip_gate_mode == "off":
         return
     resolved_reader = reader if reader is not None else build_geoip_reader(settings)
+    # `@app.middleware("http")`는 WebSocket scope를 지나친다 — 운영 콘솔 WS(`/v1/ops/live`, T-329)도
+    # 같은 대한민국 IP 경계를 지나게 accept 전에 거절한다.
+    app.add_middleware(
+        _WebSocketGeoIpGate,
+        settings=settings,
+        reader=resolved_reader,
+    )
 
     @app.middleware("http")
     async def geoip_gate(
@@ -100,3 +107,47 @@ async def _record_denial_audit(request: Request, decision: GeoIpDecision) -> Non
         )
     except Exception:
         _LOGGER.exception("failed to record geoip.denied audit event")
+
+
+class _WebSocketGeoIpGate:
+    """WebSocket scope에만 GeoIP 판정을 적용하는 순수 ASGI 미들웨어(HTTP는 위 미들웨어가 맡는다)."""
+
+    def __init__(
+        self, app: Callable[..., Awaitable[None]], *, settings: Settings,
+        reader: GeoIpCountryReader | None,
+    ) -> None:
+        self.app = app
+        self.settings = settings
+        self.reader = reader
+
+    async def __call__(self, scope: dict[str, object], receive: object, send: object) -> None:
+        if scope.get("type") != "websocket" or is_open_path(
+            str(scope.get("path") or ""), self.settings.geoip_open_paths
+        ):
+            await self.app(scope, receive, send)
+            return
+        client = scope.get("client")
+        peer_host = str(client[0]) if isinstance(client, (tuple, list)) and client else ""
+        forwarded = None
+        for name, value in scope.get("headers") or []:  # type: ignore[attr-defined]
+            if name == b"x-forwarded-for":
+                forwarded = value.decode("latin-1")
+                break
+        decision = classify_ip(
+            client_ip_from_forwarded(peer_host, forwarded, self.settings.geoip_trusted_proxies),
+            reader=self.reader,
+            mode=self.settings.geoip_gate_mode,
+            allow_cidrs=self.settings.geoip_allow_cidrs,
+            deny_cidrs=self.settings.geoip_deny_cidrs,
+        )
+        if decision.allowed:
+            await self.app(scope, receive, send)
+            return
+        extensions = scope.get("extensions") or {}
+        if isinstance(extensions, dict) and "websocket.http.response" in extensions:
+            await send(  # type: ignore[operator]
+                {"type": "websocket.http.response.start", "status": 403, "headers": []}
+            )
+            await send({"type": "websocket.http.response.body", "body": b""})  # type: ignore[operator]
+        else:
+            await send({"type": "websocket.close", "code": 1008})  # type: ignore[operator]

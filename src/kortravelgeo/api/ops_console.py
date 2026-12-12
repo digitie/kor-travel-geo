@@ -12,6 +12,13 @@
 - 보존 삭제(§11): 원장 24시간(seq 기준)·`ops_log` 14일·`ops_request_log` 7일·`ops_call_log` 30일·
   `ops_action` 400일. API lifespan task가 1시간마다 짧은 transaction으로 나눠 지운다.
 
+실시간 채널(§5, ADR-022): `WS /v1/ops/live`·`POST /v1/ops/live/ticket`·
+`GET /v1/ops/live/events`는 common `build_live_router`가 만들고, geo는 인증(관리자 신뢰 프록시 →
+`Principal`)·scope 정책·`Origin` 허용 목록(`KT_OPS_LIVE_ALLOWED_ORIGINS`)·ticket 키(`KTG_OPS_SECRET`
+파생)만 준다. 브라우저는 geo API origin에 직접 붙는다(Q1). ticket은 세션을 가진 관리 UI(Next) 서버가
+신뢰 프록시 헤더와 브라우저 `Origin`을 실어 이 API에서 받아 간다. `GET /v1/ops/capabilities`는 제공
+화면·topic·동작 목록이다.
+
 기록 경로는 모두 손실 허용 큐다 — 넘치거나 DB가 실패하면 버리고 센다. 업무 요청·호출을 느리게
 하거나 실패시키지 않는다.
 """
@@ -29,9 +36,20 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse, Response
 from kortravelcommon.ops.calllog import QueueCallSink
+from kortravelcommon.ops.context import actor_var
 from kortravelcommon.ops.events import LedgerConfig, purge_ledger
+from kortravelcommon.ops.live import (
+    DEFAULT_TOPICS,
+    LiveHub,
+    LiveLimits,
+    Principal,
+    build_live_router,
+)
 from kortravelcommon.ops.log_handler import OpsLogHandler, ops_log_writer
+from kortravelcommon.ops.models import Capabilities, Envelope, OpsProblem
 from kortravelcommon.ops.purge import purge_older_than
 from kortravelcommon.ops.request_id import RequestIdMiddleware
 from kortravelcommon.ops.request_log import RequestLogMiddleware, request_log_writer
@@ -39,6 +57,13 @@ from kortravelcommon.ops.store import call_log_writer
 from sqlalchemy import text
 
 from kortravelgeo.api.log_redaction import redact_secret_query_params
+from kortravelgeo.api.security import (
+    ROLE_DESTRUCTIVE_ADMIN,
+    ROLE_REBUILD_OPERATOR,
+    ROLE_SOURCE_FILE_MANAGER,
+    ROLE_SOURCE_FILE_VIEWER,
+    resolve_request_context,
+)
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.geoip import _in_networks, _parse_ip
 from kortravelgeo.infra.ops_calllog import set_call_sink
@@ -62,12 +87,17 @@ if TYPE_CHECKING:
 
 __all__ = [
     "LEDGER",
+    "OPS_PREFIX",
     "GeoOpsLogHandler",
     "GeoRequestLogMiddleware",
+    "OpsLive",
     "OpsTelemetry",
     "derive_ops_key",
+    "install_ops_live",
     "install_ops_telemetry",
     "ops_engine",
+    "ops_scopes",
+    "ops_subject",
     "purge_ops_tables",
 ]
 
@@ -407,3 +437,195 @@ async def _run_purge_scheduler(engine: AsyncEngine) -> None:
     while True:
         await asyncio.sleep(PURGE_INTERVAL_SECONDS)
         await purge_ops_tables(engine)
+
+
+# 실시간 채널·capabilities -------------------------------------------------------
+OPS_PREFIX = "/v1/ops"
+SCOPE_READ = "ops:read"
+SCOPE_LOGS = "ops:logs"
+SCOPE_METRICS = "ops:metrics"
+_READ_ROLES = frozenset(
+    {
+        ROLE_SOURCE_FILE_VIEWER,
+        ROLE_SOURCE_FILE_MANAGER,
+        ROLE_REBUILD_OPERATOR,
+        ROLE_DESTRUCTIVE_ADMIN,
+    }
+)
+_LOG_ROLES = frozenset({ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR, ROLE_DESTRUCTIVE_ADMIN})
+#: geo가 실제로 내는 원장·휘발 topic(capabilities와 구독 허용 목록이 같다 — 내지 않는 topic을
+#: 광고하지 않는다). 생산자가 붙을 때마다 여기에 더한다: `log.tail`(OpsLogHandler).
+GEO_TOPIC_NAMES: tuple[str, ...] = ("log.tail",)
+#: 실시간 채널 pool — 재전송 동시 실행(2) + tailer + ticket claim·hello가 함께 쓴다.
+_LIVE_POOL_SIZE = 3
+_LIVE_MAX_OVERFLOW = 2
+_LIVE_LIMITS = LiveLimits(replay_concurrency=2)
+#: 복원·hot-swap으로 원장이 바뀌었는지(ledger_id) 보는 주기 — 연결이 있을 때만 읽는다.
+_LEDGER_WATCH_SECONDS = 5.0
+
+
+class OpsProblemError(Exception):
+    """`{ops}` 경로의 problem+json 오류(M3 — geo 공개 API envelope가 아니다)."""
+
+    def __init__(self, status: int, code: str, title: str) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+        self.title = title
+
+
+def _ops_problem_response(request: Request, exc: OpsProblemError) -> Response:
+    rid = getattr(request.state, "request_id", None) or ""
+    return JSONResponse(
+        {"type": "about:blank", "title": exc.title, "status": exc.status, "code": exc.code,
+         "request_id": rid, "errors": []},
+        status_code=exc.status,
+        media_type="application/problem+json",
+    )
+
+
+def ops_scopes(roles: frozenset[str]) -> frozenset[str]:
+    """geo 관리자 역할 → 운영 scope(설계 §10.1 — 앱 역할 정책). scheduler(시스템 on-ramp)는 없다.
+
+    가린 자유 텍스트(로그 원문)는 `ops:logs`, 자원 지표는 `ops:metrics`다. 읽기 전용 viewer는
+    `ops:read`만.
+    """
+    if not roles & _READ_ROLES:
+        return frozenset()
+    scopes = {SCOPE_READ}
+    if roles & _LOG_ROLES:
+        scopes |= {SCOPE_LOGS, SCOPE_METRICS}
+    return frozenset(scopes)
+
+
+def ops_subject(settings: Settings, actor: str) -> str:
+    """ticket·연결 상한의 주체 — 관리자 로그인 이름이 아니라 앱 비밀 HMAC(설계 §10 불투명 id).
+
+    ticket payload는 base64(암호화 아님)라 `Sec-WebSocket-Protocol`을 남기는 proxy 로그에 보인다.
+    """
+    digest = hmac.new(derive_ops_key(settings, "subject"), actor.encode("utf-8"), hashlib.sha256)
+    return "u_" + digest.hexdigest()[:24]
+
+
+def _principal_dependency(
+    settings: Settings, *, live_enabled: bool
+) -> Callable[..., Awaitable[Principal]]:
+    async def ops_principal(request: Request) -> Principal:
+        """운영 REST·ticket·polling 공통 인증 — 관리자 신뢰 프록시 헤더 → `Principal`.
+
+        실패는 geo 공개 envelope가 아니라 problem+json이다. 실시간 채널이 꺼졌으면(허용 origin 없음)
+        live 경로는 404 — 제공하지 않는 capability의 경로는 없는 것으로 보인다(설계 §4.1).
+        """
+        if not live_enabled and request.url.path.startswith(f"{OPS_PREFIX}/live"):
+            raise OpsProblemError(404, "NOT_FOUND", "Not Found")
+        context = resolve_request_context(request, settings)
+        scopes = ops_scopes(context.roles) if context is not None else frozenset()
+        if context is None or not scopes:
+            raise OpsProblemError(403, "FORBIDDEN", "Forbidden")
+        request.state.actor = context.actor
+        actor_var.set(context.actor)
+        return Principal(sub=ops_subject(settings, context.actor), scopes=scopes)
+
+    return ops_principal
+
+
+@dataclass
+class OpsLive:
+    hub: LiveHub
+    engine: AsyncEngine
+    _watch: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self._watch = asyncio.create_task(self._watch_ledger(), name="ktg-ops-ledger-watch")
+
+    async def _watch_ledger(self) -> None:
+        """복원·hot-swap으로 원장이 바뀌면(ledger_id) 열린 연결을 모두 닫는다.
+
+        common hub는 ledger_id를 hello에서만 알리고 tailer high_water를 구독이 있는 동안 다시
+        읽지 않는다 — 복원 뒤 seq가 뒤로 가면 새 이벤트가 옛 high_water에 걸려 조용히 버려진다.
+        연결을 닫으면 구독이 모두 끝나 tailer가 멈추고, 클라이언트는 재연결해 새 `ledger_id`의
+        hello를 받고 스냅샷부터 다시 읽는다(설계 §5.3).
+        """
+        known: str | None = None
+        while True:
+            await asyncio.sleep(_LEDGER_WATCH_SECONDS)
+            if not self.hub.connections:
+                continue
+            try:
+                async with self.engine.connect() as conn:
+                    current = await conn.scalar(
+                        text("SELECT ledger_id::text FROM ops.ops_event_watermark WHERE id = 1")
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _LOGGER.warning("ops ledger watch failed", exc_info=True)
+                continue
+            if known is not None and current != known:
+                _LOGGER.warning("ops ledger replaced (restore/hot-swap) — closing live connections")
+                for live_conn in list(self.hub.connections):
+                    live_conn.close(4000, "ledger_changed")
+            known = str(current) if current is not None else None
+
+    async def stop(self) -> None:
+        if self._watch is not None:
+            self._watch.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._watch
+            self._watch = None
+        await self.hub.shutdown()
+        await self.engine.dispose()
+
+
+def install_ops_live(app: FastAPI, settings: Settings) -> OpsLive:
+    """`{ops}` 라우터(실시간 채널·capabilities)를 붙인다. 경로는 설정과 무관하게 늘 있다(OpenAPI가
+    환경마다 달라지지 않게).
+
+    - `Origin` 허용 목록(`KT_OPS_LIVE_ALLOWED_ORIGINS`)이 비면 실시간 채널은 꺼진 것이다 — live
+      경로는 404, WS는 403이고 capabilities에서 `live`가 빠진다.
+    - ticket 키는 `KTG_OPS_SECRET`에서 파생한다. 비밀이 없으면 프로세스 무작위 키라 재시작 직전에
+      받은 ticket(30초)만 무효가 된다 — 단일 프로세스 API에서는 동작한다. API를 여러 프로세스로
+      늘리면 비밀이 필수다.
+    """
+    live_enabled = bool(settings.ops_live_allowed_origins)
+    engine = make_async_engine(
+        settings.model_copy(
+            update={"pg_pool_size": _LIVE_POOL_SIZE, "pg_max_overflow": _LIVE_MAX_OVERFLOW}
+        )
+    )
+    topics = [spec for spec in DEFAULT_TOPICS if spec.name in GEO_TOPIC_NAMES]
+    hub = LiveHub(
+        engine,
+        LEDGER.schema,
+        audience=f"{settings.ops_app}-ops-live",
+        ticket_keys=derive_ops_key(settings, "live-ticket"),
+        allowed_origins=settings.ops_live_allowed_origins,
+        topics=topics,
+        limits=_LIVE_LIMITS,
+    )
+    principal = _principal_dependency(settings, live_enabled=live_enabled)
+    app.add_exception_handler(OpsProblemError, _ops_problem_response)  # type: ignore[arg-type]
+    app.include_router(build_live_router(hub, authenticate=principal), prefix=OPS_PREFIX)
+    capabilities = Capabilities(
+        capabilities=["live"] if live_enabled else [],
+        topics=sorted(t.name for t in topics) if live_enabled else [],
+        actions=[],
+    )
+    router = APIRouter()
+
+    @router.get(
+        "/capabilities",
+        summary="운영 콘솔 제공 화면·topic·동작",
+        response_model=Envelope[Capabilities],
+        responses={403: {"model": OpsProblem, "content": {"application/problem+json": {}}}},
+    )
+    async def ops_capabilities(
+        request: Request, _principal: Principal = Depends(principal)
+    ) -> dict[str, Any]:
+        return {
+            "data": capabilities.model_dump(),
+            "meta": {"request_id": getattr(request.state, "request_id", ""), "duration_ms": 0},
+        }
+
+    app.include_router(router, prefix=OPS_PREFIX)
+    return OpsLive(hub=hub, engine=engine)

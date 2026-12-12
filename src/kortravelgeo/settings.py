@@ -6,12 +6,28 @@ import re
 from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 LoadCodeAction = Literal["insert", "update", "delete"]
 _PG_SEARCH_PATH_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def _canonical_origin(raw: str) -> str:
+    parsed = urlsplit(raw.rstrip("/"))
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"ops live origin must be http(s)://host[:port]: {raw!r}")
+    if parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
+        raise ValueError(f"ops live origin must not carry a path/query/credentials: {raw!r}")
+    host = parsed.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    port = parsed.port
+    default = 443 if scheme == "https" else 80
+    return f"{scheme}://{host}" + ("" if port in (None, default) else f":{port}")
 
 
 def _default_mvm_res_code_actions() -> dict[str, LoadCodeAction]:
@@ -35,6 +51,9 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         frozen=True,
+        # 운영 콘솔 env는 Manager가 다섯 앱 공통 이름(`KT_OPS_*`)으로 렌더한다 — validation_alias로
+        # 읽고, 코드·시험은 필드 이름으로 넘길 수 있게 한다.
+        populate_by_name=True,
     )
 
     # 공용 instance(:11000, T-308). 비밀번호는 placeholder라 KTG_PG_DSN을 명시한다.
@@ -149,6 +168,21 @@ class Settings(BaseSettings):
     #: cursor 서명·동작 본문 지문)를 HMAC으로 파생한다. 없으면 요청 로그 client 해시는 프로세스마다
     #: 새 키다.
     ops_secret: SecretStr | None = None
+    #: 운영 콘솔 WS `/v1/ops/live`의 `Origin` 허용 목록(관리자 화면 origin, 쉼표 구분). Manager
+    #: registry가 다섯 앱 공통 이름 `KT_OPS_LIVE_ALLOWED_ORIGINS`로 렌더한다(ADR-73) — `KTG_` 접두가
+    #: 없다.
+    ops_live_allowed_origins: Annotated[tuple[str, ...], NoDecode] = Field(
+        default_factory=tuple,
+        validation_alias=AliasChoices(
+            "KT_OPS_LIVE_ALLOWED_ORIGINS", "KTG_OPS_LIVE_ALLOWED_ORIGINS"
+        ),
+    )
+    #: 운영 콘솔 앱 이름(경보 첫 줄 `[geo]`, ticket `aud`). Manager가 `KT_OPS_APP`으로 렌더한다.
+    ops_app: str = Field(
+        default="geo",
+        pattern=r"^[a-z][a-z0-9-]{0,31}$",
+        validation_alias=AliasChoices("KT_OPS_APP", "KTG_OPS_APP"),
+    )
     ops_slow_query_explain_timeout_ms: int = Field(default=3_000, ge=1)
     dagster_url: str = "http://127.0.0.1:12502"
     # Browser-facing Dagster URL returned to the admin UI for the iframe/links (prod =
@@ -373,6 +407,21 @@ class Settings(BaseSettings):
         if isinstance(value, (list, tuple, set)):
             return tuple(ip_network(str(part), strict=False) for part in value)
         return (ip_network(str(value), strict=False),)
+
+    @field_validator("ops_live_allowed_origins", mode="before")
+    @classmethod
+    def normalize_ops_live_origins(cls, value: object) -> tuple[str, ...]:
+        """브라우저 `Origin` 직렬화와 같은 꼴(소문자 scheme·host, 기본 포트 없음, 경로 없음)로
+        맞춘다. `null`·`*`·경로가 있는 값·http(s) 밖은 거부한다(CSWSH 경계 — 설계 §10)."""
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            parts = value.split(",")
+        elif isinstance(value, (list, tuple, set)):
+            parts = [str(v) for v in value]
+        else:
+            parts = [str(value)]
+        return tuple(_canonical_origin(part.strip()) for part in parts if part.strip())
 
     @field_validator("ops_secret")
     @classmethod

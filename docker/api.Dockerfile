@@ -77,4 +77,6 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh
 
 EXPOSE 12501
 
-CMD ["sh", "-c", "exec uvicorn kortravelgeo.api.app:app --host ${KTG_API_HOST:-0.0.0.0} --port ${PORT:-12501}"]
+# 운영 콘솔 WS(/v1/ops/live, T-329): 20초 ping·20초 timeout으로 죽은 TCP·중간 proxy idle 끊김을 막고,
+# 클라이언트 프레임은 16 KiB에서 1009로 닫는다(common ops-console §5.8).
+CMD ["sh", "-c", "exec uvicorn kortravelgeo.api.app:app --host ${KTG_API_HOST:-0.0.0.0} --port ${PORT:-12501} --ws-ping-interval 20 --ws-ping-timeout 20 --ws-max-size 16384"]

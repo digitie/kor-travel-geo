@@ -1,3 +1,38 @@
+## 2026-12-12 — T-329 PR③ 운영 콘솔 실시간 채널 `WS /v1/ops/live` (by claude)
+
+- common `build_live_router`를 `/v1/ops`에 붙였다: `WS /v1/ops/live`, `POST /v1/ops/live/ticket`, `GET /v1/ops/live/events`
+  (polling 대체), 그리고 geo `GET /v1/ops/capabilities`. geo가 주는 것은 인증(관리자 신뢰 프록시 → `Principal`)·scope 정책·
+  `Origin` 허용 목록·ticket 키뿐이다.
+- scope(설계 §10.1의 앱 정책): `source_file_viewer` → `ops:read`, `source_file_manager`·`rebuild_operator`·`destructive_admin` →
+  `ops:read`·`ops:logs`·`ops:metrics`. `scheduler`(시스템 on-ramp)는 없다.
+- `Origin` 허용 목록은 Manager가 다섯 앱 공통 이름으로 렌더하는 `KT_OPS_LIVE_ALLOWED_ORIGINS`(ADR-73, `KTG_` 접두 없음), `aud`는
+  `KT_OPS_APP`(기본 `geo`) + `-ops-live`. 목록이 비면 실시간 채널은 꺼진 것(WS·ticket 403, capabilities에서 `live` 빠짐).
+  경로는 설정과 무관하게 늘 있다 — 처음엔 비밀이 없으면 라우터를 안 붙였는데 그러면 OpenAPI export가 환경마다 달라진다.
+- ticket 키는 `KTG_OPS_SECRET` 파생(없으면 프로세스 무작위 — 단일 프로세스 API라 동작하지만 다중 프로세스면 필수).
+  ticket 발급은 세션을 가진 관리 UI(Next) 서버가 신뢰 프록시 헤더 + 브라우저 `Origin`을 실어 API에서 받아 가는 구조(UI PR).
+- live hub는 telemetry와 같은 전용 작은 엔진 크기(2+1)를 따로 쓴다 — ticket claim·hello·재전송·tailer가 요청 pool을 잡지 않는다.
+- uvicorn에 `--ws-ping-interval 20 --ws-ping-timeout 20 --ws-max-size 16384`(설계 §5.8). WS는 HTTP 미들웨어(GeoIP gate·admission)를
+  지나지 않는다 — 경계는 `Origin` 허용 목록 + 30초 1회용 ticket이다.
+- 시험: 통합 3건(허용 밖 `Origin`은 accept 전 HTTP 403, 같은 ticket 재사용 4401, hello `ledger_id`·scope별 `topics_allowed`,
+  `since` 구독 뒤 commit된 원장 이벤트 수신), 이미지 CMD 시험 2건 갱신. OpenAPI·UI 타입 재생성.
+- 적대 리뷰 2인 반영(프로토콜·보안 렌즈):
+  - **복원·hot-swap 중 열린 연결이 이벤트를 조용히 놓쳤다** — common hub는 `ledger_id`를 hello에서만 알리고, 구독이 있는 동안
+    tailer high_water를 다시 읽지 않는다(복원 뒤 seq가 뒤로 가면 새 이벤트가 옛 high_water에 걸린다). geo `OpsLive`가 연결이 있을
+    때 5초마다 `ledger_id`를 보고 바뀌면 모든 연결을 `bye{4000, ledger_changed}`로 닫는다(구독이 끝나 tailer가 멈추고, 재연결이
+    새 hello를 받는다). common hub에 넣을 만한 일이라 후속으로 알린다.
+  - **WS가 대한민국 IP 경계(ADR-037)를 우회했다** — `@app.middleware("http")`는 WebSocket scope를 지나친다. 순수 ASGI
+    `_WebSocketGeoIpGate`가 accept 전에 403으로 거절한다.
+  - `Origin` 허용 목록을 브라우저 직렬화 꼴로 정규화(소문자·기본 포트 제거·끝 슬래시), `null`·`*`·경로·http(s) 밖은 설정 오류.
+  - capabilities와 구독 허용 topic을 geo가 실제로 내는 것만으로(`log.tail` — 브리지·동작 PR이 더한다).
+  - `{ops}` 인증 실패는 geo 공개 envelope가 아니라 problem+json(403), 실시간 채널이 꺼졌으면 live 경로 404(설계 §4.1).
+  - ticket·연결 상한 주체 `sub`를 관리자 로그인 이름이 아니라 앱 비밀 HMAC(`u_…`) — ticket payload는 base64라 proxy 로그에 보인다.
+  - 접두 없는 `OPS_APP` 같은 env가 읽히던 것(AliasChoices의 필드 이름이 env 이름으로도 쓰임) → `KT_OPS_*`·`KTG_OPS_*`만,
+    `populate_by_name`으로 코드에서는 필드 이름. `KT_OPS_APP` 형식 검증.
+  - live pool 3+2, 재전송 동시 실행 2(pool보다 작게).
+  - 받아들인 것: uvicorn은 lifespan 종료 전에 WS를 1012로 닫아 common의 `bye{1001}`+jitter가 클라이언트에 가지 않는다(배포 때
+    동시 재연결) — `useOpsLive`가 1012도 jitter 재연결로 다루게 common에 알린다. polling 대체는 관리자 전용이라 속도 제한을 두지
+    않았다. ticket 발급은 관리 UI 서버가 브라우저 `Origin`을 실어 부르는 구조라 UI PR에서 BFF 경로를 만든다.
+
 ## 2026-12-12 — T-329 PR② 요청 ID·system 로그·요청 로그·호출 로그·보존 삭제 (by claude)
 
 - `api/ops_console.py`가 common 훅을 붙인다(로깅 설정은 그대로 geo 소유). `RequestIdMiddleware`를 가장 바깥에 두고(마지막에
