@@ -101,7 +101,10 @@ describe("backendPath", () => {
         "content-encoding": "gzip",
         "content-length": "1234",
         "set-cookie": "backend-internal=leak",
-        "x-request-id": "abc-123"
+        "x-backend-internal": "leak",
+        // 운영 콘솔(T-329): HTTP 상관 키와 동작 재생 표시는 브라우저로 돌려준다.
+        "x-request-id": "abc-123",
+        "idempotency-replayed": "true"
       })
     );
 
@@ -112,7 +115,9 @@ describe("backendPath", () => {
     expect(headers.has("content-encoding")).toBe(false);
     expect(headers.has("content-length")).toBe(false);
     expect(headers.has("set-cookie")).toBe(false);
-    expect(headers.has("x-request-id")).toBe(false);
+    expect(headers.has("x-backend-internal")).toBe(false);
+    expect(headers.get("x-request-id")).toBe("abc-123");
+    expect(headers.get("idempotency-replayed")).toBe("true");
   });
 
   it("응답에 content-type이 없으면 application/json으로 fallback한다", () => {

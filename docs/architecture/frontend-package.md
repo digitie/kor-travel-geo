@@ -42,6 +42,11 @@ revocation map에 등록한다. 로그인 실패는 backend `ops.audit_events` �
   확인하고 admin role header와 `KTG_ADMIN_PROXY_SECRET`을 주입한다.
 - 백엔드 `/v1/admin/*`: trusted proxy CIDR과 optional shared secret이 맞는 요청의
   `X-KTG-Actor`/`X-KTG-Roles`만 권한으로 인정한다.
+- 세션 역할(`X-KTG-Roles`)은 `KTG_ADMIN_SESSION_ROLES`(쉼표 구분)가 정한다. 기본값은
+  `source_file_viewer,source_file_manager,rebuild_operator`이고 `destructive_admin`은 운영자가 명시해야만 붙는다.
+  `scheduler`·알 수 없는 역할이 있으면 BFF가 모든 프록시 요청을 500(`ADMIN_SESSION_ROLES_INVALID`)으로 막는다(fail-closed).
+- 운영 콘솔 동작(`POST /v1/ops/actions`)의 `Idempotency-Key`는 그대로 넘기고, 브라우저 `Origin`은 실시간 채널 ticket 발급
+  (`POST /v1/ops/live/ticket`)에만 넘긴다. 응답 헤더 `Idempotency-Replayed`·`X-Request-ID`는 브라우저로 돌려준다.
 - 로그인 시도·성공·실패·로그아웃은 `/v1/admin/auth-events`를 통해 `ops.audit_events`에 저장한다.
   IP/user-agent는 원문 대신 hash 컬럼에만 저장하고, `/admin/settings`의 로그인 기록 패널에서
   최근 이벤트를 조회한다.
@@ -91,10 +96,24 @@ KTG_UI_ADMIN_USERNAME=admin
 KTG_UI_ADMIN_PASSWORD_HASH=pbkdf2_sha256$310000$<salt>$<hash>
 KTG_UI_SESSION_SECRET=<random-session-secret>
 KTG_ADMIN_PROXY_SECRET=<same-random-shared-secret-as-api>
+KTG_ADMIN_SESSION_ROLES=source_file_viewer,source_file_manager,rebuild_operator   # 선택. destructive_admin은 명시 opt-in
+KTG_PUBLIC_API_URL=https://<geo-api-host>               # 선택. 운영 콘솔 실시간 WebSocket(없으면 polling)
 ```
 
 `KTG_API_INTERNAL_URL`과 admin secret 계열은 `NEXT_PUBLIC_` 접두사가 없어 서버 사이드에서만 접근
-가능하다. 실제 password hash와 secret은 `.env.local.example`이 아니라 gitignored `.env.local`
+가능하다. `KTG_ADMIN_SESSION_ROLES`·`KTG_PUBLIC_API_URL`은 `/admin/*` 레이아웃(서버)이 요청마다 읽어 화면에 내려 준다
+(빌드 시점에 굳지 않는다).
+
+#### 배포 노트(운영 콘솔 채택, T-329)
+
+- UI 컨테이너: `KTG_ADMIN_SESSION_ROLES`를 정한다. 운영자가 run 강제 종료·재실행, 스케줄·센서 켜고 끄기 같은 파괴적 동작을
+  이 UI에서 하려면 `destructive_admin`을 명시한다(예: `source_file_viewer,source_file_manager,rebuild_operator,destructive_admin`).
+  예전처럼 모든 역할을 자동으로 싣지 않는다.
+- UI 컨테이너: `KTG_PUBLIC_API_URL`에 브라우저가 닿는 API 공개 URL(TLS면 `https://`)을 준다. 브라우저는 그 origin의
+  `/v1/ops/live`에 WebSocket으로 직접 붙는다. API 앞 프록시는 WebSocket upgrade와 60초 이상 idle timeout을 허용해야 한다.
+- API 컨테이너: `KT_OPS_LIVE_ALLOWED_ORIGINS`에 UI 공개 origin을 넣고 `KTG_OPS_SECRET`(32바이트 이상)을 준다. 허용 origin이 비면
+  실시간 채널이 꺼져 UI는 "연결 끊김"으로 보이고 화면은 새로 고침으로만 갱신된다.
+- 옛 `KTG_DAGSTER_PUBLIC_URL`은 UI가 직접 쓰지 않는다. API가 카탈로그·실행 상세 응답의 "Dagster에서 열기" 링크로 내려 준다. 실제 password hash와 secret은 `.env.local.example`이 아니라 gitignored `.env.local`
 또는 배포 env에만 둔다.
 
 VWorld 키는 빌드 타임 상수로 직접 박지 않고 `/api/runtime-config`에서 런타임에 읽는다. 우선순위는 Python API의 `KTG_VWORLD_API_KEY` 환경변수, 저장소 루트 `.env`의 `KTG_VWORLD_API_KEY`, 마지막으로 UI 전용 `NEXT_PUBLIC_VWORLD_API_KEY`다. 저장소에는 실제 값을 커밋하지 않고, VWorld 콘솔에서 로컬/스테이징/운영 도메인을 각각 제한한다. `/admin/settings`는 지도용 VWorld `.env` 기본값을 보여 주고, 사용자가 저장한 값은 브라우저 localStorage override로 적용한다. 기본값 버튼은 override를 지우고 `.env` 값으로 되돌린다.

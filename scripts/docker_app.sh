@@ -89,6 +89,8 @@ Important env:
   KTG_UI_ADMIN_USERNAME=admin
   KTG_UI_ADMIN_PASSWORD_HASH=<pbkdf2 hash>
   KTG_UI_SESSION_SECRET=<random session secret>
+  KTG_ADMIN_SESSION_ROLES=source_file_viewer,source_file_manager,rebuild_operator  # UI 세션 역할(기본값; destructive_admin은 명시 opt-in)
+  KTG_PUBLIC_API_URL=<브라우저가 닿는 API 공개 URL>  # 운영 콘솔 실시간 WebSocket. 없으면 polling
   KTG_DOCKER_DATA_DIR=/mnt/f/dev/kor-travel-geo/data
   KTG_DOCKER_RESTART_POLICY=unless-stopped     # set to "no" to disable
   KTG_VWORLD_API_KEY=<runtime key>
@@ -188,6 +190,8 @@ resolve_runtime_env() {
   UI_ADMIN_USERNAME="$(resolve_env_or_dotenv KTG_UI_ADMIN_USERNAME "admin")"
   UI_ADMIN_PASSWORD_HASH="$(resolve_env_or_dotenv KTG_UI_ADMIN_PASSWORD_HASH "")"
   UI_SESSION_SECRET="$(resolve_env_or_dotenv KTG_UI_SESSION_SECRET "")"
+  ADMIN_SESSION_ROLES="$(resolve_env_or_dotenv KTG_ADMIN_SESSION_ROLES "")"
+  PUBLIC_API_URL="$(resolve_env_or_dotenv KTG_PUBLIC_API_URL "")"
 }
 
 ensure_network() {
@@ -393,6 +397,12 @@ run_ui() {
   fi
   if [[ -n "$ADMIN_PROXY_SECRET" ]]; then
     args+=(-e "KTG_ADMIN_PROXY_SECRET=${ADMIN_PROXY_SECRET}")
+  fi
+  if [[ -n "$ADMIN_SESSION_ROLES" ]]; then
+    args+=(-e "KTG_ADMIN_SESSION_ROLES=${ADMIN_SESSION_ROLES}")
+  fi
+  if [[ -n "$PUBLIC_API_URL" ]]; then
+    args+=(-e "KTG_PUBLIC_API_URL=${PUBLIC_API_URL}")
   fi
   if [[ -n "$vworld_key" ]]; then
     args+=(
