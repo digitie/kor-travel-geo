@@ -8,6 +8,8 @@ import {
   KstTime,
   OPS_DEFAULT_PAGE_SIZE,
   OPS_FAILURE_REASON_LABELS,
+  OPS_MUTE_DEFAULT_HOURS,
+  OpsActionBar,
   OpsFacts,
   OpsLink,
   OpsScreenFallback,
@@ -17,6 +19,7 @@ import {
   formatCount,
   type FailureInboxFilters,
   type FailureInboxLinks,
+  type OpsActionHandlers,
   type OpsFailureList
 } from "@kor-travel/ui/ops";
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
@@ -37,7 +40,7 @@ const LIVE_TOPICS: readonly OpsScreenLiveTopic[] = [{ name: "failures", topic: "
 
 /**
  * 실패 알림(`GET /v1/ops/failures`, cursor). `?signature=`가 있으면 그 서명의 상세(`GET /v1/ops/failures/{signature}` —
- * 최근 발생 실행 목록)를 목록 위에 펼친다. 확인·음소거 동작은 목록의 그 행에서 한다.
+ * 최근 발생 실행 목록)를 목록 위에 펼친다. 현재 쪽에 없으면 상세에서 확인·음소거할 수 있다.
  */
 export function FailureInboxScreen({ signature }: { signature: string | null }) {
   const [filters, setFilters] = useState<FailureInboxFilters>({});
@@ -94,6 +97,7 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
         <SignatureDetail
           signature={signature}
           data={detail.data?.data ?? null}
+          actions={list.data?.data.items.some((item) => item.signature === signature) ? undefined : actions}
           loading={detail.isPending}
           error={opsErrorText(detail.error)}
           onRetry={() => void refetchDetail()}
@@ -125,16 +129,18 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
   );
 }
 
-/** 실패 서명 상세(geo 화면 — 공용 부품에 서명 상세 화면이 없다). 동작은 아래 목록의 같은 행에서 한다. */
+/** 실패 서명 상세와 최근 발생 실행. */
 function SignatureDetail({
   signature,
   data,
+  actions,
   loading,
   error,
   onRetry
 }: {
   signature: string;
   data: GeoOpsFailureDetail | null;
+  actions?: OpsActionHandlers;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -169,6 +175,13 @@ function SignatureDetail({
               ["마지막 발생", <KstTime key="last" value={data.signature.last_seen_at} />],
               ["24시간 / 전체", `${formatCount(data.signature.count_24h)} / ${formatCount(data.signature.count_total)}`]
             ]}
+          />
+          <OpsActionBar
+            actions={data.signature.allowed_actions}
+            target={{ kind: "failure_signature", id: data.signature.signature }}
+            handlers={actions}
+            params={(action) => action === "failure.mute" ? { hours: OPS_MUTE_DEFAULT_HOURS } : undefined}
+            describe={(action) => action === "failure.mute" ? `이 경보를 ${OPS_MUTE_DEFAULT_HOURS}시간 동안 음소거합니다.` : undefined}
           />
           <h3 className="text-sm font-medium">최근 발생 실행</h3>
           {data.occurrences.length ? (
