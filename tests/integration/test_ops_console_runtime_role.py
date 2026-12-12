@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import uuid
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,8 @@ from starlette.testclient import TestClient
 import kortravelgeo.settings as settings_mod
 from alembic import command
 from kortravelgeo.api.app import create_app
+from kortravelgeo.exceptions import InvalidInputError
+from kortravelgeo.infra.backup import check_in_place_ops_revision
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
 from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_ROLE
@@ -25,6 +28,7 @@ from tests.integration._pg_guard import require_disposable_database
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -90,18 +94,16 @@ async def test_ops_rest_and_live_use_runtime_role(owner: AsyncEngine) -> None:
             with start_blocking_portal() as portal:
                 client = TestClient(app, client=("127.0.0.1", 40000))
                 client.portal = portal
+                portal.call(app.state.ops_live.start)
                 try:
                     assert client.get("/v1/ops/datasets", headers=headers).status_code == 200
                     body = {
                         "action": "failure.ack",
                         "target": {"kind": "failure_signature", "id": signature},
                     }
-                    reply = client.post(
-                        "/v1/ops/actions", json=body, headers={**headers, "Idempotency-Key": key}
-                    )
-                    assert reply.status_code == 200, reply.text
-                    assert reply.json()["data"]["result"] == "accepted"
-                    assert client.get(f"/v1/ops/actions/{key}", headers=headers).status_code == 200
+                    cursor = client.get("/v1/ops/failures", headers=headers).json()["meta"][
+                        "live_cursor"
+                    ]
                     ticket = client.post(
                         "/v1/ops/live/ticket", headers={**headers, "origin": "https://geo.test"}
                     )
@@ -112,8 +114,34 @@ async def test_ops_rest_and_live_use_runtime_role(owner: AsyncEngine) -> None:
                         subprotocols=["kt-ops-live.v1", ticket.json()["data"]["ticket"]],
                     ) as ws:
                         assert ws.receive_json()["type"] == "hello"
+                        ws.send_json(
+                            {
+                                "type": "subscribe",
+                                "id": "1",
+                                "subs": [
+                                    {
+                                        "sub_id": "fail",
+                                        "topic": "failure.signature",
+                                        "since": cursor,
+                                    }
+                                ],
+                            }
+                        )
+                        assert ws.receive_json()["type"] == "subscribed"
+                        reply = client.post(
+                            "/v1/ops/actions",
+                            json=body,
+                            headers={**headers, "Idempotency-Key": key},
+                        )
+                        assert reply.status_code == 200, reply.text
+                        assert reply.json()["data"]["result"] == "accepted"
+                        event = ws.receive_json()
+                        assert event["type"] == "event" and event["key"] == signature
+                        assert event["kind"] == "signature.ack"
+                    assert client.get(f"/v1/ops/actions/{key}", headers=headers).status_code == 200
                 finally:
                     client.close()
+                    portal.call(app.state.ops_live.stop)
                     portal.call(engine.dispose)
 
         await asyncio.to_thread(exercise)
@@ -154,3 +182,52 @@ async def test_ops_restore_reinstates_runtime_acl(owner: AsyncEngine) -> None:
             text("SELECT has_table_privilege(:r, 'ops.ops_event', 'SELECT')"),
             {"r": RUNTIME_ROLE},
         )
+
+
+@pytest.mark.asyncio
+async def test_in_place_restore_requires_matching_revision(
+    owner: AsyncEngine, tmp_path: Path
+) -> None:
+    url = owner.url
+    env = dict(os.environ, PGPASSWORD=url.password or "")
+
+    def dump(path: Path) -> None:
+        subprocess.run(
+            [
+                "pg_dump",
+                "-h",
+                url.host or "localhost",
+                "-p",
+                str(url.port or 5432),
+                "-U",
+                url.username or "postgres",
+                "-d",
+                url.database or "postgres",
+                "-Fd",
+                "-t",
+                "public.alembic_version",
+                "-f",
+                str(path),
+            ],
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+
+    current = tmp_path / "current"
+    await asyncio.to_thread(dump, current)
+    await check_in_place_ops_revision(owner, current)
+    previous = tmp_path / "previous"
+    async with owner.begin() as conn:
+        await conn.execute(
+            text("UPDATE public.alembic_version SET version_num = '0036_ops_action_requery'")
+        )
+    try:
+        await asyncio.to_thread(dump, previous)
+    finally:
+        async with owner.begin() as conn:
+            await conn.execute(
+                text("UPDATE public.alembic_version SET version_num = '0037_ops_runtime_grants'")
+            )
+    with pytest.raises(InvalidInputError, match="must match the current Alembic revision"):
+        await check_in_place_ops_revision(owner, previous)
