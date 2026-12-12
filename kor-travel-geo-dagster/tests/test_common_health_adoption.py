@@ -165,8 +165,9 @@ assert kortravelgeo.AsyncAddressClient.__name__ == "AsyncAddressClient"
 # Manager #687의 Geo code-server healthcheck(escalation 포함). 파일이 낡았을 때만 check가 뜬다.
 _HEARTBEAT_HEALTHCHECK = [
     "find", "{file}", "-mmin", "+2", "-exec", "python", "-I", "-m", "kortravelcommon.heartbeat",
-    "check", "--max-age", "120", "--escalate-after", "600", "--escalate-never-healthy-after", "1800",
-    "--hold-while-run-workers", "--escalate-ceiling", "7200", "--file", "{}", "+",
+    "check", "--max-age", "120", "--escalate-after", "600",
+    "--escalate-never-healthy-after", "1800", "--hold-while-run-workers",
+    "--escalate-ceiling", "7200", "--file", "{}", "+",
 ]
 
 
