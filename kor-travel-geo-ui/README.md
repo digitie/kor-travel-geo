@@ -19,6 +19,30 @@ hash만 env에 저장한다. 세션 cookie는 `httpOnly`/`SameSite=Strict`와 HM
 로그아웃 시 현재 session id를 무효화한다. 로그인 시도·성공·실패·로그아웃은 backend
 `ops.audit_events`에 저장되며 `/admin/settings`에서 최근 기록을 확인할 수 있다.
 
+### 세션 역할(`KTG_ADMIN_SESSION_ROLES`)
+
+BFF 프록시는 로그인 세션마다 API에 `X-KTG-Roles`를 싣는다. 이 역할 목록은 `KTG_ADMIN_SESSION_ROLES`(쉼표 구분)가
+정하고, 값이 없으면 `source_file_viewer,source_file_manager,rebuild_operator`다. `destructive_admin`(run 강제 종료·재실행,
+스케줄·센서 켜고 끄기, 복원·교체 등)은 운영자가 이 값에 명시해야만 붙는다. 값은 `source_file_viewer`·`source_file_manager`·
+`rebuild_operator`·`destructive_admin`만 쓸 수 있고 `scheduler`(Dagster 시스템 경로 전용)는 언제나 거부한다. 알 수 없는 역할이
+하나라도 있으면 권한을 추측하지 않고 모든 `/api/proxy/*` 요청을 500(`ADMIN_SESSION_ROLES_INVALID`)으로 막는다. 위험 동작 옆
+"필요 역할" 안내는 현재 세션에 그 역할이 없으면 이 환경변수를 함께 알린다. 권한 판정 정본은 API다.
+
+### 운영 콘솔(`/admin/ops/*`)
+
+운영 화면은 kor-travel-common `@kor-travel/ui/ops` 공용 부품(운영 개요·Dagster 카탈로그·job/실행 상세·실패 알림·스케줄·센서·
+데이터셋 신선도)을 쓰고 API `/v1/ops/*`를 BFF로 부른다. 동작은 `POST /v1/ops/actions`(헤더 `Idempotency-Key`)이며 BFF가 이
+헤더와 응답 헤더 `Idempotency-Replayed`·`X-Request-ID`를 그대로 넘긴다. geo 운영 이력·릴리스·스냅샷·유지보수 창은 앱 확장 칸
+`/admin/ops/x/history`로 옮겼고, 옛 `/admin/dagster`(iframe)와 `/admin/logs`는 `/admin/ops/dagster`로 보낸다 — 실행 로그는 실행
+상세에서 본다. 외부 Dagster UI는 카탈로그·실행 상세의 "Dagster에서 열기" 링크(API가 주는 `dagster_url`)로 연다.
+
+실시간 갱신은 ticket을 BFF(`POST /api/proxy/v1/ops/live/ticket`, 이 경로에만 브라우저 `Origin`을 넘긴다)에서 받고, 브라우저가
+API 공개 origin의 `wss://<API 공개 origin>/v1/ops/live`에 직접 붙는다(하위 프로토콜 `kt-ops-live.v1` + ticket). 브라우저가 닿는 API
+공개 URL은 `KTG_PUBLIC_API_URL`(예: `https://<geo-api-host>`, 환경변수 또는 루트 `.env`)로 준다. 값이 없거나 잘못되면 WebSocket을
+쓰지 않고 BFF를 거친 polling(`GET /api/proxy/v1/ops/live/events`)으로만 갱신한다. API 쪽은 `KT_OPS_LIVE_ALLOWED_ORIGINS`에 이 UI의
+공개 origin을 넣어야 한다(비면 실시간 채널이 꺼져 polling도 404다). 상단 바 오른쪽 배지가 연결 상태(실시간·재연결 중·주기 조회·
+연결 끊김)를 보인다.
+
 VWorld 키가 없으면 지도 대신 같은 크기의 좌표 프리뷰 UI를 보여 준다. MapLibre를 대체하는 별도 fallback 지도는 두지 않는다. 내부망/CI 환경에서 VWorld 도메인 등록이 끝나지 않아도 나머지 디버그 기능은 그대로 확인할 수 있다. 실행 중에는 `/api/runtime-config`가 Python API `.env`의 `KTG_VWORLD_API_KEY`를 우선 읽어 브라우저에 전달한다. 이 값이 없으면 `NEXT_PUBLIC_VWORLD_API_KEY`를 사용한다. `/admin/settings`에서 VWorld 인증키를 입력하면 브라우저 localStorage override로 저장되고, 기본값 버튼을 누르면 `.env` 기본값으로 되돌아간다.
 
 같은 설정 화면에서 v1/v2 공개 REST API용 `key`를 랜덤 생성할 수 있다. 생성된 key는 DB에는 hash로만 저장되고 화면에는 한 번만 표시된다. 생성 직후 이 브라우저의 v2 디버그 요청 key로 저장되며, DB에 활성 key가 없을 때만 백엔드 `KTG_VWORLD_API_KEY`가 기본 `key`로 쓰인다. 로그인된 UI proxy 요청은 backend에서 trusted identity로 인정되어 key 검증을 우회한다.
@@ -77,5 +101,6 @@ npx playwright test --config playwright.config.ts --grep "VWorld 지도" --worke
 ## 범위
 
 - `/debug/geocode`, `/debug/reverse`, `/debug/normalize`, `/debug/explain`
-- `/admin/load`, `/admin/tables`, `/admin/cache`, `/admin/logs`, `/admin/consistency`
+- `/admin/load`, `/admin/tables`, `/admin/cache`, `/admin/consistency`
+- `/admin/ops`(운영 개요), `/admin/ops/dagster`(카탈로그·job·실행 상세), `/admin/ops/failures`, `/admin/ops/schedules`, `/admin/ops/datasets`, `/admin/ops/x/history`
 - OpenAPI 타입 생성: `../openapi.json` → `types/api.gen.ts`, `lib/schemas.gen.ts`

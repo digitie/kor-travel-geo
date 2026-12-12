@@ -442,7 +442,7 @@ function ArtifactLinkage({ item }: { item: FileInventoryItem }) {
               </DocumentNavLink>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <DocumentNavLink href={ADMIN_PAGES.ops.path}>운영 이력으로 이동</DocumentNavLink>
+              <DocumentNavLink href={ADMIN_PAGES.opsHistory.path}>운영 이력으로 이동</DocumentNavLink>
             </Button>
           </div>
         </>

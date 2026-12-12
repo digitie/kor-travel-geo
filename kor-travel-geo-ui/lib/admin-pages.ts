@@ -4,17 +4,18 @@
  * (아이콘은 React 의존을 피하기 위해 여기 두지 않는다 — AppShell에서 매핑)
  */
 
-import { COLLECTION_PIPELINE_TITLE, collectionPipelineItems } from "@kor-travel/ui/collection-pipeline";
-
 export type AdminPageKey =
   | "home"
   | "sourceFiles"
   | "files"
   | "consistency"
   | "backups"
-  | "dagster"
-  | "ops"
-  | "logs"
+  | "opsOverview"
+  | "opsDagster"
+  | "opsFailures"
+  | "opsSchedules"
+  | "opsDatasets"
+  | "opsHistory"
   | "tables"
   | "cache"
   | "settings"
@@ -25,6 +26,8 @@ export interface AdminPageMeta {
   path: string;
   /** h1이자 사이드바 라벨. */
   title: string;
+  /** 사이드바·관리 홈 라벨이 제목과 다를 때(예: 운영 묶음의 "캐시 지표"). */
+  navLabel?: string;
   /** PageHeader 부제 (간결한 한 줄, 없으면 미표시). */
   description?: string;
 }
@@ -60,23 +63,43 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     title: "백업/복원",
     description: "DB 백업 생성 · 복원 · 운영 교체(Hot-swap)"
   },
-  dagster: {
-    key: "dagster",
-    path: "/admin/dagster",
-    title: "Dagster",
-    description: "오케스트레이션 run · schedule · sensor 관측"
-  },
-  ops: {
-    key: "ops",
+  // 공용 운영 콘솔(common ops-console §3.1 IA를 /admin 접두에 맞춤).
+  opsOverview: {
+    key: "opsOverview",
     path: "/admin/ops",
-    title: "운영 이력",
-    description: "릴리스 · 스냅샷 · 감사 이력과 성능 요약"
+    title: "운영 개요",
+    description: "실패 서명 · 진행 중 실행 · 의존성 상태 요약"
   },
-  logs: {
-    key: "logs",
-    path: "/admin/logs",
-    title: "로그",
-    description: "최근 서버 로그 확인"
+  opsDagster: {
+    key: "opsDagster",
+    path: "/admin/ops/dagster",
+    title: "Dagster 카탈로그",
+    description: "코드 위치 · job별 최근 실행과 성공률"
+  },
+  opsFailures: {
+    key: "opsFailures",
+    path: "/admin/ops/failures",
+    title: "실패 알림",
+    description: "실패 서명별 묶음 · 확인 · 음소거"
+  },
+  opsSchedules: {
+    key: "opsSchedules",
+    path: "/admin/ops/schedules",
+    title: "스케줄·센서",
+    description: "켜기·끄기 · 코드 기본값과 다른 상태 · tick 지연"
+  },
+  opsDatasets: {
+    key: "opsDatasets",
+    path: "/admin/ops/datasets",
+    title: "데이터셋 신선도",
+    description: "갱신 주기 · SLA · 연속 실패"
+  },
+  // 앱 확장 칸(/ops/x/<section>) — geo 운영 메타데이터.
+  opsHistory: {
+    key: "opsHistory",
+    path: "/admin/ops/x/history",
+    title: "운영 이력·릴리스·스냅샷·유지보수 창",
+    description: "릴리스 · 스냅샷 · 감사 이력과 성능 요약"
   },
   tables: {
     key: "tables",
@@ -88,6 +111,7 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     key: "cache",
     path: "/admin/cache",
     title: "캐시",
+    navLabel: "캐시 지표",
     description: "외부 API 캐시 상태"
   },
   settings: {
@@ -110,18 +134,30 @@ export interface AdminNavGroup {
   keys: AdminPageKey[];
 }
 
-/** 최신 map admin의 작업 중심 IA를 geo 도메인에 맞춰 적용한다(관리 홈은 개요에 단독 노출). */
+/** 운영 콘솔 메뉴 묶음 이름(common ops-console §3.1). */
+export const OPS_NAV_GROUP_TITLE = "운영";
+
+/**
+ * 최신 map admin의 작업 중심 IA를 geo 도메인에 맞춰 적용한다(관리 홈은 개요에 단독 노출).
+ * "운영" 묶음은 공용 화면(개요·카탈로그·실패 알림·스케줄·데이터셋) 뒤에 geo 앱 확장 칸(원천 파일·운영 이력·캐시 지표)을 둔다.
+ * job·실행 상세는 메뉴에 두지 않고 카탈로그에서 들어간다.
+ */
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   { title: "데이터 관리", keys: ["files", "consistency"] },
   {
-    title: COLLECTION_PIPELINE_TITLE,
-    keys: collectionPipelineItems<AdminPageKey>({
-      pipeline: "dagster",
-      datasets: "sourceFiles",
-      releases: "ops"
-    }).map(item => item.href)
+    title: OPS_NAV_GROUP_TITLE,
+    keys: [
+      "opsOverview",
+      "opsDagster",
+      "opsFailures",
+      "opsSchedules",
+      "opsDatasets",
+      "sourceFiles",
+      "opsHistory",
+      "cache"
+    ]
   },
-  { title: "모니터링", keys: ["logs", "tables", "cache"] },
+  { title: "모니터링", keys: ["tables"] },
   { title: "시스템", keys: ["backups", "settings"] }
 ];
 

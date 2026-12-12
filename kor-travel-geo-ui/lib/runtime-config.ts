@@ -18,26 +18,6 @@ export function resolveVWorldApiKey(
   );
 }
 
-const PYTHON_DAGSTER_URL_KEY = "KTG_DAGSTER_PUBLIC_URL";
-const UI_DAGSTER_URL_KEY = "NEXT_PUBLIC_DAGSTER_URL";
-
-// The browser-facing Dagster UI URL (geo-dagster public domain). Resolved the same
-// way as the VWorld key so an operator sets it once in the backend .env. A browser must
-// never embed `KTG_DAGSTER_URL`: it is an internal service address and is commonly an
-// unreachable loopback URL. If no browser-facing URL is configured, DagsterEmbed renders
-// its configuration guidance instead. This value is NOT used for backend GraphQL.
-export function resolveDagsterPublicUrl(
-  env: RuntimeEnv = process.env,
-  cwd?: string
-): string {
-  return (
-    normalizeEnvValue(env[PYTHON_DAGSTER_URL_KEY]) ||
-    readDotenvKey(PYTHON_DAGSTER_URL_KEY, cwd) ||
-    normalizeEnvValue(env[UI_DAGSTER_URL_KEY]) ||
-    readDotenvKey(UI_DAGSTER_URL_KEY, cwd)
-  );
-}
-
 // 브라우저가 실시간 운영 채널(`wss://<API 공개 origin>/v1/ops/live`)에 직접 붙을 API 공개 URL.
 // Next route handler는 WebSocket upgrade를 중계하지 못하므로 BFF 대신 API origin에 붙는다(common 설계 §5.1).
 // 내부 주소(`KTG_API_INTERNAL_URL`)는 브라우저에 주지 않는다. 값이 없거나 잘못되면 빈 문자열이고, 화면은

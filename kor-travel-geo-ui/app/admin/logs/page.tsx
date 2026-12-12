@@ -1,21 +1,7 @@
-import type { Metadata } from "next";
-import { LogsPanel } from "@/components/admin/LogsPanel";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { redirect } from "next/navigation";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
 
-export const metadata: Metadata = {
-  title: ADMIN_PAGES.logs.title,
-  description: ADMIN_PAGES.logs.description
-};
-
-export default function LogsPage() {
-  return (
-    <>
-      <PageHeader
-        title={ADMIN_PAGES.logs.title}
-        description={ADMIN_PAGES.logs.description}
-      />
-      <LogsPanel />
-    </>
-  );
+/** 옛 로그(load_jobs log_tail) 화면은 퇴역했다 — 실행 로그는 실행 상세에서 본다. */
+export default function LegacyLogsPage() {
+  redirect(ADMIN_PAGES.opsDagster.path);
 }

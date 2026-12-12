@@ -2,20 +2,23 @@
 // rail·모바일 drawer·상단 바는 Common AdminShell을 사용한다. Geo 경로·문서 이동·인증은 유지한다.
 
 import {
+  Activity,
   Archive,
   BarChart3,
+  BellRing,
   Braces,
+  CalendarClock,
   Database,
-  FileText,
   Files,
   FolderUp,
+  Hourglass,
   LayoutDashboard,
   ListChecks,
   LogOut,
   MapPinned,
+  ScrollText,
   Search,
   Settings,
-  ShieldCheck,
   TerminalSquare,
   Workflow
 } from "lucide-react";
@@ -40,9 +43,12 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   files: Files,
   consistency: ListChecks,
   backups: Archive,
-  dagster: Workflow,
-  ops: ShieldCheck,
-  logs: FileText,
+  opsOverview: Activity,
+  opsDagster: Workflow,
+  opsFailures: BellRing,
+  opsSchedules: CalendarClock,
+  opsDatasets: Hourglass,
+  opsHistory: ScrollText,
   tables: Database,
   cache: BarChart3,
   settings: Settings,
@@ -71,7 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: group.title,
     items: group.keys.map((key) => ({
       href: ADMIN_PAGES[key].path,
-      label: ADMIN_PAGES[key].title,
+      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
       icon: adminIcons[key]
     }))
   }))
