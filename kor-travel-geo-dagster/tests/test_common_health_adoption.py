@@ -162,7 +162,12 @@ assert kortravelgeo.AsyncAddressClient.__name__ == "AsyncAddressClient"
     assert result.stdout == result.stderr == ""
 
 
-_HEARTBEAT_HEALTHCHECK = ["find", "{file}", "-mmin", "+2", "-exec", "false", "{}", "+"]
+# Manager #687의 Geo code-server healthcheck(escalation 포함). 파일이 낡았을 때만 check가 뜬다.
+_HEARTBEAT_HEALTHCHECK = [
+    "find", "{file}", "-mmin", "+2", "-exec", "python", "-I", "-m", "kortravelcommon.heartbeat",
+    "check", "--max-age", "120", "--escalate-after", "600", "--escalate-never-healthy-after", "1800",
+    "--hold-while-run-workers", "--escalate-ceiling", "7200", "--file", "{}", "+",
+]
 
 
 @pytest.mark.parametrize(("age_seconds", "expected"), [(0, 0), (180, 1), (None, 1)])
@@ -181,7 +186,8 @@ def test_heartbeat_file_freshness_contract(
         beat.write_text("ok")
         stamp = time.time() - age_seconds
         os.utime(beat, (stamp, stamp))
-    argv = [find if word == "find" else word.replace("{file}", str(beat))
+    replace = {"find": find, "python": sys.executable}
+    argv = [replace.get(word, word.replace("{file}", str(beat)))
             for word in _HEARTBEAT_HEALTHCHECK]
     found = subprocess.run(argv, capture_output=True, text=True, timeout=5, check=False)
     assert (found.returncode != 0) == bool(expected)
