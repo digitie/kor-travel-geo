@@ -249,15 +249,17 @@ transport 3일만)과 소유자 §14-7의 geo 몫이다. 설계 §3.3·§5.7의 
 ### D6 — 메모리 조건(플립 게이트)
 
 메모리 예산·산식·구성 요소 수치는 설계 §3.2(Manager ADR-58 결정 (8), proposed)가 정본이고 여기에 복제하지 않는다. geo가
-지켜야 할 것만: **code-server `mem_limit 2g` + `memswap_limit 2g`**(swap 0 → limit 도달 = OOM = run FAILURE; odroid는
-cgroup v1 swap accounting on이라 memswap 없으면 Docker 기본 swap 2×가 실제로 적용된다), api+ui `0.4g`. **geo를 odroid로
+지켜야 할 것만: **code-server `mem_limit 2g` + `memswap_limit 2049m`**(상한 + 1m → swap 1 MiB, 사실상 0 → limit 도달 = OOM = run FAILURE;
+memswap 없으면 Docker 기본 swap 2×가 실제로 적용된다), api+ui `0.4g`. 2026-12-12 정정: 처음 적은 `memswap_limit 2g`(== 상한)는
+Docker 29 + runc systemd cgroup driver(odroid·n150)에서 "swap 미지정"으로 해석돼 생성 때만 swap 0이고 systemd scope의 `MemorySwapMax`가
+`infinity`로 남아, unit 재적용(daemon-reload 등) 뒤 swap이 무제한이 된다(Manager PR #690 `docs/memswap-systemd.md`, ADR-58 결정 8 ⅳ). **geo를 odroid로
 옮기는 조건(플립 게이트)**: n150 실측(§11.1-0)에서 geo code-server의 무거운 run(`mv_refresh`·`db_backup`) 중 cgroup
 anon ≤ **0.95 GiB**(설계 §3.2 조건 (3): RAM 7.5 − 여유 0.2 − geo 뺀 최악 창; 여유 0이면 1.15 — 여유 값은 소유자 §14-12).
 종전 설계의 "≤1.2"는 근거 없는 값이었고 그 값으로도 최악 창이 RAM을 넘는다(3차 리뷰 E-10). 미달이면 **geo는 n150 잔류**
 (혼합 배치 — Manager 모델이 그대로 수용). n150의 geo cs 피크 4,783 MiB는 dump 쓰기 page cache일 개연성(가정)이라 anon
 실측이 선행한다. 측정 방법은 T-326a (2)(n150은 cgroup v2 — `memory.stat`의 `anon` 키, run 중 10 s 간격 샘플 최대값).
 PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 Manager 쪽 PG 가드 vs 하드 캡 결정(§14-14)의 입력이다.
-대안: cs `mem_limit 1.5g`(memswap 정책이 있어야 "swap 대신 FAILURE"가 성립).
+대안: cs `mem_limit 1.5g`(memswap = 상한 + 1m 정책이 있어야 "swap 대신 FAILURE"가 성립).
 
 ### D7 — GDAL·이미지는 odroid 현지 빌드, 레지스트리 없음(설계 §14-6 추천안, 소유자 승인 대기)
 

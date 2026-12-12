@@ -1,3 +1,19 @@
+## 2026-12-12 — memswap = 상한 + 1m: geo API·UI 렌더 원천 확인, ADR-070 D6 정정 (by claude)
+
+- 계기: Docker 29 + runc systemd cgroup driver(odroid·n150)는 `memswap_limit == mem_limit`을 "swap 미지정"으로 다룬다. 생성 때 cgroup
+  swap은 0이지만 systemd scope `MemorySwapMax`는 `infinity`로 남아 unit 재적용 뒤 swap이 무제한이 된다. 처방은 `memswap = 상한 + 1m`
+  (Manager PR #690 `docs/memswap-systemd.md`). 운영 geo API·UI는 12-12 03:44 UTC `docker update`로 이미 1537m·513m(swap 1 MiB)다.
+- **geo API·UI 렌더 원천은 이 저장소가 아니다**(odroid 읽기 전용 확인). 두 컨테이너(`kor-travel-geo-api-latest` 12-04 21:20 UTC·
+  `kor-travel-geo-ui-latest` 12-04 01:49 UTC 생성)는 compose project `kor-travel-odroid`, `config_files=-`(stdin), 작업 폴더
+  `/opt/kor-travel-odroid`다. 이는 Manager `ktdctl service-release`(geo 배포 경로 — `apply-component-ui geo` 등)가 Manager 등록
+  (`config/docker-targets.yml` `service_releases.geo.groups.main`: `config_files: [compose.yml]`)의 호스트 `/opt/kor-travel-odroid/compose.yml`에
+  release별 `images.yml`(image 키만 허용) overlay를 얹어 렌더한 것이다. `mem_limit`·`memswap_limit` 리터럴은 그 호스트 compose에만 있고
+  (geo API 1536m, UI 512m), 이 저장소에는 compose·렌더 템플릿이 없다(`scripts/deploy_app.py`는 옛 `docker run` 경로 — 운영 미사용, 메모리 인자 없음).
+- 호스트 compose는 Manager 쪽이 12-12 03:43 UTC에 `memswap_limit` 1537m·513m으로 바꿨다(백업 `compose.yml.bak-i1-memswap-20261212T034343Z`).
+  다음 geo 배포는 이 파일을 렌더하므로 live 값을 되돌리지 않는다. Manager PR #690은 렌더 문서에서 `memswap == mem`·누락을 거부한다.
+  위험(Manager 몫): Manager 저장소 `docker-compose.yml`의 geo API·UI 정의에는 메모리 상한이 없어, 호스트 compose를 저장소 판으로 다시 쓰면 상한이 사라진다.
+- 이 저장소 변경: ADR-070 D6의 code-server `memswap_limit 2g`(== 상한) 문장을 `2049m`(상한 + 1m)으로 정정. 코드·시험 변경 없음(검사할 렌더가 없다).
+
 ## 2026-12-12 — 공용 운영 콘솔(common ops console) 채택 포인터·T-329 등록, 문서만 (by claude)
 
 - kor-travel-common이 운영 콘솔 설계를 accepted로 머지했다(common PR #112 — `docs/architecture/ops-console.md`, ADR-022, ADR-023).
