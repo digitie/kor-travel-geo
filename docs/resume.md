@@ -1,3 +1,7 @@
+## 2026-12-13 — T-329 Geo 운영 콘솔 DB 권한 분리
+
+#677 CI와 두 리뷰를 통과했고 Odroid에서 세 이미지를 교체했다. Manager #700의 런타임 역할로 운영 콘솔 REST·WebSocket을 접속시키는 선택 설정과 migration을 추가했다. 서빙·정비 역할 분리는 별도 과제다. [상세](ops-console-adoption-guide.md)
+
 ## 2026-12-12 — T-329 운영 콘솔 UI 막바지 검증
 
 #677에서 결과 확인의 읽기 전용 보장, 필터 변경 시 이전 커서 차단, 인증된 HTTP 폴링, 기존 미확인 실패 이관을 반영했다. Common 합본 릴리스 고정과 최종 브라우저 검증 뒤 Odroid에서 API·UI·Dagster를 함께 교체한다. [상세](journal.md)

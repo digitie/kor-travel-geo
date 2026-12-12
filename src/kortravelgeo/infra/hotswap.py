@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from kortravelgeo.dto.admin import (
@@ -226,6 +227,35 @@ def alembic_revision_mismatch_blocker(
         f"restore={target_revision or 'none'} — run `alembic upgrade head` on the restore "
         "database first"
     )
+
+
+async def _verify_ops_runtime_swap(
+    engine: AsyncEngine, settings: Settings, target_database: str
+) -> None:
+    if settings.ops_pg_dsn is None:
+        return
+    runtime_dsn = settings.ops_pg_dsn.get_secret_value()
+    role = make_url(runtime_dsn).username
+    async with engine.connect() as conn:
+        can_signal = await conn.scalar(text(
+            "SELECT rolsuper OR pg_has_role('pg_signal_backend', 'USAGE') "
+            "OR pg_has_role(:role, 'USAGE') FROM pg_roles WHERE rolname = current_user"
+        ), {"role": role})
+    if not can_signal:
+        raise InvalidInputError(
+            "hot-swap requires an administrator that can drain the Geo ops runtime sessions"
+        )
+    runtime = create_async_engine(_dsn_for_database(runtime_dsn, target_database))
+    try:
+        async with runtime.connect() as conn:
+            await conn.execute(text("SELECT max(seq) FROM ops.ops_event"))
+            await conn.execute(text("SELECT resolved_by FROM ops.ops_action LIMIT 0"))
+    except SQLAlchemyError:
+        raise InvalidInputError(
+            "hot-swap target is unavailable to the Geo ops runtime role"
+        ) from None
+    finally:
+        await runtime.dispose()
 
 
 async def _fingerprint_database_before_rename(settings: Settings, dsn: str) -> FingerprintAttempt:
@@ -494,6 +524,7 @@ async def execute_restore_hot_swap(
         )
         raise InvalidInputError(msg)
 
+    await _verify_ops_runtime_swap(engine, settings, plan.restore_database)
     pre_swap_release_id = await _active_serving_release_id(engine)
     current = plan.current_database
     restore = plan.restore_database
@@ -710,6 +741,7 @@ async def execute_hot_swap_rollback(
     window = await repo.require_active_maintenance_window(
         kind="restore", confirmation=req.rollback_confirmation
     )
+    await _verify_ops_runtime_swap(engine, settings, previous)
     pre_rollback_release_id = await _active_serving_release_id(engine)
     meta = dict(audit_meta or {})
     base_payload = {
