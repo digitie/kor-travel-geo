@@ -230,7 +230,7 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                       headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
     assert no_phrase.status_code == 422 and no_phrase.json()["code"] == "CONFIRM_TEXT_MISMATCH"
     tagged = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER).json()["data"]
-    assert tagged["run"]["tags"]["note"] == "postgresql://[REDACTED]@h/db"
+    assert tagged["run"]["tags"]["note"] == "postgresql://redacted@h/db"
     events = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}/events", headers=VIEWER)
     assert events.status_code == 403  # 로그는 ops:logs
 
@@ -300,6 +300,17 @@ def test_failure_state_filter_includes_muted_and_excludes_it_from_open(app: Fast
     assert signature not in {i["signature"] for i in opened.json()["data"]["items"]}
 
 
+def _reexecute_preflight(query: str, run: dict[str, Any]) -> dict[str, Any] | None:
+    if "DagsterOperatorRun(" in query:
+        return {"data": {"runOrError": {"__typename": "Run", **run}}}
+    if "DagsterOperatorActiveRetry(" in query:
+        return {"data": {"runsOrError": {"__typename": "Runs", "results": []}}}
+    if "DagsterOperatorReplayConfig(" in query:
+        return {"data": {"runOrError": {"__typename": "Run", "runConfig": {}, **run}}}
+    assert query.lstrip().startswith("mutation DagsterOperatorReexecute")
+    return None
+
+
 def test_reexecute_points_at_the_existing_replacement_and_unknown_is_probed(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -337,6 +348,9 @@ def test_reexecute_points_at_the_existing_replacement_and_unknown_is_probed(
 
     async def fake_raw_gql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         # common execute_run_action — 첫 시도: Dagster가 run을 만든 뒤 응답이 끊긴다.
+        preflight = _reexecute_preflight(query, failed)
+        if preflight is not None:
+            return preflight
         assert state["send_down"]
         state.update(replaced=True, created=_time.time())
         raise httpx.ReadTimeout("lost")
@@ -355,10 +369,12 @@ def test_reexecute_points_at_the_existing_replacement_and_unknown_is_probed(
     def get(key: str, headers: dict[str, str] = ADMIN) -> httpx.Response:
         return _call(app, "GET", f"/v1/ops/actions/{key}", headers=headers)
 
-    # 1) 사전 조회에서 막힌 unknown은 재확인으로 확정하지 않는다(아무것도 보내지 않았다).
+    # 1) 사전 조회에서 막히면 재확인 대상이 되지 않는다(아무것도 보내지 않았다).
     state["preflight_down"] = True
     k1 = str(uuid.uuid4())
-    assert post(k1).json()["data"]["reason_code"] == "DAGSTER_UNAVAILABLE"
+    preflight = post(k1)
+    assert preflight.status_code == 409
+    assert preflight.json()["code"] == "DAGSTER_UNAVAILABLE"
     state["preflight_down"] = False
     # 2) 보낸 뒤 답이 끊긴 unknown — 실제로는 대체 run이 생겼다.
     state["send_down"] = True
@@ -370,16 +386,15 @@ def test_reexecute_points_at_the_existing_replacement_and_unknown_is_probed(
     clock[0] += 10
     resolved = get(k2).json()["data"]
     assert resolved["result"] == "accepted" and resolved["effect"] == {"run_id": replacement}
-    # 같은 동작은 간격 안에 다시 묻지 않는다 — k1은 이번이 첫 조회라 묻지만 확정하지 않는다.
-    assert get(k1).json()["data"]["result"] == "unknown"
+    assert get(k1).json()["data"]["result"] == "blocked"
     # 3) 다른 action_id로 다시 재실행 → 새 run 없이 기존 대체 run을 가리키는 unchanged.
     again = post(str(uuid.uuid4()))
     assert again.status_code == 200
     assert again.json()["data"] == {**again.json()["data"], "result": "unchanged",
                                     "effect": {"run_id": replacement}}
-    # 4) k1을 recover해도 그 대체 run은 k2의 것이다 — unchanged.
-    rec = _call(app, "POST", f"/v1/ops/actions/{k1}/recover", headers=ADMIN).json()["data"]
-    assert rec["result"] == "unchanged" and rec["effect"] == {"run_id": replacement}
+    # 4) 처음 요청은 차단을 확정했으므로 recover로 다시 보내지 않는다.
+    rec = _call(app, "POST", f"/v1/ops/actions/{k1}/recover", headers=ADMIN)
+    assert rec.status_code == 409 and rec.json()["code"] == "DAGSTER_UNAVAILABLE"
     # 5) 재실행 버튼은 막힌다.
     detail = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=ADMIN).json()["data"]
     reasons = {a["action"]: a["disabled_reason"] for a in detail["allowed_actions"]}
@@ -409,6 +424,9 @@ def test_recover_of_a_sent_reexecute_accepts_its_own_replacement(app: FastAPI) -
     async def fake_raw_gql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         import time as _time
 
+        preflight = _reexecute_preflight(query, failed)
+        if preflight is not None:
+            return preflight
         state.update(replaced=True, created=_time.time())
         raise httpx.ReadTimeout("lost")
 
@@ -425,3 +443,34 @@ def test_recover_of_a_sent_reexecute_accepts_its_own_replacement(app: FastAPI) -
     assert rec.status_code == 202
     assert rec.json()["data"]["result"] == "accepted"
     assert rec.json()["data"]["effect"] == {"run_id": replacement}
+
+
+def test_stale_requery_cannot_resolve_a_newer_unknown_attempt(app: FastAPI) -> None:
+    async def exercise() -> None:
+        store = app.state.ops_rest.actions
+        action_id, actor = str(uuid.uuid4()), ADMIN["X-KTG-Actor"]
+        body = {"action": "run.cancel", "target": {"kind": "run", "id": str(uuid.uuid4())},
+                "reason": "정상 종료 요청"}
+        try:
+            first = await store.begin(actor=actor, action_id=action_id, body=body, tier=2)
+            observed = await store.complete(
+                actor=actor, action_id=action_id, token=first.token, result="unknown",
+                http_status=202,
+            )
+            retry = await store.reopen_for_recover(actor, action_id)
+            current = await store.complete(
+                actor=actor, action_id=action_id, token=retry, result="unknown", http_status=202,
+            )
+            assert current.attempt == observed.attempt + 1
+            assert await store.resolve_observed(
+                observed, result="accepted", http_status=202, effect=None, request_id=None,
+            ) is None
+            assert (await store.get(actor, action_id)).result == "unknown"
+            resolved = await store.resolve_observed(
+                current, result="accepted", http_status=202, effect=None, request_id=None,
+            )
+            assert resolved.attempt == current.attempt and resolved.resolved_by == "requery"
+        finally:
+            await app.state.ops_rest.engine.dispose()
+
+    asyncio.run(exercise())

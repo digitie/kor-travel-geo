@@ -47,7 +47,6 @@ describe("운영 동작 응답 매핑(§4.9)", () => {
   });
 
   it.each([
-    [409, "blocked", "IDEMPOTENCY_IN_PROGRESS"],
     [409, "blocked", "IDEMPOTENCY_KEY_MISMATCH"],
     [422, "rejected", "REASON_REQUIRED"],
     [403, "rejected", "FORBIDDEN"],
@@ -56,6 +55,14 @@ describe("운영 동작 응답 매핑(§4.9)", () => {
     await expect(
       actionResponse(problem(status, { status, code, title: "x", request_id: "r", result, action_id: ACTION_ID }))
     ).resolves.toEqual({ result, httpStatus: status, reason_code: code });
+  });
+
+  it("서버가 동일 요청을 아직 처리 중이면 같은 키로 결과를 다시 확인한다", async () => {
+    await expect(actionResponse(problem(409, {
+      status: 409, code: "IDEMPOTENCY_IN_PROGRESS", result: "blocked", action_id: ACTION_ID
+    }))).resolves.toEqual({
+      result: "unknown", httpStatus: 409, reason_code: "IDEMPOTENCY_IN_PROGRESS"
+    });
   });
 
   it("result 없는 실패(5xx·BFF 오류)는 throw — 버튼이 같은 키로 다시 보낸다", async () => {

@@ -85,12 +85,12 @@ geo 자체 env: `KTG_OPS_SECRET`(32바이트 이상, **필수** — ticket·curs
 ## 6. 배포 메모 (odroid — Codex 담당)
 
 - 순서: Alembic `0033` → `0034`(머지됨, 배포 여부는 odroid에서 확인) → PR⑥b의 `0035`(`ops.run_failure_alerts` 삭제 — **되돌리면
-  옛 ack 기록은 없다**). API 컨테이너는 기동 때 마이그레이션을 직접 돌리지 않으면 `alembic upgrade head` 먼저.
-- **PR⑥b는 API와 UI 이미지를 함께** 올린다(옛 `/v1/ops/legacy-dagster/*`가 사라지므로 옛 UI는 깨진다). Dagster 이미지도 함께 —
+  옛 ack 기록은 없다**). Common dev10의 `0036_ops_action_requery`까지 관리 DSN으로 `alembic upgrade head`를 먼저 적용한다.
+- **PR⑥b는 API와 UI 이미지를 함께** 올린다(옛 `/v1/ops/legacy-dagster/*`가 사라지므로 옛 UI는 깨진다). 세 이미지를 한 번의 전환으로 교체하고 기존 탭은 새로고침한다. Dagster 코드 서버에서
   실패 sensor가 빠졌다(브리지가 대신).
 - env: `ktdctl ops-console env geo` 줄 + `KTG_OPS_SECRET` + UI `KTG_ADMIN_SESSION_ROLES`. 소유자가 백업·복원·강제 종료를 계속
   하려면 `destructive_admin`을 넣어야 한다(기본값엔 없음 — 넣지 않으면 그 동작이 403).
-- 롤백: #676은 이미지 교체만. PR⑥b는 API·UI·Dagster 이미지를 함께 이전으로 + `0035` downgrade(빈 표만 다시 만든다).
+- 롤백: #676은 이미지 교체만. PR⑥b는 API·UI·Dagster 이미지를 함께 이전으로 + `0035` downgrade(이관된 미확인 알림을 옛 표로 돌려놓는다).
 
 ## 7. 반복된 리뷰 지적 (geo 6개 PR·다른 앱 채택에서) — 새 코드에서 먼저 확인할 것
 

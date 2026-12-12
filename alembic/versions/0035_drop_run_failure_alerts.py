@@ -9,7 +9,7 @@
 
 fresh init DDL(`infra/sql.py` SCHEMA_SQL·INDEX_SQL), `sql/ddl/001_schema.sql`,
 `sql/indexes.sql`에서도 같은 표·인덱스를 뺐다(schema-drift 3곳 규칙). downgrade는
-`0025_t290h_run_failure_alerts`와 같은 문장으로 표·인덱스를 다시 만든다(옛 행은 돌아오지 않는다).
+`0025_t290h_run_failure_alerts`와 같은 문장으로 표·인덱스를 다시 만들고 이관한 미확인 실패를 복원한다.
 
 Revision ID: 0035_drop_run_failure_alerts
 Revises: 0034_ops_console_bridge
@@ -90,5 +90,15 @@ CREATE TABLE IF NOT EXISTS ops.run_failure_alerts (
 CREATE INDEX IF NOT EXISTS idx_ops_run_failure_alerts_unacked_recent
   ON ops.run_failure_alerts (run_failed_at DESC)
   WHERE acknowledged_at IS NULL;
+"""
+    )
+    op.execute(
+        """
+INSERT INTO ops.run_failure_alerts (run_id, job_name, status, run_failed_at)
+SELECT o.run_id, o.job_key, 'FAILURE', o.at
+FROM ops.ops_failure_occurrence AS o
+JOIN ops.ops_failure_signature AS s USING (signature)
+WHERE s.signature LIKE 'legacy:%' AND s.state = 'open'
+ON CONFLICT (run_id) DO NOTHING
 """
     )

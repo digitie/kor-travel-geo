@@ -25,8 +25,9 @@ import hmac
 import logging
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Coroutine, Mapping
-from contextlib import suppress
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -74,7 +75,7 @@ from kortravelcommon.ops.redaction import redact_text, redact_value
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from kortravelgeo.api._dagster_client import _dagster_urls
 from kortravelgeo.api.ops_bridge import GeoDagsterGraphQL, run_trigger
@@ -402,6 +403,51 @@ def _tags(node: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+class _StaleObservationError(Exception):
+    """Dagster 재조회가 관찰한 동작 시도가 이미 바뀌었다."""
+
+
+_requery_observation: ContextVar[ActionRecord | None] = ContextVar(
+    "geo_requery_observation", default=None
+)
+
+
+class GeoActionStore(ActionStore):
+    """common dev10의 재조회 확정을 관찰한 시도에만 적용한다."""
+
+    async def resolve_observed(
+        self, record: ActionRecord, *, result: str, http_status: int,
+        effect: dict[str, Any] | None, request_id: str | None,
+    ) -> ActionRecord | None:
+        token = _requery_observation.set(record)
+        try:
+            return await self.resolve_unknown(
+                record.actor, record.action_id, result=result, http_status=http_status,
+                effect=effect, request_id=request_id,
+            )
+        except _StaleObservationError:
+            return None
+        finally:
+            _requery_observation.reset(token)
+
+    @asynccontextmanager
+    async def _tx(self) -> AsyncIterator[AsyncConnection]:
+        async with super()._tx() as conn:
+            record = _requery_observation.get()
+            if record is not None:
+                # common dev10은 action_id만 비교한다. 같은 transaction에서 대상 행을 잠가
+                # 관찰 이후 recover로 시도가 바뀐 경우에만 원장 확정을 건너뛴다.
+                observed_attempt = await conn.scalar(
+                    text(f"SELECT attempt FROM {self.table} WHERE actor = :actor "
+                         "AND action_id = CAST(:aid AS uuid) "
+                         "AND state = 'done' AND result = 'unknown' FOR UPDATE"),
+                    {"actor": record.actor, "aid": record.action_id},
+                )
+                if observed_attempt != record.attempt:
+                    raise _StaleObservationError
+            yield conn
+
+
 class OpsRest:
     """요청마다 쓰는 의존성 묶음(설정·엔진·cursor 코덱·동작 저장소)."""
 
@@ -411,7 +457,7 @@ class OpsRest:
         self.location = settings.dagster_repository_location_name
         self.repository = settings.dagster_repository_name
         self.cursor = CursorCodec({"k1": derive_ops_key(settings, "cursor")}, "k1")
-        self.actions = ActionStore(
+        self.actions = GeoActionStore(
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
         self._http: httpx.AsyncClient | None = None
@@ -732,7 +778,7 @@ async def _run_action(rest: OpsRest, caller: Caller, req: OpsActionRequest, acti
     try:
         node = (await rest.gql("KtOpsGeoRunDetail", {"runId": str(run_id)})).get("runOrError") or {}
     except DagsterUnavailable:
-        return "unknown", 202, None, _PREFLIGHT_UNAVAILABLE
+        return "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
     if node.get("__typename") != "Run" or (
         (node.get("repositoryOrigin") or {}).get("repositoryLocationName") != rest.location
     ):
@@ -750,15 +796,23 @@ async def _run_action(rest: OpsRest, caller: Caller, req: OpsActionRequest, acti
             mine = existing is not None and origin is not None and await _attributable(
                 rest, origin, existing[0], existing[1])
         except DagsterUnavailable:
-            return "unknown", 202, None, _PREFLIGHT_UNAVAILABLE
+            return "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
         if existing is not None:
             if mine:
                 return "accepted", 202, {"run_id": existing[0]}, None
             return "unchanged", 200, {"run_id": existing[0]}, None
+    mutation_sent = False
+
+    async def traced_graphql(document: str, variables: Mapping[str, Any]) -> Any:
+        nonlocal mutation_sent
+        if document.lstrip().startswith("mutation "):
+            mutation_sent = True
+        return await rest.raw_gql(document, dict(variables))
+
     try:
         async with asyncio.timeout(_ACTION_DEADLINE_SECONDS):  # lease(60초) 안에 끝나게
             controlled = await execute_run_action(
-                rest.raw_gql, run_id=run_id, action=action, location_name=rest.location,
+                traced_graphql, run_id=run_id, action=action, location_name=rest.location,
                 repository_name=rest.repository, app_state_tags={_JOB_ID_TAG},
             )
     except RunControlError as exc:
@@ -766,10 +820,14 @@ async def _run_action(rest: OpsRest, caller: Caller, req: OpsActionRequest, acti
             raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found", result="rejected") from exc
         if exc.code == "action_unavailable":
             return "blocked", 409, None, "ACTION_UNAVAILABLE"
-        return "unknown", 202, None, _SENT_UNKNOWN
+        return ("unknown", 202, None, _SENT_UNKNOWN) if mutation_sent else (
+            "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
+        )
     except (httpx.HTTPError, ValueError, TimeoutError):
         # 보냈는지 모른다(요청이 나간 뒤 끊겼을 수 있다) — 재확인 대상.
-        return "unknown", 202, None, _SENT_UNKNOWN
+        return ("unknown", 202, None, _SENT_UNKNOWN) if mutation_sent else (
+            "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
+        )
     effect = {"run_id": str(controlled)} if action is RunAction.REEXECUTE else None
     return "accepted", 202, effect, None
 
@@ -863,7 +921,7 @@ async def _execute(rest: OpsRest, caller: Caller, req: OpsActionRequest,
         try:
             return await _instigation(rest, req, req.action.endswith(".start"))
         except DagsterUnavailable:
-            return "unknown", 202, None, _PREFLIGHT_UNAVAILABLE
+            return "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
     return await _failure(rest, caller, req)
 
 
@@ -1525,7 +1583,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         spec = GEO_ACTIONS.get(record.action)
         if spec is None or not caller.roles & spec.roles:
             return record  # 역할이 없으면 확정(쓰기)하지 않는다 — 지금 기록만 보여 준다
-        memo_key = f"{record.actor}:{record.action_id}"
+        memo_key = f"{record.actor}:{record.action_id}:{record.attempt}"
         now = _probe_clock()
         last = rest.probe_memo.get(memo_key)
         if last is not None and now - last < _PROBE_MIN_INTERVAL_SECONDS:
@@ -1542,8 +1600,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if resolved is None:
             return record
         result, status, effect = resolved
-        done = await rest.actions.resolve_unknown(
-            caller.actor, record.action_id, result=result, http_status=status, effect=effect,
+        done = await rest.actions.resolve_observed(
+            record, result=result, http_status=status, effect=effect,
             request_id=getattr(request.state, "request_id", None),
         )
         if done is not None:

@@ -59,7 +59,7 @@ def test_dev10_patch_matches_pinned_common() -> None:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.PATCH_SQL == tuple(store_patch_sql(ledger_config()))
+    assert tuple(store_patch_sql(ledger_config())) == module.PATCH_SQL
     assert all(not text(statement).compile().params for statement in module.PATCH_SQL)
     fresh = "\n".join(ops_console_sql.OPS_CONSOLE_UPGRADE_SQL)
     assert "resolved_by" in fresh and "resolved_request_id" in fresh

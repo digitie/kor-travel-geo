@@ -4,22 +4,17 @@ import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   FailureInbox,
+  FailureSignatureDetail,
+  createOpsActionStateStore,
   JsonModal,
   KstTime,
   OPS_DEFAULT_PAGE_SIZE,
-  OPS_FAILURE_REASON_LABELS,
-  OPS_MUTE_DEFAULT_HOURS,
-  OpsActionBar,
-  OpsFacts,
   OpsLink,
-  OpsScreenFallback,
   OpsSection,
-  OpsStatusBadge,
-  codeLabel,
-  formatCount,
   type FailureInboxFilters,
   type FailureInboxLinks,
   type OpsActionHandlers,
+  type OpsMeta,
   type OpsFailureList
 } from "@kor-travel/ui/ops";
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
@@ -40,9 +35,10 @@ const LIVE_TOPICS: readonly OpsScreenLiveTopic[] = [{ name: "failures", topic: "
 
 /**
  * 실패 알림(`GET /v1/ops/failures`, cursor). `?signature=`가 있으면 그 서명의 상세(`GET /v1/ops/failures/{signature}` —
- * 최근 발생 실행 목록)를 목록 위에 펼친다. 현재 쪽에 없으면 상세에서 확인·음소거할 수 있다.
+ * 최근 발생 실행 목록)를 목록 위에 펼친다. 상세의 동작은 목록과 상태를 공유한다.
  */
 export function FailureInboxScreen({ signature }: { signature: string | null }) {
+  const [actionStore] = useState(createOpsActionStateStore);
   const [filters, setFilters] = useState<FailureInboxFilters>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState<number>(OPS_DEFAULT_PAGE_SIZE);
@@ -97,7 +93,9 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
         <SignatureDetail
           signature={signature}
           data={detail.data?.data ?? null}
-          actions={list.data?.data.items.some((item) => item.signature === signature) ? undefined : actions}
+          actions={actions}
+          actionStore={actionStore}
+          meta={detail.data?.meta}
           loading={detail.isPending}
           error={opsErrorText(detail.error)}
           onRetry={() => void refetchDetail()}
@@ -121,6 +119,7 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
         }}
         links={LINKS}
         actions={actions}
+        actionStore={actionStore}
         loading={list.isPending}
         error={opsErrorText(list.error)}
         onRetry={() => void refetchList()}
@@ -134,13 +133,17 @@ function SignatureDetail({
   signature,
   data,
   actions,
+  actionStore,
+  meta,
   loading,
   error,
   onRetry
 }: {
   signature: string;
   data: GeoOpsFailureDetail | null;
-  actions?: OpsActionHandlers;
+  actions: OpsActionHandlers;
+  actionStore: ReturnType<typeof createOpsActionStateStore>;
+  meta: OpsMeta | undefined;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -164,25 +167,19 @@ function SignatureDetail({
         </span>
       }
     >
-      {data ? (
-        <>
-          <OpsFacts
-            items={[
-              ["서명", <code key="sig" className="text-xs break-all">{data.signature.signature}</code>],
-              ["상태", <OpsStatusBadge key="state" domain="alert" value={data.signature.state} />],
-              ["실패 사유", codeLabel(OPS_FAILURE_REASON_LABELS, data.signature.reason, "실패 사유")],
-              ["처음 발생", <KstTime key="first" value={data.signature.first_seen_at} />],
-              ["마지막 발생", <KstTime key="last" value={data.signature.last_seen_at} />],
-              ["24시간 / 전체", `${formatCount(data.signature.count_24h)} / ${formatCount(data.signature.count_total)}`]
-            ]}
-          />
-          <OpsActionBar
-            actions={data.signature.allowed_actions}
-            target={{ kind: "failure_signature", id: data.signature.signature }}
-            handlers={actions}
-            params={(action) => action === "failure.mute" ? { hours: OPS_MUTE_DEFAULT_HOURS } : undefined}
-            describe={(action) => action === "failure.mute" ? `이 경보를 ${OPS_MUTE_DEFAULT_HOURS}시간 동안 음소거합니다.` : undefined}
-          />
+      <FailureSignatureDetail
+        data={data?.signature ?? null}
+        meta={meta}
+        links={LINKS}
+        actions={actions}
+        actionStore={actionStore}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+        headingLevel={3}
+      >
+        {data ? (
+          <>
           <h3 className="text-sm font-medium">최근 발생 실행</h3>
           {data.occurrences.length ? (
             <ul data-slot="ops-failure-occurrences" className="grid gap-1 text-xs">
@@ -204,10 +201,9 @@ function SignatureDetail({
           {jsonOpen ? (
             <JsonModal value={data} title={`실패 서명 ${signature} JSON`} open onOpenChange={setJsonOpen} />
           ) : null}
-        </>
-      ) : (
-        <OpsScreenFallback slot="ops-failure-detail" loading={loading} error={error} onRetry={onRetry} />
-      )}
+          </>
+        ) : null}
+      </FailureSignatureDetail>
     </OpsSection>
   );
 }

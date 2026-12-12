@@ -152,6 +152,9 @@ export async function actionResponse(response: Response): Promise<OpsActionRunRe
   if (response.status === 401) redirectToLogin();
   const body = await readJson(response);
   const problem = asProblem(body);
+  if (problem.code === "IDEMPOTENCY_IN_PROGRESS") {
+    return { result: "unknown", httpStatus: response.status, reason_code: problem.code };
+  }
   if (isResult(problem.result)) {
     return { result: problem.result, httpStatus: response.status, reason_code: problem.code ?? null };
   }
