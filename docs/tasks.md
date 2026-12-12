@@ -99,6 +99,14 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   backoff 15분→1시간→4시간. 남은 것: 리뷰·머지 → 배포 후 다음 scheduled 백업의 `disk preflight` 메시지 확인.
   Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
 
+- [ ] **T-329** — 공용 운영 콘솔(common ops console) 채택 (규모 L, **P2 — 나중, 다른 에이전트**; common P0·Map/PinVi P1 뒤)
+  common `docs/architecture/ops-console.md` §13.1 앱 채택 체크리스트 15항(common py `ops` extra 핀, 원장·로그 표 migration과 runtime
+  `emit_event` EXECUTE만, `{ops}`·capabilities, ticket·`Origin` 허용 목록, API origin WS 직결, 명명 operation 레지스트리, `emit_event`
+  생산 지점, Dagster tag·`application_name`, `calllog.instrument`, `RequestIdMiddleware`·`OpsLogHandler`, Manager `ops_monitor` 함수(외부 선행),
+  공용 Telegram 비밀, `purge_older_than`, 공용 화면, 라이브 e2e)을 끝낸다. geo 고유: `/v1/ops/dagster/*`·문자열 `allowed_actions`·run 단위
+  `ops.run_failure_alerts` ack·실패 sensor를 공용 계약(서명 단위 실패·`POST {ops}/actions`)으로 대체. SSE는 유지. 요약은
+  [`architecture/architecture.md`](architecture/architecture.md) "공용 운영 콘솔 채택".
+
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch
 PostgreSQL DB를 구축하는 방향으로 완료했다. 상세 계획과 Task 분해는

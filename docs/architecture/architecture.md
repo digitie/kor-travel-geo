@@ -304,6 +304,37 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
 - Prometheus는 애플리케이션이 직접 연결하지 않고 외부 scraper가 가져가는 pull 구조다. `kor-travel-docker-manager` 기준 관측 host 포트는 Grafana `12205`, cAdvisor `12301`, Prometheus `12401`이며 scrape target은 compose 내부 `kor-travel-geo-api:12501/metrics`, `kor-travel-geo-ui:12505/api/metrics`다. 같은 manager 기준으로 PostgreSQL은 공용 제어 평면 instance `11000`(manager ADR-45, T-308 — 옛 geo 전용 `12500`은 2026-09-28 은퇴), RustFS API/console은 `12101`/`12105`를 사용한다.
 - 트레이싱: (선택) OpenTelemetry. 도입은 ADR로 별도 결정.
 
+## 공용 운영 콘솔 채택 (kor-travel-common ops console, 2026-12-12)
+
+> 정본은 kor-travel-common이다 — 설계 [`docs/architecture/ops-console.md`](https://github.com/digitie/kor-travel-common/blob/main/docs/architecture/ops-console.md)(accepted 2026-12-12, common PR #112),
+> 결정 [ADR-022](https://github.com/digitie/kor-travel-common/blob/main/docs/adr/022-ops-live-websocket-protocol-and-fanout.md)(WS 실시간 채널·이벤트 원장·fan-out)·
+> [ADR-023](https://github.com/digitie/kor-travel-common/blob/main/docs/adr/023-ops-telemetry-commonization-reopens-adr-020.md)(요청 ID·로그·호출 로그 공통화, common ADR-020 일부 대체).
+> 이 절은 geo에 무엇을 뜻하는지만 요약하고 계약을 복사하지 않는다. 채택 작업은 `docs/tasks.md`의 **T-329**.
+
+- **단계**: common P0(공용 프리미티브)가 먼저, Map·PinVi가 P1(진행 중), **geo는 P2 — 나중, 다른 에이전트**. 호스트 지표는 P3(Manager 외부 선행).
+- **채택 화면**: 운영 개요·Dagster 카탈로그·job 상세·실행 상세·실패 알림·스케줄·센서·데이터셋 신선도·자원·실시간 지표·API 호출·로그
+  (공용 관리자 셸 "운영" 묶음). geo 고유 화면(적재·백업·복원·정합성 등)은 확장 칸 `/ops/x/<section>`에 남는다.
+- **대체되는 geo 자산**: `/v1/ops/dagster/{summary, runs/{id}, run-failures, runs/{id}/ack, runs/{id}/action}` → 공용 `{ops}/dagster/*`·
+  `{ops}/failures`·`POST {ops}/actions`. `allowed_actions`의 문자열 목록(`force-cancel`·`reexecute`)은 객체 목록(tier·`disabled_reason`)으로,
+  run 단위 실패 원장 `ops.run_failure_alerts`와 시각만 남는 ack(actor 없음)는 **서명 단위** 실패 묶음·`failure.ack`/`failure.mute` 동작으로
+  바뀐다. 실패 sensor(`@run_failure_sensor` → `failure_notifier`)는 Dagster 브리지 채택 뒤 지운다(같은 사실 두 곳 금지). 서버 `uuid5` 고정
+  멱등 키는 클라이언트 `Idempotency-Key`/`action_id`로 바뀐다. `/admin/dagster` 화면(`DagsterPanel`·`DagsterEmbed`)은 공용 화면으로
+  바뀐다. `CANCELLED → warn` tone은 채택 PR이 도메인 의미를 판정할 때까지 레지스트리 앱 덮어쓰기로 유지한다. 작업·업로드 진행 **SSE는 옮기지
+  않는다**(설계 Q12).
+- **백엔드 계약**: `{ops}` = `/v1/ops`. 공용 접미사·envelope·서명 keyset cursor, 쓰기는 `POST {ops}/actions` 하나(결과
+  `accepted·unchanged·blocked·unknown·rejected`, 서버가 `allowed_actions`·확인 단계 판정).
+- **WS `{ops}/live`**: 브라우저가 geo **API origin에 직접** 붙는다(Next BFF 중계 없음). 서버 `Origin` 허용 목록(관리자 화면 origin만) +
+  30초 1회용 ticket(`Sec-WebSocket-Protocol`로 전달, 서버는 `kt-ops-live.v1`만 되돌림), lease 15분 뒤 `since` 재개.
+- **이벤트 원장**: geo DB에 `ops_event`(transactional outbox). 도메인 쓰기와 같은 transaction에서 `emit_event`, commit 순서 `seq`,
+  두 번 미루는 deferred trigger로 원장 잠금이 transaction의 마지막 잠금이다. runtime 역할은 `emit_event` EXECUTE만, 보존 24시간.
+- **Dagster 브리지**: API 프로세스 중 leader 하나(전용 세션 advisory lock + epoch fencing)가 공용 Dagster webserver를 geo code location으로
+  한정해 2~5초 적응형 polling하고 run·step·schedule·sensor 변화를 원장에 낸다.
+- **지표**: 호스트·컨테이너는 Prometheus — geo는 odroid라 Manager가 마련할 n150 Prometheus 질의 경로가 선행이다. DB 활동은 Manager가 geo DB에 만든
+  `ops_monitor` `SECURITY DEFINER` 함수(앱 역할에 `pg_read_all_stats` 없음).
+- **경보**: 다섯 앱 공용 Telegram 운영 bot·그룹 하나(메시지에 앱 이름, 비밀은 Manager 주입).
+- **가림·보존**: 가림 규칙 정본은 common `kortravelcommon/ops/redaction.json`(앱은 더할 수만 있다), 저장 전·외부 전송 전·응답 직렬화 전 적용,
+  원장에 자유 텍스트 없음. 보존: 원장 24시간·`ops_log` 14일·요청 로그 7일·호출 로그 30일·`ops_action` 400일.
+
 ## 참고
 
 - 백엔드 사양서: `docs/architecture/backend-package.md`
