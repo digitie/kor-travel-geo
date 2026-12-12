@@ -1,3 +1,35 @@
+## 2026-12-12 — T-329 PR⑤ `{ops}` REST·`POST {ops}/actions` (by claude)
+
+- `api/ops_rest.py`: `/v1/ops` 아래 `overview`·`dagster/catalog`·`dagster/jobs/{job_key}`·`dagster/runs`(서명 cursor)·
+  `dagster/runs/{run_id}`(step 통계·실패 서명·같은 서명 30일 횟수·`allowed_actions`·백업 artifact 링크·"Dagster에서 열기" URL)·
+  `dagster/runs/{run_id}/events`(step별 줄 수·ERROR 수, `min_level`·`step_key`·`errors_only`, `ops:logs`)·`dagster/schedules`
+  (override·overdue 플래그)·`failures`(서명 cursor, `include_canceled`)·`failures/{signature}`·`datasets`(서빙 release·DB 백업
+  신선도)·`actions`·`actions/{id}`·`actions/{id}/recover`. 모델은 `api/ops_models.py`(KST `Instant`).
+- 동작: common `ActionStore`(멱등·감사·원장 `action` 이벤트) + tier 확인(`check_confirmation`). `run.cancel`(tier 2)·`run.reexecute`
+  (tier 1, common `execute_run_action` — 저장소 재확인·원본당 재실행 1회)·`schedule.start/stop`·`sensor.start/stop`(tier 1)은
+  `destructive_admin`, `failure.ack`(0)·`failure.mute`(2, 1~168시간)·`failure.unmute`(0)는 manager·rebuild_operator·destructive_admin.
+  ack 메모는 저장 전 가림, 서명 상태 변경은 같은 transaction에서 `failure.signature` 이벤트.
+- 자유 텍스트(표본 message·ack 메모·실패 message)는 `ops:logs`일 때만 응답에 싣는다. 실패는 problem+json(+`result`·`action_id`).
+- 경로 충돌: 옛 `/v1/ops/dagster/runs/{run_id}`가 새 계약 경로를 가려(옛 router가 먼저 등록돼 이김 — 시험이 잡았다) 옛 router를
+  `/v1/ops/legacy-dagster/*`로 옮기고 관리 UI `lib/dagster.ts`·시험 경로를 바꿨다. UI가 새 계약으로 옮기면(PR⑥) 지운다.
+- GraphQL 문서는 Dagster 1.13.24 스키마로 검증했다(`dagster_graphql.schema`, graphql-core). 같은 검증을 dagster CI job의 단위
+  시험(`test_ops_console_graphql.py`)으로 고정. 실행 상세 query에 재실행 판정 필드(mode·selection 등)가 빠져 늘 "재실행 불가"로
+  나오던 것을 시험이 잡았다.
+- 시험: 통합 4건(멱등 replay·mismatch·남의 action_id 404·역할·tier 2 사유·mute/ack·scope별 자유 텍스트, 서명 cursor 위조 422,
+  다른 코드 위치 run 제외·KST·역할별 `allowed_actions`·로그 scope, capabilities).
+- 적대 리뷰 2인 반영(동작 상태 기계·보안 렌즈):
+  - `run.cancel`이 common `FORCE_CANCEL`(`MARK_AS_CANCELED_IMMEDIATELY`)을 tier 2로 쓰던 것 → 설계 §4.9의 `run.force_terminate`
+    (tier 3, 확인 문구 = run_id 앞 8자). geo에는 정상 취소 프리미티브가 없다(common 후속 후보).
+  - 스케줄·센서 mutation이 `UnauthorizedError`·`*NotFoundError`에도 `accepted`로 기록되던 것(재현) → 성공 typename만 accepted.
+  - 동작의 GraphQL이 `bounded_request`·호출 로그를 우회하던 것 → 프로세스 수명 client + `bounded_request`(4 MiB·10초) + 전체
+    40초 상한(lease 60초 안). 막힘 이유를 `disabled_reason`과 같은 코드로(먼저 실행 상세를 읽어 판정).
+  - Dagster 불통 때 overview가 500이던 것(`sources.reason`에 예외 이름) → `DAGSTER_UNAVAILABLE`. events `page_size` 상한 200(공용
+    `PageMeta`와 일치). run tag를 응답 전에 가림. 다른 actor의 `action_id`는 overview에서 숨김. 잘못된 `status` 필터는 422.
+    409 problem에 `result`·`action_id`. `actor_var` 설정. 실행 목록은 `.dagster/repository` tag(coordinator 밖 run도 포함).
+  - 받아들인 것·후속: 다른 `action_id`로 같은 실패 run을 다시 재실행하면 기존 대체 run을 `accepted`로 돌려준다(설계는 `unchanged`).
+    `GET /actions/{id}`는 `unknown`의 상위 재조회를 하지 않는다(recover가 한다). 관리 UI 프록시가 `Idempotency-Key`를 넘기지
+    않고 세션에 모든 역할을 준다 — PR⑥에서 고친다. 운영 콘솔 엔진 합계는 API 프로세스당 최대 +15 연결(공용 PG 예산에 기록 필요).
+
 ## 2026-12-12 — T-329 PR④ Dagster 브리지·run 요약·실패 서명·Telegram 경보 (by claude)
 
 - API lifespan에 `OpsBridge`(`api/ops_bridge.py`): common `DagsterBridge`가 leader 선출(전용 NullPool 세션의 두 정수

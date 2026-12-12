@@ -1,0 +1,210 @@
+"""운영 콘솔 `{ops}` REST·동작을 실제 PostgreSQL로 확인한다(T-329, opt-in).
+
+Dagster는 띄우지 않는다 — `OpsRest.gql`을 가짜로 바꾼다. 실패 서명 표는 직접 심는다.
+``ktgctl init-db`` + ``alembic stamp head`` DB가 필요하다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import pytest
+from sqlalchemy import text
+
+import kortravelgeo.settings as settings_mod
+from kortravelgeo.api.app import create_app
+from kortravelgeo.infra.engine import make_async_engine
+from tests.integration._pg_guard import require_disposable_database
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from fastapi import FastAPI
+
+LOCATION = "kortravelgeo_dagster.definitions"
+ADMIN = {"X-KTG-Actor": "ops-admin", "X-KTG-Roles": "destructive_admin"}
+OPERATOR = {"X-KTG-Actor": "ops-operator", "X-KTG-Roles": "rebuild_operator"}
+VIEWER = {"X-KTG-Actor": "ops-viewer", "X-KTG-Roles": "source_file_viewer"}
+
+
+@pytest.fixture
+def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:
+    dsn = os.getenv("KTG_TEST_PG_DSN")
+    if not dsn:
+        pytest.skip("set KTG_TEST_PG_DSN to a disposable PostgreSQL scratch DB")
+    monkeypatch.setenv("KTG_PG_DSN", dsn)
+    monkeypatch.setenv("KTG_OPS_SECRET", "t329-rest-secret-" + "x" * 32)
+    monkeypatch.setenv("KTG_GEOIP_GATE_MODE", "off")
+    monkeypatch.setenv("KTG_ADMIN_TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+    monkeypatch.setattr(settings_mod, "_settings", None)
+
+    async def guard() -> None:
+        engine = make_async_engine(settings_mod.get_settings())
+        try:
+            await require_disposable_database(engine)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(guard())
+    yield create_app()
+    monkeypatch.setattr(settings_mod, "_settings", None)
+
+
+def _call(app: FastAPI, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    async def run() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 40000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://geo") as http:
+            try:
+                return await http.request(method, path, **kwargs)
+            finally:
+                await app.state.ops_rest.engine.dispose()  # 루프마다 새 연결
+
+    return asyncio.run(run())
+
+
+def _seed_signature(app: FastAPI) -> str:
+    signature = f"v1:{uuid.uuid4().hex[:12]}"
+
+    async def run() -> None:
+        engine = app.state.ops_rest.engine
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO ops.ops_failure_signature (signature, components, job_keys, "
+                "first_seen_at, last_seen_at, count_total, last_run_id, sample_message, state) "
+                "VALUES (:s, CAST(:c AS jsonb), ARRAY[:j], now(), now(), 2, :r, 'boom', 'open')"),
+                {"s": signature, "c": '{"failure_reason": "STEP_FAILURE"}',
+                 "j": f"{LOCATION}:db_backup", "r": str(uuid.uuid4())})
+        await engine.dispose()
+
+    asyncio.run(run())
+    return signature
+
+
+def test_failure_actions_are_idempotent_tiered_and_role_gated(app: FastAPI) -> None:
+    signature = _seed_signature(app)
+    key = str(uuid.uuid4())
+    body = {"action": "failure.ack", "target": {"kind": "signature", "id": signature},
+            "params": {"memo": "공공데이터 한도 token=abc"}}
+    first = _call(app, "POST", "/v1/ops/actions", json=body,
+                  headers={**OPERATOR, "Idempotency-Key": key})
+    assert first.status_code == 200 and first.json()["data"]["result"] == "accepted"
+    replay = _call(app, "POST", "/v1/ops/actions", json=body,
+                   headers={**OPERATOR, "Idempotency-Key": key})
+    assert replay.status_code == 200 and replay.headers["Idempotency-Replayed"] == "true"
+    mismatch = _call(app, "POST", "/v1/ops/actions", json={**body, "params": {}},
+                     headers={**OPERATOR, "Idempotency-Key": key})
+    assert mismatch.status_code == 409 and mismatch.json()["code"] == "IDEMPOTENCY_KEY_MISMATCH"
+    again = _call(app, "POST", "/v1/ops/actions", json=body,
+                  headers={**OPERATOR, "Idempotency-Key": str(uuid.uuid4())})
+    assert again.json()["data"]["result"] == "unchanged"  # 이미 확인함
+    # 다른 actor는 남의 action_id를 볼 수 없다.
+    assert _call(app, "GET", f"/v1/ops/actions/{key}", headers=ADMIN).status_code == 404
+    assert _call(app, "GET", f"/v1/ops/actions/{key}", headers=OPERATOR).status_code == 200
+
+    viewer = _call(app, "POST", "/v1/ops/actions", json=body,
+                   headers={**VIEWER, "Idempotency-Key": str(uuid.uuid4())})
+    assert viewer.status_code == 403 and viewer.json()["result"] == "rejected"
+    mute = {"action": "failure.mute", "target": {"kind": "signature", "id": signature},
+            "params": {"hours": 2}}
+    no_reason = _call(app, "POST", "/v1/ops/actions", json=mute,
+                      headers={**OPERATOR, "Idempotency-Key": str(uuid.uuid4())})
+    assert no_reason.status_code == 422 and no_reason.json()["code"] == "REASON_REQUIRED"
+    muted = _call(app, "POST", "/v1/ops/actions", json={**mute, "reason": "점검 중이라 음소거"},
+                  headers={**OPERATOR, "Idempotency-Key": str(uuid.uuid4())})
+    assert muted.json()["data"]["result"] == "accepted"
+
+    detail = _call(app, "GET", f"/v1/ops/failures/{signature}", headers=OPERATOR).json()["data"]
+    sig = detail["signature"]
+    assert sig["state"] == "muted" and sig["ack"]["by"] == "ops-operator"
+    assert "abc" not in sig["ack"]["memo"]  # 메모도 저장 전에 가린다
+    assert sig["sample_message"] == "boom"
+    plain = _call(app, "GET", f"/v1/ops/failures/{signature}", headers=VIEWER).json()["data"]
+    assert plain["signature"]["sample_message"] is None  # ops:logs 없으면 자유 텍스트 없음
+    assert plain["signature"]["ack"]["memo"] is None
+    actions = {a["action"]: a["disabled_reason"] for a in plain["signature"]["allowed_actions"]}
+    assert actions["failure.ack"] == "FORBIDDEN"
+
+
+def test_failure_list_cursor_is_signed(app: FastAPI) -> None:
+    for _ in range(3):
+        _seed_signature(app)
+    page = _call(app, "GET", "/v1/ops/failures?page_size=2", headers=OPERATOR)
+    assert page.status_code == 200
+    body = page.json()
+    assert len(body["data"]["items"]) == 2 and body["meta"]["live_cursor"].isdigit()
+    cursor = body["meta"]["page"]["next_cursor"]
+    following = _call(app, "GET", f"/v1/ops/failures?page_size=2&cursor={cursor}",
+                      headers=OPERATOR)
+    assert following.status_code == 200
+    seen = {i["signature"] for i in body["data"]["items"]}
+    assert not seen & {i["signature"] for i in following.json()["data"]["items"]}
+    other_query = _call(app, "GET", f"/v1/ops/failures?page_size=2&state=open&cursor={cursor}",
+                        headers=OPERATOR)
+    assert other_query.status_code == 422 and other_query.json()["code"] == "CURSOR_TAMPERED"
+
+
+def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
+    run_id = str(uuid.uuid4())
+
+    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        run = {"runId": run_id, "jobName": "db_backup", "status": "FAILURE",
+               "startTime": 1765500000.0, "endTime": 1765500060.0, "updateTime": 1765500060.0,
+               "canTerminate": False, "parentRunId": None, "mode": "default",
+               "solidSelection": None, "stepKeysToExecute": None, "assetSelectionCount": 0,
+               "assetCheckSelectionCount": 0,
+               "tags": [{"key": "dagster/schedule_name", "value": "nightly"},
+                        {"key": "note", "value": "postgresql://u:pw@h/db"}],
+               "repositoryOrigin": {"repositoryLocationName": LOCATION,
+                                    "repositoryName": "__repository__"},
+               "stepStats": [{"stepKey": "dump", "status": "FAILURE", "startTime": 1765500000.0,
+                              "endTime": 1765500060.0, "attempts": [{}, {}]}]}
+        other = {**run, "runId": str(uuid.uuid4()),
+                 "repositoryOrigin": {"repositoryLocationName": "kor_travel_map"}}
+        if operation == "KtOpsGeoRuns":
+            return {"runsOrError": {"__typename": "Runs", "results": [run, other]}}
+        assert operation == "KtOpsGeoRunDetail"
+        node = run if variables["runId"] == run_id else other
+        return {"runOrError": {"__typename": "Run", **node}}
+
+    app.state.ops_rest.gql = fake_gql
+    runs = _call(app, "GET", "/v1/ops/dagster/runs", headers=VIEWER).json()["data"]["items"]
+    assert [r["run_id"] for r in runs] == [run_id]  # 다른 앱 run은 빠진다
+    assert runs[0]["trigger_kind"] == "schedule" and runs[0]["duration_ms"] == 60000
+    detail = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER)
+    data = detail.json()["data"]
+    assert data["steps"][0]["attempts"] == 2
+    assert data["run"]["started_at"].endswith("+09:00")  # KST
+    reasons = {a["action"]: a["disabled_reason"] for a in data["allowed_actions"]}
+    assert reasons == {"run.force_terminate": "FORBIDDEN", "run.reexecute": "FORBIDDEN"}
+    admin = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=ADMIN).json()["data"]
+    reasons = {a["action"]: a["disabled_reason"] for a in admin["allowed_actions"]}
+    assert reasons["run.force_terminate"] == "RUN_NOT_ACTIVE" and reasons["run.reexecute"] is None
+    phrase = next(a for a in admin["allowed_actions"] if a["action"] == "run.force_terminate")
+    assert phrase["confirm_phrase"] == run_id[:8]
+    # 막힘 이유는 disabled_reason과 같은 코드(§4.9) — 끝난 run은 강제 종료할 수 없다.
+    blocked = _call(app, "POST", "/v1/ops/actions",
+                    json={"action": "run.force_terminate",
+                          "target": {"kind": "run", "id": run_id},
+                          "reason": "멈춘 실행 정리", "confirm_text": run_id[:8]},
+                    headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
+    assert blocked.status_code == 409 and blocked.json()["code"] == "RUN_NOT_ACTIVE"
+    assert blocked.json()["result"] == "blocked"
+    no_phrase = _call(app, "POST", "/v1/ops/actions",
+                      json={"action": "run.force_terminate",
+                            "target": {"kind": "run", "id": run_id}, "reason": "멈춘 실행 정리"},
+                      headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
+    assert no_phrase.status_code == 422 and no_phrase.json()["code"] == "CONFIRM_TEXT_MISMATCH"
+    tagged = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER).json()["data"]
+    assert tagged["tags"]["note"] == "postgresql://[REDACTED]@h/db"
+    events = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}/events", headers=VIEWER)
+    assert events.status_code == 403  # 로그는 ops:logs
+
+
+def test_capabilities_list_rest_surfaces(app: FastAPI) -> None:
+    caps = _call(app, "GET", "/v1/ops/capabilities", headers=VIEWER).json()["data"]
+    assert {"overview", "dagster", "failures", "datasets"} <= set(caps["capabilities"])
+    assert "failure.ack" in caps["actions"] and "run.reexecute" in caps["actions"]

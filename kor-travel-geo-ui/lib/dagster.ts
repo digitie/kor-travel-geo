@@ -25,11 +25,11 @@ export type DagsterSummaryResponse = components["schemas"]["DagsterSummaryRespon
 export type DagsterRunAction = components["schemas"]["DagsterRunActionRequest"]["action"];
 
 export const dagsterPaths = {
-  summary: "/ops/dagster/summary",
-  runDetail: (runId: string) => `/ops/dagster/runs/${encodeURIComponent(runId)}`,
-  runFailures: "/ops/dagster/run-failures",
-  runFailureAck: (runId: string) => `/ops/dagster/runs/${encodeURIComponent(runId)}/ack`,
-  runAction: (runId: string) => `/ops/dagster/runs/${encodeURIComponent(runId)}/action`
+  summary: "/ops/legacy-dagster/summary",
+  runDetail: (runId: string) => `/ops/legacy-dagster/runs/${encodeURIComponent(runId)}`,
+  runFailures: "/ops/legacy-dagster/run-failures",
+  runFailureAck: (runId: string) => `/ops/legacy-dagster/runs/${encodeURIComponent(runId)}/ack`,
+  runAction: (runId: string) => `/ops/legacy-dagster/runs/${encodeURIComponent(runId)}/action`
 };
 
 export function useDagsterSummaryQuery() {

@@ -103,15 +103,14 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
 
 - [/] **T-329** — 공용 운영 콘솔(common ops console) 채택 (규모 L, **P1 — 진행 중, Claude**; 2026-12-12 소유자가 P2에서 P1로 올림)
-  진행: PR① 원장·저장 표 migration `0033`·common py `0.1.0.dev8`(`060ee844`, `[ops]` extra) 핀. 다음: ② 요청 ID·로그·호출 로그·
-  보존 삭제 → ③ `{ops}/live`(ticket·Origin 허용 목록) → ④ Dagster 브리지·실패 서명(sensor·`run_failure_alerts` 대체) → ⑤ `{ops}`
-  REST·`POST {ops}/actions`(`/v1/ops/dagster/*` 대체) → ⑥ 관리 UI(공용 화면 머지 뒤). Dagster iframe은 "Dagster에서 열기" 링크로 바꾼다(소유자).
-  common `docs/architecture/ops-console.md` §13.1 앱 채택 체크리스트 15항(common py `ops` extra 핀, 원장·로그 표 migration과 runtime
-  `emit_event` EXECUTE만, `{ops}`·capabilities, ticket·`Origin` 허용 목록, API origin WS 직결, 명명 operation 레지스트리, `emit_event`
-  생산 지점, Dagster tag·`application_name`, `calllog.instrument`, `RequestIdMiddleware`·`OpsLogHandler`, Manager `ops_monitor` 함수(외부 선행),
-  공용 Telegram 비밀, `purge_older_than`, 공용 화면, 라이브 e2e)을 끝낸다. geo 고유: `/v1/ops/dagster/*`·문자열 `allowed_actions`·run 단위
-  `ops.run_failure_alerts` ack·실패 sensor를 공용 계약(서명 단위 실패·`POST {ops}/actions`)으로 대체. SSE는 유지. 요약은
-  [`architecture/architecture.md`](architecture/architecture.md) "공용 운영 콘솔 채택".
+  완료: ① #669 원장·저장 표 `0033`·common py dev8 ② #670 요청 ID·로그·호출 로그·보존 삭제 ③ #671 `WS /v1/ops/live`·ticket·
+  capabilities ④ #672 Dagster 브리지·run 요약·실패 서명·Telegram 경보 `0034`. 진행: ⑤ `{ops}` REST·`POST {ops}/actions`
+  (추가만 — 옛 `/v1/ops/dagster/*`는 `/v1/ops/legacy-dagster/*`로 옮겨 UI가 계속 씀). 다음: ⑥ 관리 UI(공용 화면 common #122 뒤) +
+  옛 `/v1/ops/legacy-dagster/*`·실패 sensor·`ops.run_failure_alerts` 제거, Dagster iframe → "Dagster에서 열기" 링크.
+  common dev9(calllog 훅 예외 차단·IP host 가림) 나오면 재핀.
+  **알려진 공백(후속, 지금 하지 않음)**: geo DB 역할이 `kor_travel_geo_app` 하나라(migration·runtime 공용) 설계 §5.7 "runtime
+  역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
+  DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch

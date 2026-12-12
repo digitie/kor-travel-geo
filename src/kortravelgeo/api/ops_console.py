@@ -589,7 +589,13 @@ class OpsLive:
         await self.engine.dispose()
 
 
-def install_ops_live(app: FastAPI, settings: Settings) -> OpsLive:
+def install_ops_live(
+    app: FastAPI,
+    settings: Settings,
+    *,
+    capabilities: tuple[str, ...] = (),
+    actions: tuple[str, ...] = (),
+) -> OpsLive:
     """`{ops}` 라우터(실시간 채널·capabilities)를 붙인다. 경로는 설정과 무관하게 늘 있다(OpenAPI가
     환경마다 달라지지 않게).
 
@@ -618,10 +624,10 @@ def install_ops_live(app: FastAPI, settings: Settings) -> OpsLive:
     principal = _principal_dependency(settings, live_enabled=live_enabled)
     app.add_exception_handler(OpsProblemError, _ops_problem_response)  # type: ignore[arg-type]
     app.include_router(build_live_router(hub, authenticate=principal), prefix=OPS_PREFIX)
-    capabilities = Capabilities(
-        capabilities=["live"] if live_enabled else [],
+    offered = Capabilities(
+        capabilities=sorted({*capabilities, *(("live",) if live_enabled else ())}),
         topics=sorted(t.name for t in topics) if live_enabled else [],
-        actions=[],
+        actions=sorted(actions),
     )
     router = APIRouter()
 
@@ -635,7 +641,7 @@ def install_ops_live(app: FastAPI, settings: Settings) -> OpsLive:
         request: Request, _principal: Principal = Depends(principal)
     ) -> dict[str, Any]:
         return {
-            "data": capabilities.model_dump(),
+            "data": offered.model_dump(),
             "meta": {"request_id": getattr(request.state, "request_id", ""), "duration_ms": 0},
         }
 
