@@ -1,4 +1,4 @@
-- [/] H1-B — Common 고정을 #111 head cda3c1a(heartbeat)로(Draft). Common #111 머지 후 재고정 필요, code-server command·healthcheck는 Manager.
+- [/] H1-B — Common 고정을 py-v0.1.0.dev7 `088fa94`(heartbeat 재시작 고리 수정 포함)로(Draft). code-server command·healthcheck는 Manager #687.
 - [/] Pinvi650 — 공식 원천/실제COPY·MV·HTTP·두브라우저 WSL증거 완료, 최종리뷰·CI후Geo623머지. 운영0건원인은미확정이며동일endpoint/worker·DB/MV·요청입력의최종prod대조는Claude담당; 실제확인전이슈열림.
 # tasks.md — 백로그
 

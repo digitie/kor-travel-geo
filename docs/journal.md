@@ -1,3 +1,7 @@
+## 2026-12-12 — Common 핀 py 0.1.0.dev7로 재핀(H1 B)
+
+- kor-travel-common 핀 `cda3c1a`(dev6) → `088fa9450471b5317580f0c23139633115a1728e`(py-v0.1.0.dev7, Common PR115 병합 — PR114 포함). dev7의 `heartbeat check`는 파일 BOOTTIME이 PID 1 시작보다 앞서거나(앞 컨테이너 실행 — `/tmp`가 재시작을 넘어 남고 `init: true` 아래 writer PID가 매번 같다) 지금보다 앞서면(앞 부팅) escalation하지 않는다(H1 적대 리뷰 P1 재시작 고리). policy ref는 dev7 릴리스 기록 병합 커밋.
+
 ## 2026-12-12 — Common heartbeat 고정 (H1-B, by claude)
 
 - code-server 상태 점검을 heartbeat 파일 방식으로 옮기기 위해 kor-travel-common 고정을 Common PR py-v0.1.0.dev6 `cda3c1a`(py 0.1.0.dev6, `kortravelcommon.heartbeat`·`dagster_heartbeat` 추가)로 올렸다. #663(dev5, `8216eeb`) 머지 뒤 main 기준이며 `cda3c1a`는 `8216eeb`보다 6커밋 앞선 직계 후손이다.
