@@ -1,5 +1,6 @@
 ## 2026-12-12 — Common heartbeat 고정 (H1-B)
 
+kor-travel-common 고정을 Common #111 head `df280c0`(0.1.0.dev6)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. Common #111 머지 뒤 머지 커밋으로 재고정해야 한다. code-server command·healthcheck 전환은 Manager PR 몫이다.
 kor-travel-common 고정을 Common #111 head `291cc6d`(0.1.0.dev6)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. Common #111 머지 뒤 머지 커밋으로 재고정해야 한다. code-server command·healthcheck 전환은 Manager PR 몫이다.
 kor-travel-common 고정을 Common #111 head `9c2952e`(0.1.0.dev6)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. Common #111 머지 뒤 머지 커밋으로 재고정해야 한다. code-server command·healthcheck 전환은 Manager PR 몫이다.
 kor-travel-common 고정을 Common #111 head `9c2952e`(0.1.0.dev6)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. #663 위에 쌓은 PR이고, Common #111 머지 뒤 머지 커밋으로 재고정해야 한다. code-server command·healthcheck 전환은 Manager PR 몫이다.
