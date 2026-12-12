@@ -156,6 +156,7 @@ jobs:
             tests/integration/test_full_load_batch_dagster_roundtrip.py::test_source_children_exclude_completed_rebuild_prepare_job \
             tests/integration/test_t325_data_fingerprint.py \
             tests/integration/test_ops_console_ledger.py \
+            tests/integration/test_ops_console_telemetry.py \
             tests/integration/test_serving_release_lineage_race.py \
             tests/integration/test_dataset_version_projection.py \
             tests/integration/test_backup_restore_hot_swap_roundtrip.py \
@@ -195,6 +196,7 @@ jobs:
               "test_t319_source_month_manifest_live": 6,
               "test_t325_data_fingerprint": 30,
               "test_ops_console_ledger": 5,
+              "test_ops_console_telemetry": 2,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,

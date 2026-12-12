@@ -1,3 +1,9 @@
+## 2026-12-12 — T-329 운영 콘솔 PR②: 요청 ID·로그·호출 로그·보존 삭제
+
+geo API가 요청마다 요청 ID를 정하고(신뢰 프록시 값만 재사용), 요청 로그·WARNING 이상 system 로그·외부 호출 로그를 `ops`
+표에 손실 허용 큐로 남긴다. 로그는 원장 `log.tail` 이벤트도 낸다. 1시간마다 보존 기간이 지난 행을 지운다. 새 env는 선택
+`KTG_OPS_SECRET`뿐이다. 다음 한 작업: PR③ `{ops}/live`(ticket·Origin 허용 목록). [상세](journal.md)
+
 ## 2026-12-12 — T-329 운영 콘솔 PR①: 원장·저장 표, Common py 0.1.0.dev8
 
 공용 운영 콘솔 채택을 P1으로 시작했다. migration `0033_ops_console_ledger`가 이벤트 원장(`ops.ops_event`·watermark·pending·txmark·

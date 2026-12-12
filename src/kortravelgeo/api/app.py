@@ -27,6 +27,7 @@ from kortravelgeo.api.admission import (
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
+from kortravelgeo.api.ops_console import OpsTelemetry, install_ops_telemetry
 from kortravelgeo.api.responses import error_payload, register_exception_handlers
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.exceptions import RateLimitError
@@ -133,9 +134,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.slow_observability_prune_task = slow_observability_prune_task
     janitor_task = _start_source_janitor_scheduler(client, get_settings())
     app.state.source_janitor_task = janitor_task
+    ops_telemetry = cast("OpsTelemetry | None", getattr(app.state, "ops_telemetry", None))
+    if ops_telemetry is not None:
+        await ops_telemetry.start(client.engine)
     try:
         yield
     finally:
+        if ops_telemetry is not None:
+            await ops_telemetry.stop()
         for task in (
             reconciler_task,
             table_stats_task,
@@ -183,6 +189,8 @@ def create_app() -> FastAPI:
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)
+    # 운영 콘솔(T-329): 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
+    app.state.ops_telemetry = install_ops_telemetry(app, settings)
 
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics(request: Request) -> Response:

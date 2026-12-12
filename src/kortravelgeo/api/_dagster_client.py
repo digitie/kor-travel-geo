@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from kortravelgeo.core.job_recovery import OrchestratorRunState
+from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
 _ALLOWED_DAGSTER_SCHEMES = {"http", "https"}
@@ -188,7 +189,9 @@ async def launch_dagster_run(
 
     if http_client is not None:
         return await _post(http_client)
-    async with httpx.AsyncClient(timeout=settings.dagster_launch_timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        timeout=settings.dagster_launch_timeout_seconds, **call_log_client_kwargs("dagster")
+    ) as client:
         return await _post(client)
 
 
@@ -267,7 +270,9 @@ async def terminate_run(
     if http_client is not None:
         await _post(http_client)
         return
-    async with httpx.AsyncClient(timeout=settings.dagster_request_timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        timeout=settings.dagster_request_timeout_seconds, **call_log_client_kwargs("dagster")
+    ) as client:
         await _post(client)
 
 
@@ -336,7 +341,9 @@ async def fetch_run_state(
 
     if http_client is not None:
         return await _post(http_client)
-    async with httpx.AsyncClient(timeout=settings.dagster_request_timeout_seconds) as client:
+    async with httpx.AsyncClient(
+        timeout=settings.dagster_request_timeout_seconds, **call_log_client_kwargs("dagster")
+    ) as client:
         return await _post(client)
 
 
