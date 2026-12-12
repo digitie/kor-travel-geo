@@ -1,3 +1,10 @@
+## 2026-12-12 — T-329 운영 콘솔 PR③④: 실시간 채널·Dagster 브리지
+
+PR③: geo API가 `WS /v1/ops/live`(ticket·`Origin` 허용 목록 `KT_OPS_LIVE_ALLOWED_ORIGINS`·GeoIP 경계)를 연다. PR④: API가
+Dagster의 geo run·step 변화를 원장 이벤트로 내고, 끝난 run 요약·실패 서명을 쌓고, 공용 운영 Telegram으로 경보한다
+(migration `0034`). 다음 한 작업: PR⑤ `{ops}` REST(카탈로그·run 상세·실패·스케줄·데이터셋)와 `POST {ops}/actions`로
+`/v1/ops/dagster/*`·실패 sensor·`ops.run_failure_alerts`를 대체. [상세](journal.md)
+
 ## 2026-12-12 — T-329 운영 콘솔 PR②: 요청 ID·로그·호출 로그·보존 삭제
 
 geo API가 요청마다 요청 ID를 정하고(신뢰 프록시 값만 재사용), 요청 로그·WARNING 이상 system 로그·외부 호출 로그를 `ops`

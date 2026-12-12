@@ -116,9 +116,9 @@ jobs:
               assert seq is not None and seq >= 1, seq
           asyncio.run(main())
           PY
-      - name: Run the head migration both ways (0033 really executes)
+      - name: Run the ops console migrations both ways (0033·0034 really execute)
         run: |
-          alembic downgrade -1
+          alembic downgrade 0032_road_address_exact_index
           python - <<'PY'
           import asyncio
           from sqlalchemy import text
@@ -129,6 +129,10 @@ jobs:
                   gone = await conn.scalar(text("SELECT to_regclass('ops.ops_event') IS NULL"))
               await engine.dispose()
               assert gone, "0033 downgrade left ops.ops_event"
+              async with engine.connect() as conn:
+                  left = await conn.scalar(text("SELECT to_regclass('ops.ops_run_summary')"))
+              await engine.dispose()
+              assert left is None, "0034 downgrade left ops.ops_run_summary"
           asyncio.run(main())
           PY
           alembic upgrade head
@@ -144,9 +148,10 @@ jobs:
                       " AND table_name IN ('ops_event', 'ops_event_watermark', 'ops_event_pending',"
                       " 'ops_event_txmark', 'ops_live_ticket_claim', 'ops_bridge_state',"
                       " 'ops_bridge_run', 'ops_action', 'ops_log', 'ops_request_log',"
-                      " 'ops_call_log')"))
+                      " 'ops_call_log', 'ops_run_summary', 'ops_failure_signature',"
+                      " 'ops_failure_occurrence', 'ops_alert_delivery')"))
               await engine.dispose()
-              assert found == 11, found
+              assert found == 15, found
           asyncio.run(main())
           PY
       - name: Integration suites
@@ -158,6 +163,7 @@ jobs:
             tests/integration/test_ops_console_ledger.py \
             tests/integration/test_ops_console_telemetry.py \
             tests/integration/test_ops_console_live.py \
+            tests/integration/test_ops_console_bridge.py \
             tests/integration/test_serving_release_lineage_race.py \
             tests/integration/test_dataset_version_projection.py \
             tests/integration/test_backup_restore_hot_swap_roundtrip.py \
@@ -199,6 +205,7 @@ jobs:
               "test_ops_console_ledger": 5,
               "test_ops_console_telemetry": 4,
               "test_ops_console_live": 5,
+              "test_ops_console_bridge": 2,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,

@@ -104,6 +104,17 @@ CREATE INDEX IF NOT EXISTS idx_ops_audit_events_occurred
   ON ops.audit_events (occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ops_audit_events_action
   ON ops.audit_events (action, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_run_summary_job_ended
+  ON ops.ops_run_summary (job_key, ended_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_run_summary_ended
+  ON ops.ops_run_summary (ended_at);
+CREATE INDEX IF NOT EXISTS idx_ops_failure_signature_last_seen
+  ON ops.ops_failure_signature (last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_failure_occurrence_signature_at
+  ON ops.ops_failure_occurrence (signature, at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_alert_delivery_due
+  ON ops.ops_alert_delivery (next_attempt_at)
+  WHERE status IN ('pending','failed');
 CREATE INDEX IF NOT EXISTS idx_ops_run_failure_alerts_unacked_recent
   ON ops.run_failure_alerts (run_failed_at DESC)
   WHERE acknowledged_at IS NULL;

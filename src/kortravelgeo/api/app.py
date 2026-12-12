@@ -27,6 +27,7 @@ from kortravelgeo.api.admission import (
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
+from kortravelgeo.api.ops_bridge import OpsBridge
 from kortravelgeo.api.ops_console import (
     OpsLive,
     OpsTelemetry,
@@ -146,9 +147,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ops_live = cast("OpsLive | None", getattr(app.state, "ops_live", None))
     if ops_live is not None:
         ops_live.start()
+    ops_bridge: OpsBridge | None = None
+    if get_settings().ops_bridge_enabled:
+        # 공용 Dagster webserver의 geo 코드 위치 run·step 변화 → 원장, 실패 서명·경보(T-329).
+        ops_bridge = OpsBridge(get_settings(), hub=ops_live.hub if ops_live else None)
+        ops_bridge.start()
     try:
         yield
     finally:
+        if ops_bridge is not None:
+            await ops_bridge.stop()
         if ops_live is not None:
             await ops_live.stop()  # 모든 WS에 bye{1001} 뒤 닫고 tailer를 멈춘다
         if ops_telemetry is not None:

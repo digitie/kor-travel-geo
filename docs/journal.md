@@ -1,3 +1,29 @@
+## 2026-12-12 — T-329 PR④ Dagster 브리지·run 요약·실패 서명·Telegram 경보 (by claude)
+
+- API lifespan에 `OpsBridge`(`api/ops_bridge.py`): common `DagsterBridge`가 leader 선출(전용 NullPool 세션의 두 정수
+  advisory 잠금 `(0x4B4700B0, 2)`, TCP keepalive 10초)·epoch fencing·겹쳐 읽기·`dagster.run`/`dagster.step` 원장 이벤트를
+  맡고, geo 코드 위치(`dagster_repository_location_name`)만 본다. `dagster.run_log` 휘발 줄은 같은 프로세스의 live hub로.
+- geo `on_run_finished`(같은 fenced transaction): `ops.ops_run_summary` 한 행(트리거 = run tag schedule·sensor·action·
+  reexecution·manual), 실패면 §8 서명(`classify_signature` — infra 사유는 `infra:<reason>`, 상한 초과 취소는
+  `CANCELED:max_runtime`, 사람 취소는 `CANCELED:manual`)·`ops_failure_occurrence`·경보 판정, 성공이면 그 job의 열린 서명을
+  `resolved`. 원장 `failure.signature` 이벤트에는 식별자·상태만. 같은 run 재처리는 occurrence로 걸러 두 번 세지 않는다.
+- 서명 구성 요소: Dagster wrapper(`DagsterExecutionStepExecutionError`)는 cause로 벗기고, 앱 frame은 원인 사슬 전체 stack을
+  이어 찾는다(wrapper stack에는 앱 frame이 없다 — 시험이 잡았다). SQLSTATE는 원인 사슬의 `psycopg.errors.<Class>`에서.
+  실패 사유는 run tag `dagster/failure_reason`.
+- 경보: 새 서명·`resolved` 뒤 재발·음소거 만료 뒤이고 `acked`가 아니며 같은 서명 1시간 묶음 밖일 때, 같은 transaction에
+  `ops_alert_delivery(pending)`. infra 서명과 사람 취소는 보내지 않는다. 전송은 commit 뒤 leader sweeper(5분 지난 pending·
+  failed, backoff 5분→1시간, 5회 상한, 시도 수를 먼저 올려 중복 집기 방지, at-least-once). 공용 운영 bot
+  `KT_OPS_TELEGRAM_BOT_TOKEN`·`KT_OPS_TELEGRAM_CHAT_ID`(Manager #691), 첫 줄 `[geo] <job> · <서명>`.
+- migration `0034_ops_console_bridge`: `ops_run_summary`·`ops_failure_signature`·`ops_failure_occurrence`·
+  `ops_alert_delivery`(geo 소유 DDL — SCHEMA_SQL·`001_schema.sql`·`indexes.sql` 3곳). 보존: 요약·발생·전달 90일, 서명 마지막
+  발생 뒤 180일. CI는 0032까지 내렸다 올린다.
+- Dagster `client` 자원 엔진에 `application_name = dagster-run:<run_id 앞 8자>`(§7.2·§13.1-8).
+- capabilities·구독 허용 topic에 `dagster.run`·`dagster.step`·`dagster.run_log`·`failure.signature`를 더했다.
+- 기존 실패 sensor·`ops.run_failure_alerts`·`/v1/ops/dagster/*` 실패 경로는 그대로 둔다(failure_notifier 기본 없음이라 경보
+  중복 없음) — `{ops}` REST PR이 함께 지운다.
+- 시험: 통합 2건(서명 생애 — 생성·재처리·1시간 묶음·해소·재발 경보, Telegram 전송·`sent`, infra 서명은 경보 없음), dagster
+  `application_name` 단위 1건, 단위 전체 통과.
+
 ## 2026-12-12 — T-329 PR③ 운영 콘솔 실시간 채널 `WS /v1/ops/live` (by claude)
 
 - common `build_live_router`를 `/v1/ops`에 붙였다: `WS /v1/ops/live`, `POST /v1/ops/live/ticket`, `GET /v1/ops/live/events`

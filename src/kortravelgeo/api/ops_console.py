@@ -119,6 +119,11 @@ TABLE_RETENTION: tuple[tuple[str, str, timedelta], ...] = (
     ("ops.ops_log", "at", timedelta(days=14)),
     ("ops.ops_request_log", "at", timedelta(days=7)),
     ("ops.ops_call_log", "started_at", timedelta(days=30)),
+    ("ops.ops_run_summary", "recorded_at", timedelta(days=90)),
+    ("ops.ops_failure_occurrence", "at", timedelta(days=90)),
+    ("ops.ops_alert_delivery", "created_at", timedelta(days=90)),
+    # 서명은 마지막 발생 뒤 180일(지우면 남은 발생·전달 행도 CASCADE).
+    ("ops.ops_failure_signature", "last_seen_at", timedelta(days=180)),
 )
 #: 감사 행은 완료(`done`)된 것만 지운다 — guard trigger는 lease가 끝난 진행 중 행 삭제를 거부하므로
 #: 한 행이 묶음 전체를 매번 rollback시키지 않게 한다.
@@ -454,8 +459,15 @@ _READ_ROLES = frozenset(
 )
 _LOG_ROLES = frozenset({ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR, ROLE_DESTRUCTIVE_ADMIN})
 #: geo가 실제로 내는 원장·휘발 topic(capabilities와 구독 허용 목록이 같다 — 내지 않는 topic을
-#: 광고하지 않는다). 생산자가 붙을 때마다 여기에 더한다: `log.tail`(OpsLogHandler).
-GEO_TOPIC_NAMES: tuple[str, ...] = ("log.tail",)
+#: 광고하지 않는다). 생산자가 붙을 때마다 여기에 더한다: `log.tail`(OpsLogHandler),
+#: `dagster.run`·`dagster.step`·`dagster.run_log`·`failure.signature`(Dagster 브리지).
+GEO_TOPIC_NAMES: tuple[str, ...] = (
+    "dagster.run",
+    "dagster.run_log",
+    "dagster.step",
+    "failure.signature",
+    "log.tail",
+)
 #: 실시간 채널 pool — 재전송 동시 실행(2) + tailer + ticket claim·hello가 함께 쓴다.
 _LIVE_POOL_SIZE = 3
 _LIVE_MAX_OVERFLOW = 2
