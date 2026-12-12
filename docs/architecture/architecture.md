@@ -311,7 +311,7 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
 > [ADR-023](https://github.com/digitie/kor-travel-common/blob/main/docs/adr/023-ops-telemetry-commonization-reopens-adr-020.md)(요청 ID·로그·호출 로그 공통화, common ADR-020 일부 대체).
 > 이 절은 geo에 무엇을 뜻하는지만 요약하고 계약을 복사하지 않는다. 채택 작업은 `docs/tasks.md`의 **T-329**.
 
-- **단계**: common P0(공용 프리미티브)가 먼저, Map·PinVi가 P1(진행 중), **geo는 P2 — 나중, 다른 에이전트**. 호스트 지표는 P3(Manager 외부 선행).
+- **단계**: common P0(공용 프리미티브)가 먼저, Map·PinVi가 P1, **geo도 P1(2026-12-12 상향) — Codex 진행**, 인계 안내는 [`docs/ops-console-adoption-guide.md`](../ops-console-adoption-guide.md). 호스트 지표는 P3(Manager 외부 선행).
 - **채택 화면**: 운영 개요·Dagster 카탈로그·job 상세·실행 상세·실패 알림·스케줄·센서·데이터셋 신선도·자원·실시간 지표·API 호출·로그
   (공용 관리자 셸 "운영" 묶음). geo 고유 화면(적재·백업·복원·정합성 등)은 확장 칸 `/ops/x/<section>`에 남는다.
 - **대체되는 geo 자산**: `/v1/ops/dagster/{summary, runs/{id}, run-failures, runs/{id}/ack, runs/{id}/action}` → 공용 `{ops}/dagster/*`·
@@ -329,6 +329,15 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
   두 번 미루는 deferred trigger로 원장 잠금이 transaction의 마지막 잠금이다. runtime 역할은 `emit_event` EXECUTE만, 보존 24시간.
 - **Dagster 브리지**: API 프로세스 중 leader 하나(전용 세션 advisory lock + epoch fencing)가 공용 Dagster webserver를 geo code location으로
   한정해 2~5초 적응형 polling하고 run·step·schedule·sensor 변화를 원장에 낸다.
+- **DB 연결 예산(API 프로세스 하나, 2026-12-12)**: 서빙 pool `KTG_PG_POOL_SIZE + KTG_PG_MAX_OVERFLOW`(기본 10+5=15, 대기 1초) +
+  운영 콘솔 **조회 pool** `KTG_OPS_PG_POOL_SIZE + KTG_OPS_PG_MAX_OVERFLOW`(기본 3+2=5, 대기 `KTG_OPS_PG_POOL_TIMEOUT_MS` 3초 — 넘으면
+  `{ops}` 조회는 503 `OPS_DB_BUSY`; 합은 3 이상) + **기록 pool** 2+1=3(고정, 대기 1초 — 막히면 기록은 버린다) + 브리지 leader 전용 세션 1
+  (NullPool, advisory lock 보유) = **평시 최대 24**(운영 몫 9). 조회 pool은 `{ops}` REST·동작과 실시간 채널(tailer·재전송 동시 2·ticket)이
+  나눠 쓰고, 기록 pool은 telemetry writer(요청·호출·로그)·보존 정리·Dagster 브리지가 쓴다 — 관리 화면 폭주가 브리지·기록을 굶기지
+  않게 둘을 나눴다(처음엔 엔진 셋 2+1·3+2·4+2 + leader = 15였다). 연결은 처음 쓸 때만 열고, 평소 상주는 leader 1 + 쉬는 pool 연결이다.
+  **일시 추가**: hot-swap·blue-green·복원 같은 관리 작업 중에는 짧게 쓰는 엔진이 연결 1~3개를 더 연다(교체·복원 중에만).
+  geo API는 uvicorn 단일 프로세스다 — 프로세스를 늘리면 위 합이 프로세스 수만큼 곱해지므로 공용 instance의 `max_connections` 예산
+  (Manager 정본)과 함께 늘린다. 단위 시험 `test_ops_console_db_pools_stay_inside_the_budget`이 배선을 고정한다.
 - **지표**: 호스트·컨테이너는 Prometheus — geo는 odroid라 Manager가 마련할 n150 Prometheus 질의 경로가 선행이다. DB 활동은 Manager가 geo DB에 만든
   `ops_monitor` `SECURITY DEFINER` 함수(앱 역할에 `pg_read_all_stats` 없음).
 - **경보**: 다섯 앱 공용 Telegram 운영 bot·그룹 하나(메시지에 앱 이름, 비밀은 Manager 주입).

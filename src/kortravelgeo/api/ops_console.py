@@ -133,9 +133,10 @@ PURGE_BUDGET_SECONDS = 30.0
 PURGE_BATCH = 5000
 #: OpsLogHandler를 붙이는 logger. uvicorn.error는 root로 전파되지 않는다(uvicorn 기본 설정).
 _LOG_HANDLER_LOGGERS = ("", "uvicorn.error")
-#: 기록 전용 작은 pool — 요청 pool(admission 밖)과 다투지 않는다.
-_OPS_POOL_SIZE = 2
-_OPS_MAX_OVERFLOW = 1
+#: 기록 전용 작은 pool(telemetry writer·보존 정리·Dagster 브리지) — 조회 pool과 따로 둬 관리 화면
+#: 폭주가 브리지·기록을 굶기지 않게 한다. 대기는 서빙과 같은 1초(막히면 기록은 버린다 — 손실 허용).
+_OPS_WRITER_POOL_SIZE = 2
+_OPS_WRITER_MAX_OVERFLOW = 1
 #: 종료 때 남은 기록을 비우는 상한(싱크마다). DB가 멈췄으면 버리고 끝낸다.
 _STOP_TIMEOUT_SECONDS = 10.0
 
@@ -154,11 +155,31 @@ def derive_ops_key(settings: Settings, label: str) -> bytes:
     return hmac.new(raw, f"kor-travel-geo/ops/{label}".encode(), hashlib.sha256).digest()
 
 
-def ops_engine(settings: Settings) -> AsyncEngine:
-    """운영 기록·실시간 채널 전용 작은 엔진(요청 pool과 분리)."""
+def ops_writer_engine(settings: Settings) -> AsyncEngine:
+    """운영 기록 전용 작은 엔진(2+1) — telemetry writer·보존 정리·Dagster 브리지."""
     return make_async_engine(
         settings.model_copy(
-            update={"pg_pool_size": _OPS_POOL_SIZE, "pg_max_overflow": _OPS_MAX_OVERFLOW}
+            update={
+                "pg_pool_size": _OPS_WRITER_POOL_SIZE,
+                "pg_max_overflow": _OPS_WRITER_MAX_OVERFLOW,
+            }
+        )
+    )
+
+
+def ops_engine(settings: Settings) -> AsyncEngine:
+    """운영 콘솔 조회 엔진 — `{ops}` REST·동작과 실시간 채널이 함께 쓴다(서빙 pool과 분리).
+
+    크기는 `KTG_OPS_PG_POOL_SIZE + KTG_OPS_PG_MAX_OVERFLOW`(기본 3+2), 연결은 처음 쓸 때 연다.
+    예산은 `docs/architecture/architecture.md` "DB 연결 예산".
+    """
+    return make_async_engine(
+        settings.model_copy(
+            update={
+                "pg_pool_size": settings.ops_pg_pool_size,
+                "pg_max_overflow": settings.ops_pg_max_overflow,
+                "pg_pool_timeout_ms": settings.ops_pg_pool_timeout_ms,
+            }
         )
     )
 
@@ -290,7 +311,7 @@ class OpsTelemetry:
 
     async def start(self) -> None:
         """두 번째 lifespan에서도 다시 시작할 수 있다(handler·엔진을 매번 새로 만든다)."""
-        engine = self.engine = ops_engine(self.settings)
+        engine = self.engine = ops_writer_engine(self.settings)
         self.request_writer.bind(engine)
         self.call_writer.bind(engine)
         self.request_sink.start()
@@ -468,9 +489,7 @@ GEO_TOPIC_NAMES: tuple[str, ...] = (
     "failure.signature",
     "log.tail",
 )
-#: 실시간 채널 pool — 재전송 동시 실행(2) + tailer + ticket claim·hello가 함께 쓴다.
-_LIVE_POOL_SIZE = 3
-_LIVE_MAX_OVERFLOW = 2
+#: 재전송 동시 실행 2 — 조회 pool(기본 3+2)을 재전송이 다 잡지 않게 한다.
 _LIVE_LIMITS = LiveLimits(replay_concurrency=2)
 #: 복원·hot-swap으로 원장이 바뀌었는지(ledger_id) 보는 주기 — 연결이 있을 때만 읽는다.
 _LEDGER_WATCH_SECONDS = 5.0
@@ -545,6 +564,8 @@ def _principal_dependency(
 class OpsLive:
     hub: LiveHub
     engine: AsyncEngine
+    #: 엔진을 직접 만들었을 때만(단독 시험) 정지 때 닫는다 — 앱은 조회 엔진을 REST와 나눠 쓴다.
+    owns_engine: bool = False
     _watch: asyncio.Task[None] | None = None
 
     def start(self) -> None:
@@ -586,13 +607,15 @@ class OpsLive:
                 await self._watch
             self._watch = None
         await self.hub.shutdown()
-        await self.engine.dispose()
+        if self.owns_engine:
+            await self.engine.dispose()
 
 
 def install_ops_live(
     app: FastAPI,
     settings: Settings,
     *,
+    engine: AsyncEngine | None = None,
     capabilities: tuple[str, ...] = (),
     actions: tuple[str, ...] = (),
 ) -> OpsLive:
@@ -606,11 +629,9 @@ def install_ops_live(
       늘리면 비밀이 필수다.
     """
     live_enabled = bool(settings.ops_live_allowed_origins)
-    engine = make_async_engine(
-        settings.model_copy(
-            update={"pg_pool_size": _LIVE_POOL_SIZE, "pg_max_overflow": _LIVE_MAX_OVERFLOW}
-        )
-    )
+    owns_engine = engine is None
+    if engine is None:  # 단독 시험 — 앱은 조회 엔진을 넘긴다
+        engine = ops_engine(settings)
     topics = [spec for spec in DEFAULT_TOPICS if spec.name in GEO_TOPIC_NAMES]
     hub = LiveHub(
         engine,
@@ -646,4 +667,4 @@ def install_ops_live(
         }
 
     app.include_router(router, prefix=OPS_PREFIX)
-    return OpsLive(hub=hub, engine=engine)
+    return OpsLive(hub=hub, engine=engine, owns_engine=owns_engine)

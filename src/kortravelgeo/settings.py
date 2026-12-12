@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 LoadCodeAction = Literal["insert", "update", "delete"]
@@ -193,6 +193,13 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("KT_OPS_TELEGRAM_CHAT_ID", "KTG_OPS_TELEGRAM_CHAT_ID"),
     )
+    #: 운영 콘솔 조회 pool(`{ops}` REST·동작 + 실시간 채널). 기록·브리지는 따로 2+1, 브리지 leader
+    #: 전용 세션 1 — 운영 몫 최대 = 이 둘의 합 + 4(기본 3+2 → 9). 합은 3 이상(재전송 동시 2 + 1).
+    #: 정본은 `docs/architecture/architecture.md` "DB 연결 예산".
+    ops_pg_pool_size: int = Field(default=3, ge=1, le=8)
+    ops_pg_max_overflow: int = Field(default=2, ge=0, le=8)
+    #: 조회 pool에서 연결을 기다리는 상한. 넘으면 `{ops}` 조회는 503 `OPS_DB_BUSY`(problem+json).
+    ops_pg_pool_timeout_ms: int = Field(default=3_000, ge=100, le=10_000)
     #: Dagster 브리지(run·step 원장 이벤트·실패 서명). 시험·오프라인 환경에서 끈다.
     ops_bridge_enabled: bool = True
     ops_slow_query_explain_timeout_ms: int = Field(default=3_000, ge=1)
@@ -434,6 +441,15 @@ class Settings(BaseSettings):
         else:
             parts = [str(value)]
         return tuple(_canonical_origin(part.strip()) for part in parts if part.strip())
+
+    @model_validator(mode="after")
+    def require_ops_pool_room(self) -> Settings:
+        if self.ops_pg_pool_size + self.ops_pg_max_overflow < 3:
+            raise ValueError(
+                "KTG_OPS_PG_POOL_SIZE + KTG_OPS_PG_MAX_OVERFLOW must be at least 3 "
+                "(live replay concurrency 2 + 1)"
+            )
+        return self
 
     @field_validator("ops_secret")
     @classmethod
