@@ -4,6 +4,16 @@
 - **Common #111은 아직 머지 전이다.** 머지되면 그 머지 커밋으로 다시 고정한 뒤 이 PR을 머지한다.
 - code-server 실행 정의(command·healthcheck)는 이 저장소가 아니라 Manager Compose에 있다. 운영 형태는 `python -m kortravelcommon.heartbeat run --file /tmp/kt-heartbeat --grpc-port 12503 -- dagster code-server start …` + healthcheck `["CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "false", "{}", "+"]`이며 Manager PR이 바꾼다. 이 저장소의 entrypoint는 `exec "$@"`라 래퍼를 그대로 통과시킨다.
 - 시험: 설치된 Common 커밋과 heartbeat 모듈 존재, `find -mmin +2` 판정(신선 0·3분 묵음 1·없음 1)과 `heartbeat check --max-age 120`의 일치. WSL에서 관련 시험 19개 통과.
+
+## 2026-12-12 — 공용 운영 콘솔(common ops console) 채택 포인터·T-329 등록, 문서만 (by claude)
+
+- kor-travel-common이 운영 콘솔 설계를 accepted로 머지했다(common PR #112 — `docs/architecture/ops-console.md`, ADR-022, ADR-023).
+  `docs/architecture/architecture.md`에 geo 관점 요약 절(채택 화면, 대체될 `/v1/ops/dagster/*`·문자열 `allowed_actions`·run 단위
+  `ops.run_failure_alerts` ack·실패 sensor, `{ops}` 계약, WS API origin 직결 + `Origin` 허용 목록 + 30초 1회용 ticket, 같은 transaction
+  원장·commit 순서 seq·두 번 미루는 deferred trigger, Dagster 브리지 leader, Prometheus 지표(odroid → n150 질의 경로는 Manager 선행),
+  공용 Telegram 운영 그룹, 가림·보존)을 더했다. 계약은 링크만.
+- `T-329`(P2 — 나중, 다른 에이전트)를 `tasks.md` 대기에 열었다. Map·PinVi가 P1이다. SSE 진행 채널은 옮기지 않는다(설계 Q12).
+
 ## 2026-12-12 — T-328 db_backup 디스크 preflight 과대 추정으로 하루 63회 실패 (by claude)
 
 - 계기: 운영 Dagster(127.0.0.1:11002) 최근 14일 `db_backup` 실패 63·성공 13.
