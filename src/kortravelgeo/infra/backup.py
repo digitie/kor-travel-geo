@@ -39,6 +39,8 @@ from kortravelgeo.dto.admin import (
 from kortravelgeo.exceptions import InvalidInputError, NotFoundError, UnsupportedOnInstanceError
 from kortravelgeo.infra.admin_repo import AdminRepository, source_yyyymm_by_kind
 from kortravelgeo.infra.db_capabilities import require_db_lifecycle
+from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
+from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
 from kortravelgeo.infra.restore_toc import (
     RESTORE_TARGET_ROLE_SQL,
     RestoreTargetRole,
@@ -751,6 +753,9 @@ async def run_restore_job(
             bounds=(0.20, 0.80),
             log_path=log_path,
         )
+        # T-329: 복원한 원장은 seq가 백업 시점으로 돌아간다 — ledger_id를 새로 뽑고 singleton 행과
+        # role-neutral 복원이 버린 ACL을 되살린다(옛 백업이라 원장이 없으면 아무것도 하지 않는다).
+        await reset_restored_ops_console(target_dsn)
         if req.mode == "replace_current":
             # T-292/T-296: re-insert every row snapshotted before pg_restore ran, in FK
             # dependency order — load_jobs FIRST, since ops.artifacts.job_id, ops.audit_
@@ -2559,6 +2564,14 @@ SELECT count(*)::bigint
         raise InvalidInputError(msg)
 
 
+async def reset_restored_ops_console(target_dsn: str) -> bool:
+    engine = create_async_engine(target_dsn)
+    try:
+        return await reset_ops_console_after_restore(engine)
+    finally:
+        await engine.dispose()
+
+
 async def analyze_database(target_dsn: str) -> None:
     engine = create_async_engine(target_dsn)
     try:
@@ -2637,7 +2650,9 @@ async def deliver_callback(
     callback_ids: list[str] = []
     last_error: str | None = None
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(
+            timeout=5.0, **call_log_client_kwargs("backup-callback")
+        ) as client:
             for attempt in range(1, attempts + 1):
                 callback_id = f"cb_{uuid4().hex}"
                 callback_ids.append(callback_id)

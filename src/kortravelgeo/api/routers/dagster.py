@@ -75,7 +75,8 @@ from kortravelgeo.infra.backup import BACKUP_ARTIFACT_TYPE, backup_download_url
 from kortravelgeo.settings import Settings, get_settings
 
 router = APIRouter(
-    prefix="/ops/dagster",
+    # 운영 콘솔 `{ops}/dagster/*`(T-329)가 이 경로를 차지한다. 관리 UI가 옮기면 이 router를 지운다.
+    prefix="/ops/legacy-dagster",
     tags=["ops", "dagster"],
     dependencies=[Depends(require_role(*KNOWN_ADMIN_ROLES))],
 )

@@ -10,9 +10,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@b1367d7d74b01aa0a2748b558ca5ee974f1dc0e5
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@e6f3d50f6663d60c3dc9156309509aae472e2ae1
     with:
-      common-ref: b1367d7d74b01aa0a2748b558ca5ee974f1dc0e5
+      common-ref: e6f3d50f6663d60c3dc9156309509aae472e2ae1
       frontends: >-
         [{"package":"kor-travel-geo-ui/package.json","lock":"kor-travel-geo-ui/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
@@ -98,9 +98,43 @@ jobs:
         run: |
           ktgctl init-db
           alembic stamp head
-      - name: Run the head migration both ways (0029 really executes)
+      - name: init-db built the ops ledger (emit lands at commit)
         run: |
-          alembic downgrade -1
+          python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          from kortravelgeo.infra.engine import make_async_engine
+          async def main():
+              engine = make_async_engine()
+              async with engine.begin() as conn:
+                  await conn.execute(text(
+                      "SELECT ops.emit_event('x.geo.ci', 'init-db', 'probe', '{}'::jsonb)"))
+              async with engine.connect() as conn:
+                  seq = await conn.scalar(text(
+                      "SELECT max(seq) FROM ops.ops_event WHERE key = 'init-db'"))
+              await engine.dispose()
+              assert seq is not None and seq >= 1, seq
+          asyncio.run(main())
+          PY
+      - name: Run the ops console migrations both ways (0033·0034 really execute)
+        run: |
+          alembic downgrade 0032_road_address_exact_index
+          python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          from kortravelgeo.infra.engine import make_async_engine
+          async def main():
+              engine = make_async_engine()
+              async with engine.connect() as conn:
+                  gone = await conn.scalar(text("SELECT to_regclass('ops.ops_event') IS NULL"))
+              await engine.dispose()
+              assert gone, "0033 downgrade left ops.ops_event"
+              async with engine.connect() as conn:
+                  left = await conn.scalar(text("SELECT to_regclass('ops.ops_run_summary')"))
+              await engine.dispose()
+              assert left is None, "0034 downgrade left ops.ops_run_summary"
+          asyncio.run(main())
+          PY
           alembic upgrade head
           python - <<'PY'
           import asyncio
@@ -110,11 +144,14 @@ jobs:
               engine = make_async_engine()
               async with engine.connect() as conn:
                   found = await conn.scalar(text(
-                      "SELECT count(*) FROM information_schema.columns"
-                      " WHERE table_schema = 'ops' AND table_name = 'dataset_snapshots'"
-                      "   AND column_name = 'data_fingerprint'"))
+                      "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'ops'"
+                      " AND table_name IN ('ops_event', 'ops_event_watermark', 'ops_event_pending',"
+                      " 'ops_event_txmark', 'ops_live_ticket_claim', 'ops_bridge_state',"
+                      " 'ops_bridge_run', 'ops_action', 'ops_log', 'ops_request_log',"
+                      " 'ops_call_log', 'ops_run_summary', 'ops_failure_signature',"
+                      " 'ops_failure_occurrence', 'ops_alert_delivery')"))
               await engine.dispose()
-              assert found == 1, found
+              assert found == 15, found
           asyncio.run(main())
           PY
       - name: Integration suites
@@ -123,6 +160,11 @@ jobs:
             tests/integration/test_t319_source_month_manifest_live.py::test_full_snapshot_replaces_absent_keys_and_rolls_back_failed_copy \
             tests/integration/test_full_load_batch_dagster_roundtrip.py::test_source_children_exclude_completed_rebuild_prepare_job \
             tests/integration/test_t325_data_fingerprint.py \
+            tests/integration/test_ops_console_ledger.py \
+            tests/integration/test_ops_console_telemetry.py \
+            tests/integration/test_ops_console_live.py \
+            tests/integration/test_ops_console_bridge.py \
+            tests/integration/test_ops_console_rest.py \
             tests/integration/test_serving_release_lineage_race.py \
             tests/integration/test_dataset_version_projection.py \
             tests/integration/test_backup_restore_hot_swap_roundtrip.py \
@@ -161,6 +203,11 @@ jobs:
               "test_full_load_batch_dagster_roundtrip": 1,
               "test_t319_source_month_manifest_live": 6,
               "test_t325_data_fingerprint": 30,
+              "test_ops_console_ledger": 5,
+              "test_ops_console_telemetry": 4,
+              "test_ops_console_live": 5,
+              "test_ops_console_bridge": 5,
+              "test_ops_console_rest": 6,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,
@@ -313,7 +360,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: f300405fdc1869132cf4032afed2898a3e616dee
+          ref: 02d08af847a4994e7a9e76f5c66b8dc7ecc2e871
           path: common-policy
           persist-credentials: false
       - uses: actions/setup-python@v5

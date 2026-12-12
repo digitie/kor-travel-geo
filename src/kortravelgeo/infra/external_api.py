@@ -17,6 +17,7 @@ from kortravelgeo.dto.common import Point, ServiceMeta
 from kortravelgeo.dto.geocode import GeocodeExtension, GeocodeInput, GeocodeResponse, GeocodeResult
 from kortravelgeo.exceptions import ConfigError, ExternalApiError
 from kortravelgeo.infra.metrics import record_external_api_call
+from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
 
@@ -138,7 +139,9 @@ class ExternalGeocodeClient:
         try:
             if self._http_client is not None:
                 return await fetch(self._http_client)
-            async with httpx.AsyncClient(timeout=5.0) as client:
+            async with httpx.AsyncClient(
+                timeout=5.0, **call_log_client_kwargs(provider)
+            ) as client:
                 return await fetch(client)
         except httpx.HTTPError as exc:
             record_external_api_call(provider, "failure")

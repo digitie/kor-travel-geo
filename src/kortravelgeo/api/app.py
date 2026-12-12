@@ -27,6 +27,19 @@ from kortravelgeo.api.admission import (
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
+from kortravelgeo.api.ops_bridge import OpsBridge
+from kortravelgeo.api.ops_console import (
+    OpsLive,
+    OpsTelemetry,
+    install_ops_live,
+    install_ops_telemetry,
+)
+from kortravelgeo.api.ops_rest import (
+    GEO_ACTIONS,
+    OPS_REST_CAPABILITIES,
+    install_ops_rest,
+    ops_rest_engine,
+)
 from kortravelgeo.api.responses import error_payload, register_exception_handlers
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.exceptions import RateLimitError
@@ -97,6 +110,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await client.__aenter__()
     app.state.client = client
     assert client.engine is not None
+    # 운영 콘솔 기록(T-329)은 가장 먼저 시작한다 — 아래 reconcile·scheduler 경고도 남게.
+    ops_telemetry = cast("OpsTelemetry | None", getattr(app.state, "ops_telemetry", None))
+    if ops_telemetry is not None:
+        await ops_telemetry.start()
     # Executor-aware Dagster reconciler (T-290k §2h/§3) — owns the dagster half of startup
     # recovery (queue.recover_startup now does in-process only) plus a periodic convergence
     # tick, using the REAL GraphQL run-status probe + terminateRun cancel seam.
@@ -133,9 +150,35 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.slow_observability_prune_task = slow_observability_prune_task
     janitor_task = _start_source_janitor_scheduler(client, get_settings())
     app.state.source_janitor_task = janitor_task
+    ops_live = cast("OpsLive | None", getattr(app.state, "ops_live", None))
+    if ops_live is not None:
+        ops_live.start()
+    ops_bridge: OpsBridge | None = None
+    if get_settings().ops_bridge_enabled and ops_telemetry is not None and ops_telemetry.engine:
+        # 공용 Dagster webserver의 geo 코드 위치 run·step 변화 → 원장, 실패 서명·경보(T-329).
+        # 감시 부가 기능이라 설정 오류(Dagster URL 등)가 API 기동을 막지 않는다.
+        try:
+            ops_bridge = OpsBridge(
+                get_settings(),
+                engine=ops_telemetry.engine,
+                hub=ops_live.hub if ops_live else None,
+            )
+        except Exception:
+            _LOGGER.warning("ops bridge disabled: setup failed", exc_info=True)
+        else:
+            ops_bridge.start()
     try:
         yield
     finally:
+        if ops_bridge is not None:
+            await ops_bridge.stop()
+        if ops_live is not None:
+            await ops_live.stop()  # 모든 WS에 bye{1001} 뒤 닫고 tailer를 멈춘다
+        ops_rest = getattr(app.state, "ops_rest", None)
+        if ops_rest is not None:
+            await ops_rest.aclose()
+        if ops_telemetry is not None:
+            await ops_telemetry.stop()
         for task in (
             reconciler_task,
             table_stats_task,
@@ -183,6 +226,13 @@ def create_app() -> FastAPI:
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)
+    # 운영 콘솔 REST·동작(T-329) — 전용 작은 엔진(요청 pool과 분리).
+    app.state.ops_rest = install_ops_rest(app, settings, ops_rest_engine(settings))
+    app.state.ops_live = install_ops_live(
+        app, settings, capabilities=OPS_REST_CAPABILITIES, actions=tuple(GEO_ACTIONS)
+    )
+    # 운영 콘솔(T-329): 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
+    app.state.ops_telemetry = install_ops_telemetry(app, settings)
 
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics(request: Request) -> Response:

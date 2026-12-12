@@ -14,6 +14,217 @@
   위험(Manager 몫): Manager 저장소 `docker-compose.yml`의 geo API·UI 정의에는 메모리 상한이 없어, 호스트 compose를 저장소 판으로 다시 쓰면 상한이 사라진다.
 - 이 저장소 변경: ADR-070 D6의 code-server `memswap_limit 2g`(== 상한) 문장을 `2049m`(상한 + 1m)으로 정정. 코드·시험 변경 없음(검사할 렌더가 없다).
 
+## 2026-12-12 — T-329 PR⑥a `{ops}` 응답을 common UI 파이프라인 계약에 맞춤 (by claude)
+
+- common #122(파이프라인 화면)·#120(로그·호출·타임라인)이 머지됐다. 화면 payload 정본은 common
+  `packages/ui/src/ops-contract-pipeline.ts`(설계 §4.4~§4.8a의 snake_case 타입)라, PR⑤에서 설계 문서로만 맞춘 geo 응답을 그
+  타입과 키·값 어휘까지 같게 바꿨다(공용 부품이 변환 없이 받게). `api/ops_models.py`가 TS 타입을 그대로 옮긴다.
+  - 개요: `provided` 카드 목록(지표 원천 없는 `host_pressure`는 빼서 그리지 않게), 카드마다 `{count, items}`, `dependencies`
+    (Dagster 상태), 최근 동작 `target{kind,id}` — 남의 `action_id`는 되돌릴 수 없는 대체 id.
+  - 카탈로그: 최근 실행 띠 `OpsRunStripItem`, 위치 `error_code`·`updated_at`·`assets_stale`.
+  - job 상세: `policy`(max_runtime·concurrency key·tag(가림)·schedules)·`duration_trend`·`failure_causes`+`failure_total`·
+    `trigger_distribution`·`assets`(job에 걸린 asset).
+  - 실행 목록: `trigger{kind,name}`·`signature`. 실행 상세: `run`(경과·max_runtime·트리거·`src_ver`) / step 상태 어휘
+    (`SUCCESS`→`SUCCEEDED` 등)·시도 목록 / `stall` 요약 / `failure.chain`(run → step → exception, message는 `ops:logs`).
+  - 이벤트: `log_id`·`event`. 스케줄: `code_location`·`holds`·`src_ver`, 상태는 RUNNING|STOPPED로(`DECLARED_IN_CODE` 등은 STOPPED).
+    데이터셋: `flags{quarantined,cooldown,quota_exhausted}`·`policy.revision`·`actual.last_attempt_at`.
+- 관리 UI 전환과 옛 경로 제거(PR⑥b)는 공용 화면 release catalog를 핀한 뒤에 머지한다.
+- 적대 리뷰 2인 반영(소비자 계약·데이터 정확성 렌즈):
+  - **실패 알림의 ack·mute가 늘 422였다** — common 부품은 대상 종류 `failure_signature`를 보내는데 geo는 `signature`를 받았다(재현).
+    geo를 `failure_signature`로 맞췄다.
+  - step 시도 `ended_at`이 늘 비어 끝난 run의 간트가 "경과 중"으로 그려졌다 → `attempts { startTime endTime }`, 마지막 시도가
+    끝났는데 step이 진행 중이면 `RETRYING`.
+  - `MANAGED` 상태 run 하나가 목록·상세를 400으로 깨던 것 → 계약 8종 밖은 `NOT_STARTED`, 필터에서 제외.
+  - 실패 상태 필터에 `muted`(표시 상태)를 더하고 `open`·`acked`는 음소거 중인 서명을 뺀다.
+  - 개요 "정체 의심"(updateTime 10분 — 상태가 바뀔 때만 움직여 정상 run도 걸림)과 실행 상세(`max_runtime`)가 반대였다 →
+    한 함수(§7.3: STARTED이고 경과 > `max_runtime`, 없으면 600초).
+  - 원인 사슬 message는 그 run이 서명의 마지막 발생일 때만(다른 run의 message를 이 run 것처럼 보이지 않게). 사람 취소는 개요·
+    job 원인 분포·카탈로그 열린 서명에서도 뺀다. 최근 동작은 끝난 것만. 시각 없는 이벤트는 시각을 지어내지 않고 뺀다.
+    트리거 `action`의 이름에 actor를 싣지 않는다. 7일 통계·트리거 분포 창은 `ended_at` 기준(재처리 upsert가 `recorded_at`을 갱신).
+  - 남긴 것: `ops_failure_occurrence(job_key, at)` 색인(작은 표 — 다음 migration에), `policy.retry`(job tag에서), 서빙 데이터셋의
+    정책 없는 `fresh`, geo 비활성 이유 코드의 common 라벨(`RUN_NOT_ACTIVE` 등)·`default_threshold` 라벨 — common에 알린다.
+
+## 2026-12-12 — T-329 PR⑤ `{ops}` REST·`POST {ops}/actions` (by claude)
+
+- `api/ops_rest.py`: `/v1/ops` 아래 `overview`·`dagster/catalog`·`dagster/jobs/{job_key}`·`dagster/runs`(서명 cursor)·
+  `dagster/runs/{run_id}`(step 통계·실패 서명·같은 서명 30일 횟수·`allowed_actions`·백업 artifact 링크·"Dagster에서 열기" URL)·
+  `dagster/runs/{run_id}/events`(step별 줄 수·ERROR 수, `min_level`·`step_key`·`errors_only`, `ops:logs`)·`dagster/schedules`
+  (override·overdue 플래그)·`failures`(서명 cursor, `include_canceled`)·`failures/{signature}`·`datasets`(서빙 release·DB 백업
+  신선도)·`actions`·`actions/{id}`·`actions/{id}/recover`. 모델은 `api/ops_models.py`(KST `Instant`).
+- 동작: common `ActionStore`(멱등·감사·원장 `action` 이벤트) + tier 확인(`check_confirmation`). `run.cancel`(tier 2)·`run.reexecute`
+  (tier 1, common `execute_run_action` — 저장소 재확인·원본당 재실행 1회)·`schedule.start/stop`·`sensor.start/stop`(tier 1)은
+  `destructive_admin`, `failure.ack`(0)·`failure.mute`(2, 1~168시간)·`failure.unmute`(0)는 manager·rebuild_operator·destructive_admin.
+  ack 메모는 저장 전 가림, 서명 상태 변경은 같은 transaction에서 `failure.signature` 이벤트.
+- 자유 텍스트(표본 message·ack 메모·실패 message)는 `ops:logs`일 때만 응답에 싣는다. 실패는 problem+json(+`result`·`action_id`).
+- 경로 충돌: 옛 `/v1/ops/dagster/runs/{run_id}`가 새 계약 경로를 가려(옛 router가 먼저 등록돼 이김 — 시험이 잡았다) 옛 router를
+  `/v1/ops/legacy-dagster/*`로 옮기고 관리 UI `lib/dagster.ts`·시험 경로를 바꿨다. UI가 새 계약으로 옮기면(PR⑥) 지운다.
+- GraphQL 문서는 Dagster 1.13.24 스키마로 검증했다(`dagster_graphql.schema`, graphql-core). 같은 검증을 dagster CI job의 단위
+  시험(`test_ops_console_graphql.py`)으로 고정. 실행 상세 query에 재실행 판정 필드(mode·selection 등)가 빠져 늘 "재실행 불가"로
+  나오던 것을 시험이 잡았다.
+- 시험: 통합 4건(멱등 replay·mismatch·남의 action_id 404·역할·tier 2 사유·mute/ack·scope별 자유 텍스트, 서명 cursor 위조 422,
+  다른 코드 위치 run 제외·KST·역할별 `allowed_actions`·로그 scope, capabilities).
+- 적대 리뷰 2인 반영(동작 상태 기계·보안 렌즈):
+  - `run.cancel`이 common `FORCE_CANCEL`(`MARK_AS_CANCELED_IMMEDIATELY`)을 tier 2로 쓰던 것 → 설계 §4.9의 `run.force_terminate`
+    (tier 3, 확인 문구 = run_id 앞 8자). geo에는 정상 취소 프리미티브가 없다(common 후속 후보).
+  - 스케줄·센서 mutation이 `UnauthorizedError`·`*NotFoundError`에도 `accepted`로 기록되던 것(재현) → 성공 typename만 accepted.
+  - 동작의 GraphQL이 `bounded_request`·호출 로그를 우회하던 것 → 프로세스 수명 client + `bounded_request`(4 MiB·10초) + 전체
+    40초 상한(lease 60초 안). 막힘 이유를 `disabled_reason`과 같은 코드로(먼저 실행 상세를 읽어 판정).
+  - Dagster 불통 때 overview가 500이던 것(`sources.reason`에 예외 이름) → `DAGSTER_UNAVAILABLE`. events `page_size` 상한 200(공용
+    `PageMeta`와 일치). run tag를 응답 전에 가림. 다른 actor의 `action_id`는 overview에서 숨김. 잘못된 `status` 필터는 422.
+    409 problem에 `result`·`action_id`. `actor_var` 설정. 실행 목록은 `.dagster/repository` tag(coordinator 밖 run도 포함).
+  - 받아들인 것·후속: 다른 `action_id`로 같은 실패 run을 다시 재실행하면 기존 대체 run을 `accepted`로 돌려준다(설계는 `unchanged`).
+    `GET /actions/{id}`는 `unknown`의 상위 재조회를 하지 않는다(recover가 한다). 관리 UI 프록시가 `Idempotency-Key`를 넘기지
+    않고 세션에 모든 역할을 준다 — PR⑥에서 고친다. 운영 콘솔 엔진 합계는 API 프로세스당 최대 +15 연결(공용 PG 예산에 기록 필요).
+
+## 2026-12-12 — T-329 PR④ Dagster 브리지·run 요약·실패 서명·Telegram 경보 (by claude)
+
+- API lifespan에 `OpsBridge`(`api/ops_bridge.py`): common `DagsterBridge`가 leader 선출(전용 NullPool 세션의 두 정수
+  advisory 잠금 `(0x4B4700B0, 2)`, TCP keepalive 10초)·epoch fencing·겹쳐 읽기·`dagster.run`/`dagster.step` 원장 이벤트를
+  맡고, geo 코드 위치(`dagster_repository_location_name`)만 본다. `dagster.run_log` 휘발 줄은 같은 프로세스의 live hub로.
+- geo `on_run_finished`(같은 fenced transaction): `ops.ops_run_summary` 한 행(트리거 = run tag schedule·sensor·action·
+  reexecution·manual), 실패면 §8 서명(`classify_signature` — infra 사유는 `infra:<reason>`, 상한 초과 취소는
+  `CANCELED:max_runtime`, 사람 취소는 `CANCELED:manual`)·`ops_failure_occurrence`·경보 판정, 성공이면 그 job의 열린 서명을
+  `resolved`. 원장 `failure.signature` 이벤트에는 식별자·상태만. 같은 run 재처리는 occurrence로 걸러 두 번 세지 않는다.
+- 서명 구성 요소: Dagster wrapper(`DagsterExecutionStepExecutionError`)는 cause로 벗기고, 앱 frame은 원인 사슬 전체 stack을
+  이어 찾는다(wrapper stack에는 앱 frame이 없다 — 시험이 잡았다). SQLSTATE는 원인 사슬의 `psycopg.errors.<Class>`에서.
+  실패 사유는 run tag `dagster/failure_reason`.
+- 경보: 새 서명·`resolved` 뒤 재발·음소거 만료 뒤이고 `acked`가 아니며 같은 서명 1시간 묶음 밖일 때, 같은 transaction에
+  `ops_alert_delivery(pending)`. infra 서명과 사람 취소는 보내지 않는다. 전송은 commit 뒤 leader sweeper(5분 지난 pending·
+  failed, backoff 5분→1시간, 5회 상한, 시도 수를 먼저 올려 중복 집기 방지, at-least-once). 공용 운영 bot
+  `KT_OPS_TELEGRAM_BOT_TOKEN`·`KT_OPS_TELEGRAM_CHAT_ID`(Manager #691), 첫 줄 `[geo] <job> · <서명>`.
+- migration `0034_ops_console_bridge`: `ops_run_summary`·`ops_failure_signature`·`ops_failure_occurrence`·
+  `ops_alert_delivery`(geo 소유 DDL — SCHEMA_SQL·`001_schema.sql`·`indexes.sql` 3곳). 보존: 요약·발생·전달 90일, 서명 마지막
+  발생 뒤 180일. CI는 0032까지 내렸다 올린다.
+- Dagster `client` 자원 엔진에 `application_name = dagster-run:<run_id 앞 8자>`(§7.2·§13.1-8).
+- capabilities·구독 허용 topic에 `dagster.run`·`dagster.step`·`dagster.run_log`·`failure.signature`를 더했다.
+- 기존 실패 sensor·`ops.run_failure_alerts`·`/v1/ops/dagster/*` 실패 경로는 그대로 둔다(failure_notifier 기본 없음이라 경보
+  중복 없음) — `{ops}` REST PR이 함께 지운다.
+- 시험: 통합 2건(서명 생애 — 생성·재처리·1시간 묶음·해소·재발 경보, Telegram 전송·`sent`, infra 서명은 경보 없음), dagster
+  `application_name` 단위 1건, 단위 전체 통과.
+- 적대 리뷰 2인 반영(상태 기계·운영 안전 렌즈):
+  - Telegram 재시도가 backoff를 무시했다(`status='failed'`면 매 주기 다시 집음 — 429면 25초 안에 5회 소진, 재현) → `attempts = 0
+    OR next_attempt_at <= now()`만. sweep은 Dagster 조회 성공과 무관하게 leader면 돈다, 한 번에 5건·5초 timeout.
+  - Dagster를 못 읽은 채 형식 없는 서명으로 기록하던 것(잘못된 묶음이 영영 고쳐지지 않음) → 주기 전체를 되돌려 다시 처리, 같은 run이
+    3번 연속이면 사실 없이 기록하고 넘어간다(한 run이 브리지를 멈추지 않게). 그 밖의 오류는 그 run만 savepoint로 되돌리고 ERROR.
+  - `eventConnection`은 오래된 이벤트부터라 긴 run의 실패 이벤트(끝쪽)를 놓쳤다 → `logsForRun`을 브리지가 아는 마지막 cursor에서
+    2000개 되감아 끝부분만 읽는다. 응답의 코드 위치가 다르면 기록하지 않는다.
+  - 표본 message에 주소가 남았다(common 가림은 주소를 모름, T-158) → 한글이 섞인 message는 저장하지 않고 형식 이름만.
+  - infra 서명: 보내지 않되 `suppressed` 전달 행으로 남김(§8 "등급을 낮춘다"), 한 job 성공으로 resolved하지 않음.
+  - Dagster URL 설정 오류가 API 기동을 막던 것 → 브리지만 끄고 경고. 브리지는 telemetry의 기록 엔진을 함께 쓴다(연결 +3 → 0).
+  - 받아들인 것: Dagster 1.13의 run monitoring 상한 초과는 CANCELED가 아니라 FAILURE로 끝나 `CANCELED:max_runtime` 대신 일반 v1
+    서명이 된다(경보는 감). 작업 실패를 보내는 sensor는 이번에는 그대로.
+
+## 2026-12-12 — T-329 PR③ 운영 콘솔 실시간 채널 `WS /v1/ops/live` (by claude)
+
+- common `build_live_router`를 `/v1/ops`에 붙였다: `WS /v1/ops/live`, `POST /v1/ops/live/ticket`, `GET /v1/ops/live/events`
+  (polling 대체), 그리고 geo `GET /v1/ops/capabilities`. geo가 주는 것은 인증(관리자 신뢰 프록시 → `Principal`)·scope 정책·
+  `Origin` 허용 목록·ticket 키뿐이다.
+- scope(설계 §10.1의 앱 정책): `source_file_viewer` → `ops:read`, `source_file_manager`·`rebuild_operator`·`destructive_admin` →
+  `ops:read`·`ops:logs`·`ops:metrics`. `scheduler`(시스템 on-ramp)는 없다.
+- `Origin` 허용 목록은 Manager가 다섯 앱 공통 이름으로 렌더하는 `KT_OPS_LIVE_ALLOWED_ORIGINS`(ADR-73, `KTG_` 접두 없음), `aud`는
+  `KT_OPS_APP`(기본 `geo`) + `-ops-live`. 목록이 비면 실시간 채널은 꺼진 것(WS·ticket 403, capabilities에서 `live` 빠짐).
+  경로는 설정과 무관하게 늘 있다 — 처음엔 비밀이 없으면 라우터를 안 붙였는데 그러면 OpenAPI export가 환경마다 달라진다.
+- ticket 키는 `KTG_OPS_SECRET` 파생(없으면 프로세스 무작위 — 단일 프로세스 API라 동작하지만 다중 프로세스면 필수).
+  ticket 발급은 세션을 가진 관리 UI(Next) 서버가 신뢰 프록시 헤더 + 브라우저 `Origin`을 실어 API에서 받아 가는 구조(UI PR).
+- live hub는 telemetry와 같은 전용 작은 엔진 크기(2+1)를 따로 쓴다 — ticket claim·hello·재전송·tailer가 요청 pool을 잡지 않는다.
+- uvicorn에 `--ws-ping-interval 20 --ws-ping-timeout 20 --ws-max-size 16384`(설계 §5.8). WS는 HTTP 미들웨어(GeoIP gate·admission)를
+  지나지 않는다 — 경계는 `Origin` 허용 목록 + 30초 1회용 ticket이다.
+- 시험: 통합 3건(허용 밖 `Origin`은 accept 전 HTTP 403, 같은 ticket 재사용 4401, hello `ledger_id`·scope별 `topics_allowed`,
+  `since` 구독 뒤 commit된 원장 이벤트 수신), 이미지 CMD 시험 2건 갱신. OpenAPI·UI 타입 재생성.
+- 적대 리뷰 2인 반영(프로토콜·보안 렌즈):
+  - **복원·hot-swap 중 열린 연결이 이벤트를 조용히 놓쳤다** — common hub는 `ledger_id`를 hello에서만 알리고, 구독이 있는 동안
+    tailer high_water를 다시 읽지 않는다(복원 뒤 seq가 뒤로 가면 새 이벤트가 옛 high_water에 걸린다). geo `OpsLive`가 연결이 있을
+    때 5초마다 `ledger_id`를 보고 바뀌면 모든 연결을 `bye{4000, ledger_changed}`로 닫는다(구독이 끝나 tailer가 멈추고, 재연결이
+    새 hello를 받는다). common hub에 넣을 만한 일이라 후속으로 알린다.
+  - **WS가 대한민국 IP 경계(ADR-037)를 우회했다** — `@app.middleware("http")`는 WebSocket scope를 지나친다. 순수 ASGI
+    `_WebSocketGeoIpGate`가 accept 전에 403으로 거절한다.
+  - `Origin` 허용 목록을 브라우저 직렬화 꼴로 정규화(소문자·기본 포트 제거·끝 슬래시), `null`·`*`·경로·http(s) 밖은 설정 오류.
+  - capabilities와 구독 허용 topic을 geo가 실제로 내는 것만으로(`log.tail` — 브리지·동작 PR이 더한다).
+  - `{ops}` 인증 실패는 geo 공개 envelope가 아니라 problem+json(403), 실시간 채널이 꺼졌으면 live 경로 404(설계 §4.1).
+  - ticket·연결 상한 주체 `sub`를 관리자 로그인 이름이 아니라 앱 비밀 HMAC(`u_…`) — ticket payload는 base64라 proxy 로그에 보인다.
+  - 접두 없는 `OPS_APP` 같은 env가 읽히던 것(AliasChoices의 필드 이름이 env 이름으로도 쓰임) → `KT_OPS_*`·`KTG_OPS_*`만,
+    `populate_by_name`으로 코드에서는 필드 이름. `KT_OPS_APP` 형식 검증.
+  - live pool 3+2, 재전송 동시 실행 2(pool보다 작게).
+  - 받아들인 것: uvicorn은 lifespan 종료 전에 WS를 1012로 닫아 common의 `bye{1001}`+jitter가 클라이언트에 가지 않는다(배포 때
+    동시 재연결) — `useOpsLive`가 1012도 jitter 재연결로 다루게 common에 알린다. polling 대체는 관리자 전용이라 속도 제한을 두지
+    않았다. ticket 발급은 관리 UI 서버가 브라우저 `Origin`을 실어 부르는 구조라 UI PR에서 BFF 경로를 만든다.
+
+## 2026-12-12 — T-329 PR② 요청 ID·system 로그·요청 로그·호출 로그·보존 삭제 (by claude)
+
+- `api/ops_console.py`가 common 훅을 붙인다(로깅 설정은 그대로 geo 소유). `RequestIdMiddleware`를 가장 바깥에 두고(마지막에
+  `add_middleware`) 관리자 신뢰 프록시 CIDR에서 온 `X-Request-ID`만 재사용, 아니면 서버 발급. `RequestContext.request_id`도
+  헤더 원문이 아니라 미들웨어 값이다. 그 안쪽 `RequestLogMiddleware` → `ops.ops_request_log`(오류·1초 이상·쓰기 전부, GET 10%).
+- `OpsLogHandler`(WARNING 이상)를 root와 `uvicorn.error`(root로 전파 안 됨)에 붙여 `ops.ops_log` + 같은 transaction의 원장
+  `log.tail`. `get_request_context`를 async로 바꿔 `actor_var`가 endpoint와 같은 task에 남게 했다(sync 의존성은 threadpool 사본
+  context라 되돌아오지 않는다). 요청 로그는 `request.state.actor`를 읽는다.
+- 호출 로그: `infra/ops_calllog.py`의 프로세스 전역 싱크. API lifespan이 `QueueCallSink`(→ `ops.ops_call_log`)를 건다.
+  httpx client 생성 자리(외부 지오코딩 API·RustFS 3곳·백업 callback·Dagster GraphQL 3곳)는 `**call_log_client_kwargs(target)` —
+  싱크가 없으면 빈 dict라 생성 인자가 예전과 같다(가짜 client를 쓰는 기존 시험이 그대로 돈다). transport 래퍼라 응답 없는 실패도
+  남고, URL은 common 가림(S3 presign 서명·serviceKey). `/v1/ops/dagster/*` 라우터 client는 PR⑤가 지우므로 건드리지 않았다.
+  Dagster code-server 프로세스는 아직 기록하지 않는다(싱크 없음 — PR④에서 run_id 상관과 함께).
+- 보존 삭제: lifespan task가 1시간마다 원장(24시간, seq 기준)·`ops_log` 14일·`ops_request_log` 7일·`ops_call_log` 30일·
+  `ops_action` 400일을 표마다 30초 예산으로 지운다. geo는 API 쪽 prune 선례(slow observability)가 있어 Dagster job 대신 이렇게 했다.
+- 앱 비밀 `KTG_OPS_SECRET`(선택, 32바이트 이상) 하나에서 용도별 키를 HMAC으로 파생한다(이 PR은 요청 로그 client HMAC만 쓴다;
+  없으면 프로세스마다 무작위 — client 해시가 재시작을 넘어 같지 않다). ticket·cursor·동작 지문은 PR③·⑤에서 이 비밀을 필수로 쓴다.
+- 시험: 통합 2건(신뢰 peer의 요청 ID 재사용·비신뢰 peer 위조 무시, 405 쓰기 요청 로그, WARNING 로그 가림·`log.tail` 이벤트,
+  호출 로그 가림, 만료 행만 삭제), 단위 4건, 단위 전체 통과.
+- 적대 리뷰 2인 반영(런타임·보안 렌즈):
+  - root에 handler를 붙이면 Python last-resort stderr가 꺼져 geo WARNING이 docker logs에서 사라졌다(재현) → root에 handler가
+    없으면 `logging.lastResort`를 명시로 붙인다(ops 기록은 손실 허용이라 유일한 기록이면 안 된다).
+  - 클라이언트가 끊은 요청(geo 취소 미들웨어가 응답 없이 반환)이 500으로 기록됐다 → `GeoRequestLogMiddleware`: 응답 없이 정상
+    반환은 499, 예외는 500.
+  - 처리되지 않은 예외의 500에 `X-Request-ID`가 없었다(ServerErrorMiddleware가 더 바깥) → `build_middleware_stack`을 감싸
+    요청 ID 미들웨어가 전체 스택 바깥에 선다.
+  - SQLAlchemy `StatementError`의 `str()`이 `[SQL] [parameters]`(주소·좌표 bind 값)를 ops_log·`log.tail`로 내보냈다(T-158 위반)
+    → `GeoOpsLogHandler`는 그 예외를 형식 이름만 남기고, common 규칙 뒤 geo 접근 로그 규칙(`…key` 이름 query)도 더한다.
+  - 외부 지오코딩 호출 URL의 query에 주소가 실린다(VWorld `address`, juso `keyword`·`admCd`·`rnMgtSn`·`buldMnnm` — common 규칙이
+    모르는 이름) → 호출 로그 URL은 query를 통째로 `?[REDACTED]`로 바꾼다.
+  - 요청 ID 신뢰를 관리자 프록시 CIDR로만(GeoIP 신뢰 프록시로 넓히면 공개 요청이 자기 ID를 고른다).
+  - `ops_action` 진행 중 행 하나가 보존 삭제 묶음을 매시 rollback시켰다 → 완료 행만 지우고, 표마다 실패를 격리.
+  - 두 번째 lifespan에서 handler 재시작 실패 → start마다 handler·엔진을 새로 만든다. 종료 flush는 싱크마다 10초 상한.
+  - 기록·보존 삭제는 요청 pool(admission 밖)과 다투지 않게 전용 작은 엔진(2+1). 기록 시작을 lifespan 맨 앞으로(reconcile 경고도 남게).
+  - `KTG_OPS_SECRET` 32바이트 하한 검증.
+  - 받아들인 것: actor는 geo 관리 UI 로그인 이름(`ADMIN_USERNAME`, 기본 `admin`)이다 — 설계 §10의 "불투명 id"가 아니며 이메일을
+    로그인 이름으로 쓰면 저장된다. geo 기존 `ops.audit_events.actor_id`와 같은 값이라 그대로 두고 운영 규칙(이메일 금지)으로 둔다.
+
+## 2026-12-12 — T-329 PR① 운영 콘솔 원장·저장 표 migration 0033 (by claude)
+
+- 소유자가 geo 채택을 P2에서 P1으로 올렸다. 첫 PR은 백엔드 바닥: common py 핀 `8216eeb`(dev5) → `060ee844`(dev8, Common #116, `[ops]`
+  extra — api extra만; code-server는 같은 커밋 `[dagster,grpc-health]`). CI psycopg-policy ref는 dev8 기록이 있는 `02d08af`.
+- DDL은 common 생성기(`ledger_upgrade_sql`·`store_upgrade_sql`) 출력을 `src/kortravelgeo/infra/ops_console_sql.py`에 얼렸다. 이미 적용된
+  migration이 common 핀 상승으로 소급해 달라지지 않게 하려는 것이다. `scripts/gen_ops_console_sql.py --check`와 단위 drift 시험이 핀한
+  생성기 출력과 같은지 본다. alembic `0033`과 `ktgctl init-db`·scratch DB(`ensure_ops_console_schema`, `ops.ops_event` 존재로 판정, 한
+  transaction)가 같은 상수를 쓴다. `sql/ddl/001_schema.sql`에는 포인터만 두었다(생성 DDL을 손으로 옮기지 않는다).
+- 함정: plpgsql 본문의 `RAISE ... '%'`. `exec_driver_sql`(psycopg)은 `%`를 자리표시로 해석해 `incomplete placeholder`로 깨진다.
+  `op.execute`/`text()`는 SQLAlchemy가 `%%`로 바꿔 넘긴다. 문장에 `:name` bind 표식이 없다는 것을 단위 시험이 확인한다.
+- geo 값: 스키마 `ops`, advisory 두 정수 키 `(0x4B4700B0, 1)` 원장·`(…, 2)` 브리지. **runtime 역할 = 소유 역할**(앱 역할
+  `kor_travel_geo_app` 하나가 migration·runtime 모두) — 설계 §5.7 "원장 우회는 권한으로 막는다"는 아직 강제되지 않는다. 별도 runtime
+  역할은 Manager 외부 선행(앱에 CREATEROLE 없음)이고, 생기면 `OPS_CONSOLE_RUNTIME_ROLES`와 grant migration을 더한다.
+- 시험(postgis 18 + psycopg, WSL Docker): init-db → stamp head → downgrade -1 → upgrade head 통과. 통합 4건 — commit 시점 seq 부여·
+  rollback 시 이벤트 없음·저장 전 가림, `dedupe_key` 재생 흡수, `ActionStore` 왕복(가림·replay·원장 `action` 이벤트·guard trigger가
+  감사 열 변경 거부), `purge_ledger`가 최근 행 보존. 단위 2150 통과.
+- 적대 리뷰 2인 반영: ① 0033이 현재 DDL 모듈을 import하면 생성기 출력이 바뀔 때 0033이 소급해 달라진다 →
+  0033은 자기 문장을 파일 안에 얼리고(sha256 시험), `infra/ops_console_sql.py`는 fresh init용 **현재** DDL로만 둔다.
+  ② 복원(`pg_restore`)은 원장 seq를 백업 시점으로 되돌리면서 `ledger_id`를 그대로 둔다(재현: 원본·복원 DB가 같은
+  ledger_id 아래 seq 2를 다른 이벤트로 가짐) → 복원 직후 `reset_ops_console_after_restore`가 `ledger_id` 재발급·singleton
+  재심기(partial restore)·role-neutral 복원이 버린 `REVOKE … FROM PUBLIC` 재적용. ③ `ensure_ops_console_schema` 동시 호출
+  경합 → advisory xact 잠금 `(ns, 0)`. ④ 소유자=runtime이 뜻하는 감사 변조 가능성(guard 소유자 예외·TRUNCATE·DISABLE
+  TRIGGER)과 "migration은 앱 역할로"를 명시. ⑤ CI가 init-db 경로 원장도 확인(emit 1건).
+- 남은 것(문서화): `replace_current` 복원은 `ops_action`·로그·원장도 백업 시점으로 되돌린다(기존 `ops.audit_events`와 같은
+  성질 — T-296은 복원 준비 중 쓴 행만 보존). init-db를 기존 0032 DB에 다시 돌린 뒤 upgrade하면 0033이 DuplicateTable(0031·0032와
+  같은 비지원 흐름).
+
+## 2026-12-12 — Common 핀 py 0.1.0.dev7로 재핀(H1 B)
+
+- kor-travel-common 핀 `cda3c1a`(dev6) → `088fa9450471b5317580f0c23139633115a1728e`(py-v0.1.0.dev7, Common PR115 병합 — PR114 포함). dev7의 `heartbeat check`는 파일 BOOTTIME이 PID 1 시작보다 앞서거나(앞 컨테이너 실행 — `/tmp`가 재시작을 넘어 남고 `init: true` 아래 writer PID가 매번 같다) 지금보다 앞서면(앞 부팅) escalation하지 않는다(H1 적대 리뷰 P1 재시작 고리). policy ref는 dev7 릴리스 기록 병합 커밋.
+
+## 2026-12-12 — Common heartbeat 고정 (H1-B, by claude)
+
+- code-server 상태 점검을 heartbeat 파일 방식으로 옮기기 위해 kor-travel-common 고정을 Common PR py-v0.1.0.dev6 `cda3c1a`(py 0.1.0.dev6, `kortravelcommon.heartbeat`·`dagster_heartbeat` 추가)로 올렸다. #663(dev5, `8216eeb`) 머지 뒤 main 기준이며 `cda3c1a`는 `8216eeb`보다 6커밋 앞선 직계 후손이다.
+- **Common #111은 아직 머지 전이다.** 머지되면 그 머지 커밋으로 다시 고정한 뒤 이 PR을 머지한다.
+- code-server 실행 정의(command·healthcheck)는 이 저장소가 아니라 Manager Compose에 있다. 운영 형태는 `python -m kortravelcommon.heartbeat run --file /tmp/kt-heartbeat --grpc-port 12503 -- dagster code-server start …` + healthcheck `find /tmp/kt-heartbeat -mmin +2 -exec python -I -m kortravelcommon.heartbeat check --max-age 120 --escalate-after 600 --escalate-never-healthy-after 1800 --hold-while-run-workers --escalate-ceiling 7200 --file {} +`(파일이 낡았을 때만 check가 뜨고, 오래 낡으면 writer를 SIGKILL)이며 Manager PR이 바꾼다. 이 저장소의 entrypoint는 `exec "$@"`라 래퍼를 그대로 통과시킨다.
+- 시험: 설치된 Common 커밋과 heartbeat 모듈 존재, `find -mmin +2` 판정(신선 0·3분 묵음 1·없음 1)과 `heartbeat check --max-age 120`의 일치. WSL에서 관련 시험 19개 통과.
+
 ## 2026-12-12 — 공용 운영 콘솔(common ops console) 채택 포인터·T-329 등록, 문서만 (by claude)
 
 - kor-travel-common이 운영 콘솔 설계를 accepted로 머지했다(common PR #112 — `docs/architecture/ops-console.md`, ADR-022, ADR-023).
@@ -41,6 +252,15 @@
 - 측정(운영, 읽기 전용, 9회): 기준 조회 p50 3.6ms·p95 15ms(Seq Scan 127행), 기존 `pg_database_size` p50 9.8ms. 실패 조회·실패 횟수 조회도 같은 작은 표 1회씩. 백업/run-due 1회당 실행.
 - 시험: 단위 — 12-03 실측값(옛 식 실패, 기본값 통과·최소 여유일에도 통과), 여유 부족 차단, 비율 여유, 다른 FS 각자 여유, 실패 후 db 전체, 기준 비율이 바닥보다 클 때, 증가율, 빈 기준+큰 증가, 줄었다 다시 큰 경우, 기준 없음/0, 허용오차 안 두 free 중 작은 값, FS 판정 5경우, 조회 오류 폴백, dump 압축 유지, backoff 단계·12-03 폭주 상한. 통합(postgis 18) — 기준 선택, 실패 단계 판정(creating·preflight·취소 무시, 성공이 해제), 실패 횟수 집계.
 - 남은 것: 실제 디스크 부족은 여전히 실패한다 — NVMe 여유 감시는 운영 몫.
+## 2026-12-12 — 상태 점검을 interpreter 대신 curl로 (H1, by claude)
+
+- 1 MiB 상한은 curl ≥ 8.4이거나 응답에 Content-Length가 있을 때만 걸린다 — Debian bookworm curl 7.88은 chunked 본문에 --max-filesize를 적용하지 않아 그때 상한은 --max-time뿐이다(H1 리뷰).
+- 계기: Docker 상태 점검이 매번 새 Python/Node interpreter를 띄운다. odroid(ARM 4코어)·n150이 바쁠 때 점검 자체가 시간 초과해 건강한 서비스를 unhealthy로 표시했다. 로컬 x86 점검 1회 CPU(30회 평균): `python -I -m kortravelcommon.http_health` 25.8 ms, `node -e` 29.5 ms, curl 5.9 ms.
+- API 이미지 HEALTHCHECK를 Common `http_health`에서 curl로 바꿨다. 인자는 transport #372와 같다: 2xx만 통과, redirect는 실패(`--location --max-redirs 0` → exit 47), 응답 1 MiB 상한, 전체 4초, 프록시 환경 무시, 출력 없음. interval 30s·timeout 5s·retries 12·start-period 30s는 그대로다. API 이미지는 이미 apt로 curl을 설치하므로 크기 변화가 없다.
+- 포트는 CMD와 같은 `${PORT:-12501}`을 따른다. 이 값을 펼치려고 `sh -c "exec curl …"`을 남겼다. dash는 변수만 펼친 뒤 curl로 대체되며, python:3.13 컨테이너에서 30회 평균 점검 CPU는 curl 직접 10.2 ms, `sh -c exec curl` 12.1 ms, 기존 Manager의 `python -c urllib` 90.9 ms였다. 운영 Manager는 PORT를 `KOR_TRAVEL_GEO_API_CONTAINER_PORT`로 바꿀 수 있어 고정 포트 exec는 그 설정에서 오판한다.
+- UI 이미지 runtime 단계에 curl을 설치한다. Common frontend guard가 Node Dockerfile RUN에 npm·정적 script만 허용하므로 `kor-travel-geo-ui/docker/install-healthcheck-curl.sh`(`apk add --no-cache curl` + `curl --version`)를 COPY해 `sh`로 실행하고 지운다. UI 상태 점검 정본은 Manager Compose(`/login`, node 프로브)이며 Manager 쪽 전환은 별도다.
+- 시험: `tests/unit/test_image_curl_healthcheck.py`가 선언된 argv를 그대로 host curl로 실행한다 — 200/204/299 → 0, 302 → 47, 503 → 22, 잘린 본문 → 18, 1 MiB 초과 → 63, 정지 서버 → 28(5초 안), 닫힌 포트 → 7, stdout·stderr 비어 있음. 두 이미지의 runtime 단계 curl 설치도 확인한다. 옛 `http_health` 계약 시험 두 개는 지웠다.
+- 로컬 docker(`--network host`, `init: true`, PORT=14321): 선언된 HEALTHCHECK로 healthy, 서버 SIGSTOP → unhealthy(약 10초), SIGCONT → healthy, 서버 kill → tini와 함께 컨테이너 종료(137), `depends_on: service_healthy` 대기 동작 확인.
 
 ## 2026-12-12 — 15분 백업 예약 onramp를 in-process executor로, Common py 0.1.0.dev5
 

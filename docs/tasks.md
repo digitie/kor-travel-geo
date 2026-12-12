@@ -1,3 +1,6 @@
+- [/] H1-B — Common 고정을 py-v0.1.0.dev7 `088fa94`(heartbeat 재시작 고리 수정 포함)로(Draft). code-server command·healthcheck는 Manager #687.
+
+- [/] H1 — 상태 점검 interpreter 제거: API HEALTHCHECK curl 전환·UI 이미지 curl 설치(Draft PR, 리뷰·머지 대기). Manager Compose 전환과 code-server heartbeat(Common #111 머지 후 재고정)는 별도.
 - [/] Pinvi650 — 공식 원천/실제COPY·MV·HTTP·두브라우저 WSL증거 완료, 최종리뷰·CI후Geo623머지. 운영0건원인은미확정이며동일endpoint/worker·DB/MV·요청입력의최종prod대조는Claude담당; 실제확인전이슈열림.
 # tasks.md — 백로그
 
@@ -99,13 +102,15 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   backoff 15분→1시간→4시간. 남은 것: 리뷰·머지 → 배포 후 다음 scheduled 백업의 `disk preflight` 메시지 확인.
   Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
 
-- [ ] **T-329** — 공용 운영 콘솔(common ops console) 채택 (규모 L, **P2 — 나중, 다른 에이전트**; common P0·Map/PinVi P1 뒤)
-  common `docs/architecture/ops-console.md` §13.1 앱 채택 체크리스트 15항(common py `ops` extra 핀, 원장·로그 표 migration과 runtime
-  `emit_event` EXECUTE만, `{ops}`·capabilities, ticket·`Origin` 허용 목록, API origin WS 직결, 명명 operation 레지스트리, `emit_event`
-  생산 지점, Dagster tag·`application_name`, `calllog.instrument`, `RequestIdMiddleware`·`OpsLogHandler`, Manager `ops_monitor` 함수(외부 선행),
-  공용 Telegram 비밀, `purge_older_than`, 공용 화면, 라이브 e2e)을 끝낸다. geo 고유: `/v1/ops/dagster/*`·문자열 `allowed_actions`·run 단위
-  `ops.run_failure_alerts` ack·실패 sensor를 공용 계약(서명 단위 실패·`POST {ops}/actions`)으로 대체. SSE는 유지. 요약은
-  [`architecture/architecture.md`](architecture/architecture.md) "공용 운영 콘솔 채택".
+- [/] **T-329** — 공용 운영 콘솔(common ops console) 채택 (규모 L, **P1 — Codex 진행**; 2026-12-12 소유자가 P2에서 P1로 올림,
+  같은 날 Claude → Codex 인계). **인계 안내 정본: [`docs/ops-console-adoption-guide.md`](ops-console-adoption-guide.md).**
+  완료: ① #669 원장 `0033`·common py dev8 ② #670 요청 ID·로그·호출 로그·보존 ③ #671 `WS /v1/ops/live`·ticket·capabilities
+  ④ #672 Dagster 브리지·실패 서명·경보 `0034` ⑤ #673 `{ops}` REST·동작 ⑥a #674 UI 계약 모델. 열린 draft: PR⑥b(관리 UI 전환·
+  옛 `/v1/ops/legacy-dagster/*`·실패 sensor·`ops.run_failure_alerts` 제거 `0035`) — common 합본 릴리스(py dev9 + ui ~0.2.11)
+  재핀 전 머지 금지; #676(재실행 `unchanged`·`unknown` 재확인·DB 연결 예산). 남은 일·배포·핀·반복 리뷰 지적은 안내 문서.
+  **알려진 공백(후속, 지금 하지 않음)**: geo DB 역할이 `kor_travel_geo_app` 하나라(migration·runtime 공용) 설계 §5.7 "runtime
+  역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
+  DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch

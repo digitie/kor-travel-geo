@@ -87,6 +87,6 @@ describe("Dagster 조회 주기와 실패 격리", () => {
     rerender({ runId: "run-new" });
     await advance(1);
     expect(oldSignal.aborted).toBe(true);
-    expect(api.requestJson.mock.calls[1][0]).toBe("/ops/dagster/runs/run-new");
+    expect(api.requestJson.mock.calls[1][0]).toBe("/ops/legacy-dagster/runs/run-new");
   });
 });

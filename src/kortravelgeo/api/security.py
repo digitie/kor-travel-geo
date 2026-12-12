@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
+from kortravelcommon.ops.context import actor_var
 
 from kortravelgeo.core.source_events import (
     SOURCE_AUDIT_EVENT_TYPES,
@@ -168,19 +169,26 @@ def resolve_request_context(request: Request, settings: Settings) -> RequestCont
     roles = _parse_roles(request.headers.get(ROLES_HEADER))
     if not roles:
         return None
+    # 요청 ID는 RequestIdMiddleware가 정한 값(신뢰 프록시 값이거나 서버 발급)이다(T-329) —
+    # 헤더 원문을 믿지 않는다.
     return RequestContext(
         actor=actor,
         roles=roles,
-        request_id=request.headers.get("x-request-id"),
+        request_id=getattr(getattr(request, "state", None), "request_id", None),
         trace_id=request.headers.get("traceparent"),
     )
 
 
-def get_request_context(
+async def get_request_context(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RequestContext:
-    """FastAPI dependency returning the admin context or raising 403."""
+    """FastAPI dependency returning the admin context or raising 403.
+
+    async라서 endpoint와 같은 task에서 돈다 — 여기서 건 `actor_var`가 그 요청의 system 로그·호출
+    로그에 남는다(sync 의존성은 threadpool 사본 context라 되돌아오지 않는다). 요청 로그
+    미들웨어는 `request.state.actor`를 읽는다(T-329).
+    """
     context = resolve_request_context(request, settings)
     if context is None:
         raise ForbiddenError(
@@ -188,6 +196,8 @@ def get_request_context(
             hint="request must arrive via a trusted proxy with valid "
             "X-KTG-Actor and X-KTG-Roles headers",
         )
+    request.state.actor = context.actor
+    actor_var.set(context.actor)
     return context
 
 

@@ -198,6 +198,7 @@ def init_db() -> None:
     """Create schema, extensions, indexes, and empty MV via SCHEMA_SQL + INDEX_SQL + MV_SQL."""
     from sqlalchemy import text as sa_text
 
+    from kortravelgeo.infra.ops_console import ensure_ops_console_schema
     from kortravelgeo.infra.sql import INDEX_SQL, MV_SQL, SCHEMA_SQL, iter_sql_statements
 
     async def run() -> None:
@@ -210,6 +211,8 @@ def init_db() -> None:
                 for sql in iter_sql_statements(SCHEMA_SQL):
                     async with client._engine().begin() as conn:
                         await conn.execute(sa_text(sql))
+                # 공용 운영 콘솔 원장·저장 표(T-329) — alembic 0033과 같은 문장.
+                await ensure_ops_console_schema(client._engine())
 
                 for sql in iter_sql_statements(INDEX_SQL):
                     try:

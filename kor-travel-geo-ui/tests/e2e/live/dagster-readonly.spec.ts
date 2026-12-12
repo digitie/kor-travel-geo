@@ -10,7 +10,7 @@ import {
 
 // LIVE read-only coverage of the T-290 Dagster observe page (`/admin/dagster`).
 //
-// Drives the real UI against the real observe API (`/v1/ops/dagster/summary`) and the
+// Drives the real UI against the real observe API (`/v1/ops/legacy-dagster/summary`) and the
 // running geo Dagster webserver. Read-only: it navigates and asserts the observe panels
 // render; it never enables a schedule, launches a run, or triggers a backup.
 //
@@ -49,7 +49,7 @@ test.describe("LIVE admin Dagster observe page", () => {
   });
 
   // T-290h (M3): the recent run-failure alerts panel is wired to the live
-  // `/v1/ops/dagster/run-failures` endpoint. On a healthy prod stack it renders the empty
+  // `/v1/ops/legacy-dagster/run-failures` endpoint. On a healthy prod stack it renders the empty
   // state; the failure banner / op-log grouping / ack are exercised by the unit suite.
   test("/admin/dagster renders the T-290h run-failure alerts panel", async ({ page }) => {
     await page.goto("/admin/dagster");

@@ -21,6 +21,9 @@ RUN mkdir -p /app/public
 
 FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runner
 RUN npm install --global npm@12.0.1
+# 운영 Compose healthcheck가 점검마다 node interpreter를 띄우지 않고 curl로 HTTP 2xx를 확인한다.
+COPY docker/install-healthcheck-curl.sh /tmp/install-healthcheck-curl.sh
+RUN sh /tmp/install-healthcheck-curl.sh && rm /tmp/install-healthcheck-curl.sh
 
 WORKDIR /app
 ENV NODE_ENV=production

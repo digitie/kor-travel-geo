@@ -3,9 +3,44 @@
 geo API·UI 메모리 리터럴은 odroid 호스트 `/opt/kor-travel-odroid/compose.yml`(Manager service-release가 렌더)에만 있고 이미 1537m·513m이다.
 이 저장소에는 compose·렌더가 없어 ADR-070 D6 문장만 정정했다. 다음 한 작업: 없음(다음 geo 배포 뒤 `docker inspect`로 MemorySwap = Memory + 1 MiB 확인). [상세](journal.md)
 
+## 2026-12-12 — T-329 운영 콘솔 PR⑤: `{ops}` REST·동작
+
+`/v1/ops` 아래 운영 개요·Dagster 카탈로그·job·실행 목록/상세/로그·스케줄·실패 서명·데이터셋 조회와 멱등 동작(`POST /v1/ops/actions`
+— run 취소·재실행, 스케줄·센서 켜기/끄기, 실패 ack·mute)을 더했다. 옛 Dagster 경로는 `/v1/ops/legacy-dagster/*`로 옮겨 관리 UI가
+계속 쓴다. 다음 한 작업: common #122(공용 화면) 뒤 PR⑥ 관리 UI 전환 + 옛 경로·실패 sensor·`ops.run_failure_alerts` 제거. DB 역할
+하나라 원장 권한 강제가 없는 것은 알려진 공백(T-329). [상세](journal.md)
+
+## 2026-12-12 — T-329 운영 콘솔 PR③④: 실시간 채널·Dagster 브리지
+
+PR③: geo API가 `WS /v1/ops/live`(ticket·`Origin` 허용 목록 `KT_OPS_LIVE_ALLOWED_ORIGINS`·GeoIP 경계)를 연다. PR④: API가
+Dagster의 geo run·step 변화를 원장 이벤트로 내고, 끝난 run 요약·실패 서명을 쌓고, 공용 운영 Telegram으로 경보한다
+(migration `0034`). 다음 한 작업: PR⑤ `{ops}` REST(카탈로그·run 상세·실패·스케줄·데이터셋)와 `POST {ops}/actions`로
+`/v1/ops/dagster/*`·실패 sensor·`ops.run_failure_alerts`를 대체. [상세](journal.md)
+
+## 2026-12-12 — T-329 운영 콘솔 PR②: 요청 ID·로그·호출 로그·보존 삭제
+
+geo API가 요청마다 요청 ID를 정하고(신뢰 프록시 값만 재사용), 요청 로그·WARNING 이상 system 로그·외부 호출 로그를 `ops`
+표에 손실 허용 큐로 남긴다. 로그는 원장 `log.tail` 이벤트도 낸다. 1시간마다 보존 기간이 지난 행을 지운다. 새 env는 선택
+`KTG_OPS_SECRET`뿐이다. 다음 한 작업: PR③ `{ops}/live`(ticket·Origin 허용 목록). [상세](journal.md)
+
+## 2026-12-12 — T-329 운영 콘솔 PR①: 원장·저장 표, Common py 0.1.0.dev8
+
+공용 운영 콘솔 채택을 P1으로 시작했다. migration `0033_ops_console_ledger`가 이벤트 원장(`ops.ops_event`·watermark·pending·txmark·
+`emit_event`)·ticket claim·브리지 상태·`ops_action`·`ops_log`·`ops_request_log`·`ops_call_log`를 만든다(common 생성기 출력을 얼린
+`infra/ops_console_sql.py`, init-db도 같은 문장). Common 핀은 `060ee844`(`[ops]` extra). geo는 DB 역할이 하나라 "runtime 역할은
+`emit_event`만"은 아직 권한으로 강제되지 않는다(Manager가 runtime 역할을 만들어야 함). 다음 한 작업: PR② 요청 ID·로그·호출 로그.
+[상세](journal.md)
+
+## 2026-12-12 — Common heartbeat 고정 (H1-B)
+
+kor-travel-common 고정을 Common py-v0.1.0.dev7(`088fa94`, 앞 컨테이너 실행·앞 부팅 파일로는 escalation하지 않는 수정 + 운영 콘솔 P0)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. code-server command·healthcheck 전환은 Manager PR 몫이다.
+
 ## 2026-12-12 — T-328 백업 디스크 preflight 추정 정정
 
 운영 `db_backup` 14일 실패 63건은 12-03 하루, 전부 디스크 preflight 거부였다(db 48.9GB × 1.3 = 63.6GB 요구, 여유 52~62GB, 실제 아카이브 4.76GB). 호스트 부하와 무관하다. 예상 아카이브는 max(같은 shape 최근 완료 백업 × db 증가율, db × 0.2), 직전 백업이 실행 중 실패했으면 db 전체. dump+archive 뒤 `max(20GiB, 2%)` 여유를 남겨야 하고, overlay·bind처럼 `st_dev`가 달라도 total·free가 같으면 합산한다. scheduled 재시도는 연속 실패 시 15분·1시간·4시간 backoff. 배포 뒤 다음 scheduled 백업의 `disk preflight` 진행 메시지에서 basis·필요량(약 25GB + 여유 21GB)을 확인한다. 상세는 [작업 기록](journal.md).
+## 2026-12-12 — 상태 점검 curl 전환 (H1)
+
+API 이미지 HEALTHCHECK가 Python 대신 curl로 `/v1/healthz`를 확인한다(2xx만 통과, redirect 실패, 4초·1 MiB 상한). UI 이미지에는 운영 Compose의 curl 점검을 위해 curl을 설치했다. Manager Compose의 명시 healthcheck가 이미지 값보다 우선하므로 운영 적용은 Manager PR과 재배포 뒤다. 상세는 [작업 기록](journal.md).
 
 ## 2026-12-12 — 15분 백업 예약 onramp in-process, Common py 0.1.0.dev5
 
