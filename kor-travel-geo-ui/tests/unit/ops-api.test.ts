@@ -103,19 +103,14 @@ describe("운영 동작 응답 매핑(§4.9)", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(`/api/proxy/v1/ops/actions/${ACTION_ID}`);
   });
 
-  it("결과 확인: 아직 unknown이면 recover로 확정한다(운영자 확인 필요는 blocked)", async () => {
-    fetchMock
-      .mockResolvedValueOnce(Response.json({ data: { result: "unknown" } }, { status: 202 }))
-      .mockResolvedValueOnce(
-        problem(409, { code: "RECOVERY_NEEDS_OPERATOR", status: 409, result: "blocked", action_id: ACTION_ID })
-      );
-    await expect(checkOpsAction(ACTION_ID)).resolves.toEqual({
-      result: "blocked",
-      httpStatus: 409,
-      reason_code: "RECOVERY_NEEDS_OPERATOR"
-    });
-    expect(fetchMock.mock.calls[1][0]).toBe(`/api/proxy/v1/ops/actions/${ACTION_ID}/recover`);
-    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe("POST");
+  it("결과 확인: 아직 unknown이어도 조회만 한다", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { result: "unknown" } }, { status: 202 }));
+    await expect(checkOpsAction(ACTION_ID)).resolves.toMatchObject({ result: "unknown" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/proxy/v1/ops/actions/${ACTION_ID}`,
+      expect.objectContaining({ cache: "no-store" })
+    );
   });
 
   it("accepted·unchanged 뒤에만 스냅샷을 다시 읽는다", () => {

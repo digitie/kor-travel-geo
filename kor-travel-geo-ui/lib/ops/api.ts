@@ -182,22 +182,11 @@ export async function submitOpsAction(request: OpsScreenActionRequest): Promise<
   return actionResponse(response);
 }
 
-/**
- * `unknown` 결과 확인. 저장된 결과(`GET {ops}/actions/{id}`)가 아직 `unknown`이면 `recover`로 상위 상태에
- * 맞춰 확정한다(서버가 그 시점의 역할·tier를 다시 확인하고, 안전하지 않으면 `blocked`).
- */
+/** 저장된 동작 결과만 조회한다. 복구는 운영자의 별도 결정이 필요하다. */
 export async function checkOpsAction(actionId: string): Promise<OpsActionRunResponse> {
   const id = encodeURIComponent(actionId);
-  const stored = await actionResponse(
-    await fetch(opsUrl(`/actions/${id}`), { headers: { accept: "application/json" }, cache: "no-store" })
-  );
-  if (stored.result !== "unknown") return stored;
   return actionResponse(
-    await fetch(opsUrl(`/actions/${id}/recover`), {
-      method: "POST",
-      headers: { accept: "application/json" },
-      cache: "no-store"
-    })
+    await fetch(opsUrl(`/actions/${id}`), { headers: { accept: "application/json" }, cache: "no-store" })
   );
 }
 
