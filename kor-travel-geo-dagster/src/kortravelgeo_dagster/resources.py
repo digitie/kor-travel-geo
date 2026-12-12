@@ -201,6 +201,14 @@ def _dispose_async_engine(engine: Any) -> None:
 MAINTENANCE_CONNECTION_CHECK_INTERVAL_MS = 10_000
 
 
+def run_application_name(run_id: str | None) -> dict[str, str]:
+    """run의 DB 세션을 `pg_stat_activity`에서 run에 대응한다(운영 콘솔 §7.2·§13.1-8, T-329).
+
+    `application_name = dagster-run:<run_id 앞 8자>`. run 밖(sensor·schedule 평가)은 비워 둔다.
+    """
+    return {"application_name": f"dagster-run:{run_id[:8]}"} if run_id else {}
+
+
 def _maintenance_engine_settings(settings: Settings) -> Settings:
     """Return ``settings`` with the serving ``statement_timeout`` disabled.
 
@@ -230,7 +238,7 @@ def _maintenance_engine_settings(settings: Settings) -> Settings:
 
 
 @resource(description="AsyncAddressClient bound to the kor-travel-geo app DB (KTG_PG_DSN).")
-def client_resource(_context: InitResourceContext) -> Iterator[AsyncAddressClient]:
+def client_resource(context: InitResourceContext) -> Iterator[AsyncAddressClient]:
     """Default Dagster ``client`` resource.
 
     Builds a **maintenance** async engine (serving ``statement_timeout`` disabled — see
@@ -240,7 +248,10 @@ def client_resource(_context: InitResourceContext) -> Iterator[AsyncAddressClien
     disposed here on teardown.
     """
     settings = Settings()
-    engine = make_async_engine(_maintenance_engine_settings(settings))
+    engine = make_async_engine(
+        _maintenance_engine_settings(settings),
+        connect_args=run_application_name(getattr(context, "run_id", None)),
+    )
     try:
         yield AsyncAddressClient(settings, engine=engine)
     finally:

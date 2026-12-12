@@ -31,7 +31,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
-from kortravelgeo.api.ops_console import derive_ops_key
+from kortravelgeo.api.ops_console import GEO_TOPIC_NAMES, derive_ops_key
 from kortravelgeo.infra.engine import make_async_engine
 from tests.integration._pg_guard import require_disposable_database
 
@@ -140,8 +140,8 @@ def test_ticket_is_single_use_and_events_arrive_after_since(
         assert ws.accepted_subprotocol == "kt-ops-live.v1"  # ticket을 되돌리지 않는다
         hello = _until(ws, "hello")
         assert hello["ledger_id"] == ledger_id
-        # geo가 내는 topic만 허용한다(지금은 log.tail).
-        assert hello["topics_allowed"] == ["log.tail"]
+        # geo가 내는 topic만 허용한다(ops:read·ops:logs scope 안).
+        assert hello["topics_allowed"] == sorted(GEO_TOPIC_NAMES)
         ws.send_json({"type": "subscribe", "id": "s1",
                       "subs": [{"sub_id": "log#1", "topic": "log.tail", "since": live_cursor}]})
         assert _until(ws, "subscribed")["subs"][0]["sub_id"] == "log#1"
@@ -183,7 +183,7 @@ def test_capabilities_and_ticket_issue_for_an_admin(live_app: tuple[TestClient, 
     caps = _admin_http(client, "GET", "/v1/ops/capabilities", headers=_ADMIN)
     assert caps.status_code == 200
     assert caps.json()["data"] == {"ops_contract": 1, "capabilities": ["live"],
-                                   "topics": ["log.tail"], "actions": []}
+                                   "topics": sorted(GEO_TOPIC_NAMES), "actions": []}
     denied = _admin_http(client, "GET", "/v1/ops/capabilities")
     assert denied.status_code == 403
     assert denied.headers["content-type"].startswith("application/problem+json")

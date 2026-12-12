@@ -183,6 +183,18 @@ class Settings(BaseSettings):
         pattern=r"^[a-z][a-z0-9-]{0,31}$",
         validation_alias=AliasChoices("KT_OPS_APP", "KTG_OPS_APP"),
     )
+    #: 다섯 앱 공용 운영 Telegram bot·그룹(설계 Q4, Manager ADR-73 `KT_OPS_TELEGRAM_*`). 둘 다
+    #: 있어야 실패 서명 경보를 보낸다.
+    ops_telegram_bot_token: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("KT_OPS_TELEGRAM_BOT_TOKEN", "KTG_OPS_TELEGRAM_BOT_TOKEN"),
+    )
+    ops_telegram_chat_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("KT_OPS_TELEGRAM_CHAT_ID", "KTG_OPS_TELEGRAM_CHAT_ID"),
+    )
+    #: Dagster 브리지(run·step 원장 이벤트·실패 서명). 시험·오프라인 환경에서 끈다.
+    ops_bridge_enabled: bool = True
     ops_slow_query_explain_timeout_ms: int = Field(default=3_000, ge=1)
     dagster_url: str = "http://127.0.0.1:12502"
     # Browser-facing Dagster URL returned to the admin UI for the iframe/links (prod =
