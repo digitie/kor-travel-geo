@@ -1,3 +1,11 @@
+## 2026-12-12 — T-329 운영 콘솔 전환 사전 리뷰 반영 (by Codex)
+
+- 결과 확인은 저장된 조작을 조회만 한다. 응답이 `unknown`이어도 복구 요청을 자동으로 보내지 않는다.
+- 실패 목록·실행 로그 필터를 바꾼 뒤 이전 응답을 표시하는 동안 다음 페이지 커서를 숨긴다.
+- WebSocket 허용 origin이 비어도 인증된 HTTP 폴링을 계속 제공한다.
+- Alembic `0035`에서 브리지가 기록한 실행은 유지하고, 옛 목록에만 있는 미확인 실패는 실행별 서명으로 옮긴 뒤 옛 표를 지운다. CI에서 미확인·확인 완료·브리지 중복 세 경우를 확인한다.
+- CodeGraph MCP가 WSL 인덱스를 찾지 못해 WSL CLI의 `sync`·`status`·`impact`를 사용했다.
+
 ## 2026-12-12 — memswap = 상한 + 1m: geo API·UI 렌더 원천 확인, ADR-070 D6 정정 (by claude)
 
 - 계기: Docker 29 + runc systemd cgroup driver(odroid·n150)는 `memswap_limit == mem_limit`을 "swap 미지정"으로 다룬다. 생성 때 cgroup

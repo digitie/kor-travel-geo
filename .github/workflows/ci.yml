@@ -137,6 +137,37 @@ jobs:
                   restored = await conn.scalar(text("SELECT to_regclass('ops.run_failure_alerts')"))
               await engine.dispose()
               assert restored is not None, "0035 downgrade did not recreate ops.run_failure_alerts"
+              async with engine.begin() as conn:
+                  await conn.execute(text("""
+                      INSERT INTO ops.run_failure_alerts
+                        (run_id, job_name, status, run_failed_at, acknowledged_at)
+                      VALUES ('migration-legacy-pending', 'legacy-job', 'FAILURE', now(), NULL),
+                             ('migration-legacy-acked', 'legacy-job', 'FAILURE', now(), now()),
+                             ('migration-legacy-existing', 'legacy-job', 'FAILURE', now(), NULL)
+                  """))
+              await engine.dispose()
+          asyncio.run(main())
+          PY
+          alembic upgrade 0034_ops_console_bridge
+          python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          from kortravelgeo.infra.engine import make_async_engine
+          async def main():
+              engine = make_async_engine()
+              async with engine.begin() as conn:
+                  await conn.execute(text("""
+                      INSERT INTO ops.ops_failure_signature
+                        (signature, components, job_keys, first_seen_at, last_seen_at,
+                         count_total, last_run_id, state)
+                      VALUES ('migration-existing', '{}', ARRAY['legacy-job'], now(), now(),
+                              1, 'migration-legacy-existing', 'resolved')
+                  """))
+                  await conn.execute(text("""
+                      INSERT INTO ops.ops_failure_occurrence (run_id, signature, job_key, at)
+                      VALUES ('migration-legacy-existing', 'migration-existing', 'legacy-job', now())
+                  """))
+              await engine.dispose()
           asyncio.run(main())
           PY
           alembic upgrade head
@@ -160,6 +191,24 @@ jobs:
                   dropped = await conn.scalar(text("SELECT to_regclass('ops.run_failure_alerts')"))
               await engine.dispose()
               assert dropped is None, "0035 upgrade left ops.run_failure_alerts"
+              async with engine.begin() as conn:
+                  rows = (await conn.execute(text("""
+                      SELECT o.run_id, o.job_key, s.signature, s.state
+                      FROM ops.ops_failure_occurrence AS o
+                      JOIN ops.ops_failure_signature AS s USING (signature)
+                      WHERE o.run_id LIKE 'migration-legacy-%'
+                      ORDER BY o.run_id
+                  """))).all()
+                  assert len(rows) == 2, rows
+                  assert tuple(rows[0]) == (
+                      'migration-legacy-existing', 'legacy-job', 'migration-existing', 'resolved'
+                  ), rows
+                  assert rows[1][0] == 'migration-legacy-pending' and rows[1][1] == 'legacy-job'
+                  assert rows[1][2].startswith('legacy:') and rows[1][3] == 'open', rows
+                  await conn.execute(text(
+                      "DELETE FROM ops.ops_failure_signature WHERE signature IN (:existing, :imported)"
+                  ), {"existing": rows[0][2], "imported": rows[1][2]})
+              await engine.dispose()
           asyncio.run(main())
           PY
       - name: Integration suites

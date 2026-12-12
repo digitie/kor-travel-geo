@@ -1,3 +1,7 @@
+## 2026-12-12 — T-329 운영 콘솔 UI 막바지 검증
+
+#677에서 결과 확인의 읽기 전용 보장, 필터 변경 시 이전 커서 차단, 인증된 HTTP 폴링, 기존 미확인 실패 이관을 반영했다. Common 합본 릴리스 고정과 최종 브라우저 검증 뒤 Odroid에서 API·UI·Dagster를 함께 교체한다. [상세](journal.md)
+
 ## 2026-12-12 — memswap = 상한 + 1m(문서만)
 
 geo API·UI 메모리 리터럴은 odroid 호스트 `/opt/kor-travel-odroid/compose.yml`(Manager service-release가 렌더)에만 있고 이미 1537m·513m이다.
