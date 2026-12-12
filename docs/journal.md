@@ -1,3 +1,9 @@
+## 2026-12-12 — Geo 관리 UI Common 0.2.10 적용 (by claude)
+
+- Common #119가 ui 0.2.10·tokens 0.1.11·toast 0.1.10 catalog를 동결했다(main pack `060ee844`, artifact 16603492602). 그동안 프론트엔드 정책 검사(`ci.yml` frontend-consumer-guard `uses`·`common-ref`)는 0.2.10 미발행이라 dev6 기록 `e6f3d50f`에 머물렀다.
+- `kor-travel-geo-ui/vendor`의 ui 0.2.9·tokens 0.1.10·toast 0.1.9 tgz를 0.2.10·0.1.11·0.1.10으로 바꾸고 `package.json`·잠금 파일 integrity·`common-artifacts.json`(Common `02d08af:frontend-artifacts.json`과 바이트 동일)·`vendor/COMMON-RELEASE.md`를 맞췄다. 내려받은 ZIP digest와 세 tgz의 SHA256·SRI가 Common 기록과 일치한다. 의존성 목록은 0.2.9와 같고 ui의 peer tokens만 0.1.11로 바뀌었다.
+- 정책 검사 기준을 `02d08af`로 옮겼다. Python Common은 이미 `060ee844`(dev8)라 바꾸지 않았다.
+
 ## 2026-12-12 — T-329 PR⑥a `{ops}` 응답을 common UI 파이프라인 계약에 맞춤 (by claude)
 
 - common #122(파이프라인 화면)·#120(로그·호출·타임라인)이 머지됐다. 화면 payload 정본은 common
