@@ -2,6 +2,10 @@
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.
 
+## 2026-12-12 — Geo 관리 UI Common 0.2.10 적용
+
+관리 UI에 Common UI 0.2.10, tokens 0.1.11, toast 0.1.10 정본을 적용했다(운영 콘솔 P0 부품 `@kor-travel/ui/ops` 추가, 기존 화면 동작은 같다). 프론트엔드 정책 검사 기준도 이 카탈로그를 동결한 Common `02d08af`로 옮겼다.
+
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 
 관리 UI에 Common UI 0.2.9, tokens 0.1.10, toast 0.1.9 정본을 적용했다. 수집 파이프라인의 ‘오류 로그만 보기’ 버튼은 켜짐 상태를 밝은 테마와 어두운 테마 모두에서 표시한다.
