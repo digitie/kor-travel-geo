@@ -43,11 +43,12 @@ test.describe("LIVE admin browser read-only pages", () => {
     await expect(page.getByText("expired")).toBeVisible();
   });
 
-  test("퇴역한 /admin/logs·/admin/dagster는 Dagster 카탈로그로 보낸다", async ({ page }) => {
-    for (const legacy of ["/admin/logs", "/admin/dagster"]) {
-      await gotoAdmin(page, legacy, ADMIN_PAGES.opsDagster.title);
-      await expect(page).toHaveURL(/\/admin\/ops\/dagster$/);
-    }
+  test("이전 로그와 Dagster 주소에서 각각 새 화면을 연다", async ({ page }) => {
+    await gotoAdmin(page, "/admin/logs", ADMIN_PAGES.opsLoadLogs.title);
+    await expect(page).toHaveURL(/\/admin\/ops\/x\/load-logs$/);
+    await expect(page.getByRole("heading", { name: "최근 로그" })).toBeVisible();
+    await gotoAdmin(page, "/admin/dagster", ADMIN_PAGES.opsDagster.title);
+    await expect(page).toHaveURL(/\/admin\/ops\/dagster$/);
   });
 
   test("/admin/settings renders VWorld and RustFS panels", async ({ page }) => {

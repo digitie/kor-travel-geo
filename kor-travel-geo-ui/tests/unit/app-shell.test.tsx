@@ -60,7 +60,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     const links = within(nav).getAllByRole("link");
     const labels = links.map((link) => link.getAttribute("aria-label"));
     const start = labels.indexOf("운영 개요");
-    expect(labels.slice(start, start + 8)).toEqual([
+    expect(labels.slice(start, start + 9)).toEqual([
       "운영 개요",
       "Dagster 카탈로그",
       "실패 알림",
@@ -68,6 +68,7 @@ describe("AppShell — Common AdminShell 연결", () => {
       "데이터셋 신선도",
       "원천 파일",
       "운영 이력·릴리스·스냅샷·유지보수 창",
+      "적재 작업 로그",
       "캐시 지표"
     ]);
     const hrefs = links.map((link) => link.getAttribute("href"));
@@ -78,13 +79,13 @@ describe("AppShell — Common AdminShell 연결", () => {
   });
 
   it("가장 긴 경로 일치 항목만 현재 페이지로 표시한다", () => {
-    renderShell(`${ADMIN_PAGES.consistency.path}/report-1`);
+    renderShell(`${ADMIN_PAGES.opsDagster.path}/jobs/load-day`);
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     const current = within(nav)
       .getAllByRole("link")
       .filter((link) => link.getAttribute("aria-current") === "page")
       .map((link) => link.getAttribute("aria-label"));
-    expect(current).toEqual([ADMIN_PAGES.consistency.title]);
+    expect(current).toEqual([ADMIN_PAGES.opsDagster.title]);
   });
 
   it("rail 접기 상태를 기존 숫자 형식으로 저장하고 다시 읽는다", () => {

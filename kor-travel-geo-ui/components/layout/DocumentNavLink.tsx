@@ -49,7 +49,7 @@ export function DocumentNavLink({
   return (
     <Link
       {...anchorProps}
-      aria-current={markCurrent && active ? "page" : undefined}
+      aria-current={markCurrent && active ? "page" : anchorProps["aria-current"]}
       aria-label={ariaLabel}
       className={className}
       href={href}

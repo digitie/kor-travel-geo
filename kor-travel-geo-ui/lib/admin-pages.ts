@@ -16,6 +16,7 @@ export type AdminPageKey =
   | "opsSchedules"
   | "opsDatasets"
   | "opsHistory"
+  | "opsLoadLogs"
   | "tables"
   | "cache"
   | "settings"
@@ -101,6 +102,12 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     title: "운영 이력·릴리스·스냅샷·유지보수 창",
     description: "릴리스 · 스냅샷 · 감사 이력과 성능 요약"
   },
+  opsLoadLogs: {
+    key: "opsLoadLogs",
+    path: "/admin/ops/x/load-logs",
+    title: "적재 작업 로그",
+    description: "최근 적재 작업 로그 확인"
+  },
   tables: {
     key: "tables",
     path: "/admin/tables",
@@ -154,6 +161,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       "opsDatasets",
       "sourceFiles",
       "opsHistory",
+      "opsLoadLogs",
       "cache"
     ]
   },

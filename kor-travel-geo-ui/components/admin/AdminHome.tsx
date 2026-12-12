@@ -50,6 +50,7 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
   opsSchedules: CalendarClock,
   opsDatasets: Hourglass,
   opsHistory: ScrollText,
+  opsLoadLogs: ScrollText,
   tables: Database,
   cache: BarChart3,
   settings: Settings,

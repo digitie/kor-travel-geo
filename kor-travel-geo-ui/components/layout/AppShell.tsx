@@ -49,6 +49,7 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   opsSchedules: CalendarClock,
   opsDatasets: Hourglass,
   opsHistory: ScrollText,
+  opsLoadLogs: ScrollText,
   tables: Database,
   cache: BarChart3,
   settings: Settings,
@@ -120,6 +121,7 @@ function GeoMenuLink({ children, className, ...props }: AppMenuLinkProps) {
     <DocumentNavLink
       {...props}
       ariaLabel={props["aria-label"]}
+      markCurrent={false}
       className={className}
       title={props["aria-label"]}
     >
