@@ -145,6 +145,10 @@ class Settings(BaseSettings):
     ops_slow_sample_retention_days: int = Field(default=7, ge=1)
     ops_slow_sample_prune_interval_minutes: int = Field(default=60, ge=0)
     ops_slow_query_explain_enabled: bool = False
+    #: 공용 운영 콘솔(T-329) 앱 비밀(32바이트 이상). 용도별 키(요청 로그 client HMAC·WS ticket·
+    #: cursor 서명·동작 본문 지문)를 HMAC으로 파생한다. 없으면 요청 로그 client 해시는 프로세스마다
+    #: 새 키다.
+    ops_secret: SecretStr | None = None
     ops_slow_query_explain_timeout_ms: int = Field(default=3_000, ge=1)
     dagster_url: str = "http://127.0.0.1:12502"
     # Browser-facing Dagster URL returned to the admin UI for the iframe/links (prod =
@@ -369,6 +373,13 @@ class Settings(BaseSettings):
         if isinstance(value, (list, tuple, set)):
             return tuple(ip_network(str(part), strict=False) for part in value)
         return (ip_network(str(value), strict=False),)
+
+    @field_validator("ops_secret")
+    @classmethod
+    def require_long_ops_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("KTG_OPS_SECRET must be at least 32 bytes")
+        return value
 
     @field_validator("geoip_open_paths", mode="before")
     @classmethod

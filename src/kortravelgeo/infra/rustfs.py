@@ -24,6 +24,7 @@ from kortravelgeo.dto.admin import (
     RustfsStorageConfigPatch,
 )
 from kortravelgeo.exceptions import InvalidInputError, NotFoundError
+from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -202,7 +203,7 @@ class RustfsClient:
         )
         timeout = httpx.Timeout(60.0, connect=10.0, read=None, write=None, pool=10.0)
         async with (
-            httpx.AsyncClient(timeout=timeout) as client,
+            httpx.AsyncClient(timeout=timeout, **call_log_client_kwargs("rustfs")) as client,
             client.stream("GET", url, headers=headers) as response,
         ):
             if response.status_code != 200:
@@ -429,7 +430,7 @@ class RustfsClient:
         digest = hashlib.sha256()
         timeout = httpx.Timeout(60.0, connect=10.0, read=None, write=None, pool=10.0)
         async with (
-            httpx.AsyncClient(timeout=timeout) as client,
+            httpx.AsyncClient(timeout=timeout, **call_log_client_kwargs("rustfs")) as client,
             client.stream("GET", url, headers=headers) as response,
         ):
             if response.status_code != 200:
@@ -660,7 +661,7 @@ async def _httpx_send(
 ) -> httpx.Response:
     """Default :data:`RustfsSender`: issue a real signed HTTP request."""
     timeout = httpx.Timeout(60.0, connect=10.0, read=None, write=None, pool=10.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with httpx.AsyncClient(timeout=timeout, **call_log_client_kwargs("rustfs")) as client:
         return await client.request(method, url, headers=headers, content=content)
 
 

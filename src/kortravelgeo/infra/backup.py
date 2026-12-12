@@ -39,6 +39,7 @@ from kortravelgeo.dto.admin import (
 from kortravelgeo.exceptions import InvalidInputError, NotFoundError, UnsupportedOnInstanceError
 from kortravelgeo.infra.admin_repo import AdminRepository, source_yyyymm_by_kind
 from kortravelgeo.infra.db_capabilities import require_db_lifecycle
+from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
 from kortravelgeo.infra.restore_toc import (
     RESTORE_TARGET_ROLE_SQL,
@@ -2649,7 +2650,9 @@ async def deliver_callback(
     callback_ids: list[str] = []
     last_error: str | None = None
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(
+            timeout=5.0, **call_log_client_kwargs("backup-callback")
+        ) as client:
             for attempt in range(1, attempts + 1):
                 callback_id = f"cb_{uuid4().hex}"
                 callback_ids.append(callback_id)

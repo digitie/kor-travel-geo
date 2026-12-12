@@ -27,6 +27,7 @@ from kortravelgeo.api.admission import (
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
+from kortravelgeo.api.ops_console import OpsTelemetry, install_ops_telemetry
 from kortravelgeo.api.responses import error_payload, register_exception_handlers
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.exceptions import RateLimitError
@@ -97,6 +98,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await client.__aenter__()
     app.state.client = client
     assert client.engine is not None
+    # 운영 콘솔 기록(T-329)은 가장 먼저 시작한다 — 아래 reconcile·scheduler 경고도 남게.
+    ops_telemetry = cast("OpsTelemetry | None", getattr(app.state, "ops_telemetry", None))
+    if ops_telemetry is not None:
+        await ops_telemetry.start()
     # Executor-aware Dagster reconciler (T-290k §2h/§3) — owns the dagster half of startup
     # recovery (queue.recover_startup now does in-process only) plus a periodic convergence
     # tick, using the REAL GraphQL run-status probe + terminateRun cancel seam.
@@ -136,6 +141,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        if ops_telemetry is not None:
+            await ops_telemetry.stop()
         for task in (
             reconciler_task,
             table_stats_task,
@@ -183,6 +190,8 @@ def create_app() -> FastAPI:
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)
+    # 운영 콘솔(T-329): 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
+    app.state.ops_telemetry = install_ops_telemetry(app, settings)
 
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics(request: Request) -> Response:

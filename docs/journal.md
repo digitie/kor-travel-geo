@@ -1,3 +1,41 @@
+## 2026-12-12 — T-329 PR② 요청 ID·system 로그·요청 로그·호출 로그·보존 삭제 (by claude)
+
+- `api/ops_console.py`가 common 훅을 붙인다(로깅 설정은 그대로 geo 소유). `RequestIdMiddleware`를 가장 바깥에 두고(마지막에
+  `add_middleware`) 관리자 신뢰 프록시 CIDR에서 온 `X-Request-ID`만 재사용, 아니면 서버 발급. `RequestContext.request_id`도
+  헤더 원문이 아니라 미들웨어 값이다. 그 안쪽 `RequestLogMiddleware` → `ops.ops_request_log`(오류·1초 이상·쓰기 전부, GET 10%).
+- `OpsLogHandler`(WARNING 이상)를 root와 `uvicorn.error`(root로 전파 안 됨)에 붙여 `ops.ops_log` + 같은 transaction의 원장
+  `log.tail`. `get_request_context`를 async로 바꿔 `actor_var`가 endpoint와 같은 task에 남게 했다(sync 의존성은 threadpool 사본
+  context라 되돌아오지 않는다). 요청 로그는 `request.state.actor`를 읽는다.
+- 호출 로그: `infra/ops_calllog.py`의 프로세스 전역 싱크. API lifespan이 `QueueCallSink`(→ `ops.ops_call_log`)를 건다.
+  httpx client 생성 자리(외부 지오코딩 API·RustFS 3곳·백업 callback·Dagster GraphQL 3곳)는 `**call_log_client_kwargs(target)` —
+  싱크가 없으면 빈 dict라 생성 인자가 예전과 같다(가짜 client를 쓰는 기존 시험이 그대로 돈다). transport 래퍼라 응답 없는 실패도
+  남고, URL은 common 가림(S3 presign 서명·serviceKey). `/v1/ops/dagster/*` 라우터 client는 PR⑤가 지우므로 건드리지 않았다.
+  Dagster code-server 프로세스는 아직 기록하지 않는다(싱크 없음 — PR④에서 run_id 상관과 함께).
+- 보존 삭제: lifespan task가 1시간마다 원장(24시간, seq 기준)·`ops_log` 14일·`ops_request_log` 7일·`ops_call_log` 30일·
+  `ops_action` 400일을 표마다 30초 예산으로 지운다. geo는 API 쪽 prune 선례(slow observability)가 있어 Dagster job 대신 이렇게 했다.
+- 앱 비밀 `KTG_OPS_SECRET`(선택, 32바이트 이상) 하나에서 용도별 키를 HMAC으로 파생한다(이 PR은 요청 로그 client HMAC만 쓴다;
+  없으면 프로세스마다 무작위 — client 해시가 재시작을 넘어 같지 않다). ticket·cursor·동작 지문은 PR③·⑤에서 이 비밀을 필수로 쓴다.
+- 시험: 통합 2건(신뢰 peer의 요청 ID 재사용·비신뢰 peer 위조 무시, 405 쓰기 요청 로그, WARNING 로그 가림·`log.tail` 이벤트,
+  호출 로그 가림, 만료 행만 삭제), 단위 4건, 단위 전체 통과.
+- 적대 리뷰 2인 반영(런타임·보안 렌즈):
+  - root에 handler를 붙이면 Python last-resort stderr가 꺼져 geo WARNING이 docker logs에서 사라졌다(재현) → root에 handler가
+    없으면 `logging.lastResort`를 명시로 붙인다(ops 기록은 손실 허용이라 유일한 기록이면 안 된다).
+  - 클라이언트가 끊은 요청(geo 취소 미들웨어가 응답 없이 반환)이 500으로 기록됐다 → `GeoRequestLogMiddleware`: 응답 없이 정상
+    반환은 499, 예외는 500.
+  - 처리되지 않은 예외의 500에 `X-Request-ID`가 없었다(ServerErrorMiddleware가 더 바깥) → `build_middleware_stack`을 감싸
+    요청 ID 미들웨어가 전체 스택 바깥에 선다.
+  - SQLAlchemy `StatementError`의 `str()`이 `[SQL] [parameters]`(주소·좌표 bind 값)를 ops_log·`log.tail`로 내보냈다(T-158 위반)
+    → `GeoOpsLogHandler`는 그 예외를 형식 이름만 남기고, common 규칙 뒤 geo 접근 로그 규칙(`…key` 이름 query)도 더한다.
+  - 외부 지오코딩 호출 URL의 query에 주소가 실린다(VWorld `address`, juso `keyword`·`admCd`·`rnMgtSn`·`buldMnnm` — common 규칙이
+    모르는 이름) → 호출 로그 URL은 query를 통째로 `?[REDACTED]`로 바꾼다.
+  - 요청 ID 신뢰를 관리자 프록시 CIDR로만(GeoIP 신뢰 프록시로 넓히면 공개 요청이 자기 ID를 고른다).
+  - `ops_action` 진행 중 행 하나가 보존 삭제 묶음을 매시 rollback시켰다 → 완료 행만 지우고, 표마다 실패를 격리.
+  - 두 번째 lifespan에서 handler 재시작 실패 → start마다 handler·엔진을 새로 만든다. 종료 flush는 싱크마다 10초 상한.
+  - 기록·보존 삭제는 요청 pool(admission 밖)과 다투지 않게 전용 작은 엔진(2+1). 기록 시작을 lifespan 맨 앞으로(reconcile 경고도 남게).
+  - `KTG_OPS_SECRET` 32바이트 하한 검증.
+  - 받아들인 것: actor는 geo 관리 UI 로그인 이름(`ADMIN_USERNAME`, 기본 `admin`)이다 — 설계 §10의 "불투명 id"가 아니며 이메일을
+    로그인 이름으로 쓰면 저장된다. geo 기존 `ops.audit_events.actor_id`와 같은 값이라 그대로 두고 운영 규칙(이메일 금지)으로 둔다.
+
 ## 2026-12-12 — T-329 PR① 운영 콘솔 원장·저장 표 migration 0033 (by claude)
 
 - 소유자가 geo 채택을 P2에서 P1으로 올렸다. 첫 PR은 백엔드 바닥: common py 핀 `8216eeb`(dev5) → `060ee844`(dev8, Common #116, `[ops]`

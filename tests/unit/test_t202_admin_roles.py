@@ -93,13 +93,21 @@ def test_source_audit_event_types_defined() -> None:
 
 
 class _FakeRequest:
-    def __init__(self, host: str | None, headers: dict[str, str]) -> None:
+    def __init__(
+        self, host: str | None, headers: dict[str, str], request_id: str | None = None
+    ) -> None:
         self.client = None if host is None else type("C", (), {"host": host})()
         self.headers = {k.lower(): v for k, v in headers.items()}
+        # RequestIdMiddleware가 정한 값(T-329) — 헤더 원문이 아니다.
+        self.state = type("S", (), {"request_id": request_id})()
 
 
-def _resolve(host: str | None, headers: dict[str, str]) -> RequestContext | None:
-    return resolve_request_context(_FakeRequest(host, headers), _SETTINGS)  # type: ignore[arg-type]
+def _resolve(
+    host: str | None, headers: dict[str, str], request_id: str | None = None
+) -> RequestContext | None:
+    return resolve_request_context(  # type: ignore[arg-type]
+        _FakeRequest(host, headers, request_id), _SETTINGS
+    )
 
 
 def test_resolve_parses_actor_and_roles_from_trusted_proxy() -> None:
@@ -108,12 +116,14 @@ def test_resolve_parses_actor_and_roles_from_trusted_proxy() -> None:
         {
             "X-KTG-Actor": "alice@example.com",
             "X-KTG-Roles": "source_file_viewer, rebuild_operator",
-            "x-request-id": "req-1",
+            "x-request-id": "forged-by-client",
         },
+        request_id="req-1",
     )
     assert ctx is not None
     assert ctx.actor == "alice@example.com"
     assert ctx.roles == frozenset({"source_file_viewer", "rebuild_operator"})
+    # 요청 ID는 미들웨어 값이다 — 헤더 원문을 그대로 믿지 않는다(T-329).
     assert ctx.request_id == "req-1"
     assert ctx.has_any_role(frozenset({"rebuild_operator"})) is True
 
