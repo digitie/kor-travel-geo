@@ -67,9 +67,11 @@ def _app(settings: Settings) -> tuple[FastAPI, object]:
 
 
 async def test_request_id_request_log_system_log_and_call_log(engine: AsyncEngine) -> None:
-    settings = Settings(admin_trusted_proxy_cidrs=("127.0.0.1/32",))
+    settings = Settings(
+        pg_dsn=os.environ["KTG_TEST_PG_DSN"], admin_trusted_proxy_cidrs=("127.0.0.1/32",)
+    )
     app, telemetry = _app(settings)
-    await telemetry.start(engine)  # type: ignore[attr-defined]
+    await telemetry.start()  # type: ignore[attr-defined]
     incoming = str(uuid.uuid4())
     try:
         transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
@@ -103,10 +105,41 @@ async def test_request_id_request_log_system_log_and_call_log(engine: AsyncEngin
     # 405(오류)는 표본에 반드시 든다. 200 GET은 10% 표본이라 단언하지 않는다.
     assert ("POST", 405) in {(r[1], r[3]) for r in req_rows}
     assert log_row[0] == "WARNING" and "serviceKey=[REDACTED]" in log_row[1]
-    assert log_row[3] is None  # actor_var는 이 probe에서 걸지 않았다(state.actor는 요청 로그 몫)
     assert call_row[0] == "upstream" and call_row[1] == 204
-    assert "secret" not in call_row[2] and "serviceKey=[REDACTED]" in call_row[2]
+    # query는 통째로 지운다(주소가 query에 실린다 — T-158).
+    assert call_row[2] == "https://upstream.example/api?[REDACTED]"
     assert tail == 1
+
+
+async def test_telemetry_restarts_on_a_second_lifespan(engine: AsyncEngine) -> None:
+    settings = Settings(pg_dsn=os.environ["KTG_TEST_PG_DSN"])
+    _, telemetry = _app(settings)
+    for _ in range(2):
+        await telemetry.start()  # type: ignore[attr-defined]
+        await telemetry.stop()  # type: ignore[attr-defined]
+
+
+async def test_purge_skips_in_progress_actions_and_keeps_going(engine: AsyncEngine) -> None:
+    stuck, done = str(uuid.uuid4()), str(uuid.uuid4())
+    async with engine.begin() as conn:
+        await conn.execute(text("ALTER TABLE ops.ops_action DISABLE TRIGGER ops_action_guard"))
+        for action_id, state in ((stuck, "in_progress"), (done, "done")):
+            await conn.execute(text(
+                "INSERT INTO ops.ops_action (actor, action_id, action, target_kind, target_id, "
+                "tier, request_fingerprint, state, result, lease_until, attempt_token, created_at) "
+                "VALUES ('t329', CAST(:i AS uuid), 'failure.ack', 'signature', 'v1:x', 0, 'fp', "
+                ":s, CASE WHEN :s = 'done' THEN 'accepted' END, "
+                "CASE WHEN :s = 'in_progress' THEN now() - interval '401 days' END, "
+                "CASE WHEN :s = 'in_progress' THEN gen_random_uuid() END, "
+                "now() - interval '402 days')"), {"i": action_id, "s": state})
+        await conn.execute(text("ALTER TABLE ops.ops_action ENABLE TRIGGER ops_action_guard"))
+    counts = await purge_ops_tables(engine)
+    async with engine.connect() as conn:
+        left = set((await conn.execute(text(
+            "SELECT action_id::text FROM ops.ops_action WHERE action_id IN "
+            "(CAST(:a AS uuid), CAST(:b AS uuid))"), {"a": stuck, "b": done})).scalars())
+    assert left == {stuck}  # 완료 행만 지운다 — 진행 중 행이 묶음을 rollback시키지 않는다
+    assert counts["ops.ops_action"] >= 1 and all(v >= 0 for v in counts.values())
 
 
 async def test_purge_removes_only_expired_rows(engine: AsyncEngine) -> None:

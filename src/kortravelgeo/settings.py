@@ -374,6 +374,13 @@ class Settings(BaseSettings):
             return tuple(ip_network(str(part), strict=False) for part in value)
         return (ip_network(str(value), strict=False),)
 
+    @field_validator("ops_secret")
+    @classmethod
+    def require_long_ops_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("KTG_OPS_SECRET must be at least 32 bytes")
+        return value
+
     @field_validator("geoip_open_paths", mode="before")
     @classmethod
     def normalize_geoip_open_paths(cls, value: object) -> tuple[str, ...]:

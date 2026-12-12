@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+from typing import Any
+
 import httpx
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import DBAPIError
 
 from kortravelgeo.api.app import create_app
-from kortravelgeo.api.ops_console import _trusted_peer, derive_ops_key
+from kortravelgeo.api.ops_console import (
+    GeoOpsLogHandler,
+    GeoRequestLogMiddleware,
+    _QueryStrippedSink,
+    _trusted_peer,
+    derive_ops_key,
+    install_ops_telemetry,
+)
 from kortravelgeo.infra import ops_calllog
 from kortravelgeo.settings import Settings
 
@@ -29,6 +43,87 @@ def test_trusted_peer_is_the_admin_proxy_cidr_only() -> None:
     assert trusted({"client": ("192.168.1.9", 1)}) is False
     assert trusted({}) is False
     assert _trusted_peer(Settings())({"client": ("10.1.2.3", 1)}) is False
+    # 공개 경로의 GeoIP 신뢰 프록시로 넓히지 않는다.
+    assert _trusted_peer(Settings(geoip_trusted_proxies=("10.0.0.0/8",)))(
+        {"client": ("10.1.2.3", 1)}
+    ) is False
+
+
+class _Sink:
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+
+    def submit(self, record: dict[str, Any]) -> None:
+        self.records.append(record)
+
+
+def test_unhandled_500_still_carries_the_request_id_and_is_logged_as_500() -> None:
+    app = FastAPI()
+
+    @app.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    telemetry = install_ops_telemetry(app, Settings())
+    response = TestClient(app, raise_server_exceptions=False).get("/boom")
+    assert response.status_code == 500
+    assert response.headers.get("x-request-id")  # ServerErrorMiddleware 응답에도 붙는다
+    record = telemetry.request_sink._queue[-1]
+    assert record["status"] == 500 and record["route"] == "/boom"
+    assert record["request_id"] == response.headers["x-request-id"]
+
+
+async def test_request_that_ends_without_a_response_is_499() -> None:
+    sink = _Sink()
+
+    async def no_response(scope: Any, receive: Any, send: Any) -> None:
+        return None  # ClientDisconnectCancellationMiddleware가 끊긴 요청에서 하는 일
+
+    middleware = GeoRequestLogMiddleware(no_response, sink=sink, client_key=b"k" * 32)
+    await middleware({"type": "http", "method": "GET", "path": "/v2/x"}, None, None)
+
+    async def raises(scope: Any, receive: Any, send: Any) -> None:
+        raise RuntimeError("x")
+
+    failing = GeoRequestLogMiddleware(raises, sink=sink, client_key=b"k" * 32)
+    with pytest.raises(RuntimeError):
+        await failing({"type": "http", "method": "GET", "path": "/v2/x"}, None, None)
+    assert [r["status"] for r in sink.records] == [499, 500]
+
+
+def test_statement_errors_keep_no_sql_or_parameters() -> None:
+    try:
+        raise DBAPIError(
+            "SELECT * FROM t WHERE addr = %(a)s",
+            {"a": "서울 마포구 월드컵북로 396"},
+            ValueError("x"),
+        )
+    except DBAPIError:
+        record = logging.LogRecord(
+            "kortravelgeo.client", logging.WARNING, __file__, 1, "cache write failed key=%s",
+            ("serviceKey=abc&q=1",), sys.exc_info()
+        )
+    built = GeoOpsLogHandler().build_record(record)
+    assert "월드컵북로" not in built["message"] and "SELECT" not in built["message"]
+    assert "sqlalchemy.exc.DBAPIError" in built["message"]
+    # geo 접근 로그 규칙(`…key` 이름)도 더해진다.
+    assert "abc" not in built["message"]
+
+
+def test_call_log_urls_lose_their_query() -> None:
+    sink = _Sink()
+    stripped = _QueryStrippedSink(sink)  # type: ignore[arg-type]
+    stripped.submit({"url": "https://api.vworld.kr/req/address?address=Teheran-ro+152&key=x#f"})
+    stripped.submit({"url": "http://127.0.0.1:12101/bucket/obj"})
+    assert [r["url"] for r in sink.records] == [
+        "https://api.vworld.kr/req/address?[REDACTED]",
+        "http://127.0.0.1:12101/bucket/obj",
+    ]
+
+
+def test_ops_secret_must_be_32_bytes() -> None:
+    with pytest.raises(ValueError, match="32 bytes"):
+        Settings(ops_secret="short")
 
 
 def test_ops_keys_are_derived_per_label_and_stable() -> None:

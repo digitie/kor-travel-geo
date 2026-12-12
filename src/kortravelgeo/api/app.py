@@ -98,6 +98,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await client.__aenter__()
     app.state.client = client
     assert client.engine is not None
+    # 운영 콘솔 기록(T-329)은 가장 먼저 시작한다 — 아래 reconcile·scheduler 경고도 남게.
+    ops_telemetry = cast("OpsTelemetry | None", getattr(app.state, "ops_telemetry", None))
+    if ops_telemetry is not None:
+        await ops_telemetry.start()
     # Executor-aware Dagster reconciler (T-290k §2h/§3) — owns the dagster half of startup
     # recovery (queue.recover_startup now does in-process only) plus a periodic convergence
     # tick, using the REAL GraphQL run-status probe + terminateRun cancel seam.
@@ -134,9 +138,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.slow_observability_prune_task = slow_observability_prune_task
     janitor_task = _start_source_janitor_scheduler(client, get_settings())
     app.state.source_janitor_task = janitor_task
-    ops_telemetry = cast("OpsTelemetry | None", getattr(app.state, "ops_telemetry", None))
-    if ops_telemetry is not None:
-        await ops_telemetry.start(client.engine)
     try:
         yield
     finally:
