@@ -70,8 +70,10 @@ PY
 # 최종 runtime interpreter/root로 stdlib cache를 준비한다. 런타임 health에서는 컴파일하지 않는다.
 RUN python -I -m kortravelcommon.build_bytecode --stdlib
 
-# public liveness의 응답 헤더 2xx만 확인한다. DB 준비·본문 검증은 /v1/readyz와 별개다.
-HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh", "-c", "exec python -I -m kortravelcommon.http_health --port \"${PORT:-12501}\" --path /v1/healthz --timeout-seconds 4"]
+# public liveness는 2xx만 통과한다(3xx는 --max-redirs 0으로 exit 47). DB 준비는 /v1/readyz와 별개다.
+# 점검마다 Python interpreter를 띄우지 않도록 apt로 설치한 curl을 쓴다. CMD와 같은 PORT를 따르기 위해
+# sh(dash)가 변수만 펼치고 exec로 curl에 넘긴다 — 점검 중 셸 프로세스는 남지 않는다.
+HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh", "-c", "exec curl -q --silent --fail --location --max-redirs 0 --max-time 4 --max-filesize 1048576 --noproxy '*' --output /dev/null \"http://127.0.0.1:${PORT:-12501}/v1/healthz\""]
 
 EXPOSE 12501
 

@@ -1,5 +1,9 @@
 # Geo 이미지의 stdlib bytecode와 HTTP 생존 점검
 
+> **2026-12-12 갱신(H1)**: API 이미지 HTTP 생존 점검은 더 이상 `kortravelcommon.http_health`를
+> 쓰지 않고 curl을 exec한다. 아래 "curl 생존 점검" 절이 현재 계약이며, 그 아래 Common
+> `http_health` 설명은 당시 기록이다. stdlib bytecode 준비는 그대로 유효하다.
+
 ## 변경과 범위
 
 Common37의 고정 source344d91c0eec4b605e007e61ce248693a729d692d를
@@ -78,3 +82,23 @@ Geo를 계속 서비스하는 요구를 우선하여 전후에 Geo API/UI의 실
 확인하고, Weather와 Transport는 한 번에 한 스택씩 추가하여 별도 표본으로 기록한다.
 점검 간격 변경과 stdlib cache·HTTP 점검 변경의 효과를 구분한다. 공유 DB/RustFS의 생명주기는
 이 저장소에서 관리하지 않는다.
+
+
+## curl 생존 점검 (2026-12-12, H1)
+
+점검마다 Python interpreter를 띄우는 비용(로컬 x86 25.8 ms CPU/회)이 부하 중인 ARM 호스트에서
+점검 시간 초과를 일으켰다. API 이미지 HEALTHCHECK는 이제 다음과 같다.
+
+```
+HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh", "-c", "exec curl -q --silent --fail --location --max-redirs 0 --max-time 4 --max-filesize 1048576 --noproxy '*' --output /dev/null \"http://127.0.0.1:${PORT:-12501}/v1/healthz\""]
+```
+
+- 2xx만 성공이다. 3xx는 `--location --max-redirs 0`으로 exit 47, 4xx/5xx는 22, 잘린 본문 18,
+  1 MiB 초과 63, 4초 초과 28이다. 프록시 환경을 무시하고 아무것도 출력하지 않는다.
+- `sh -c`는 CMD와 같은 `PORT`를 펼치기 위한 것이다. `exec`로 curl에 대체되므로 셸이 남지 않고
+  추가 비용은 약 2 ms CPU(30회 평균)다.
+- API 이미지는 기존 apt 단계에서 curl을 설치하고 지우지 않는다. UI 이미지는 runtime 단계에서
+  정적 script `kor-travel-geo-ui/docker/install-healthcheck-curl.sh`로 `apk add --no-cache curl`을 실행한다
+  (Common frontend guard가 Node Dockerfile RUN에 정적 script만 허용; UI 점검 argv의 정본은 Manager Compose).
+- 계약 시험은 `tests/unit/test_image_curl_healthcheck.py`이며 선언된 argv를 host curl로 실행한다.
+- Manager Compose의 명시 healthcheck가 이미지 값보다 우선한다. 운영 적용은 Manager 쪽 전환·재배포로 한다.
