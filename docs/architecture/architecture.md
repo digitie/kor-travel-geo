@@ -317,7 +317,7 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
 - **대체되는 geo 자산**: `/v1/ops/dagster/{summary, runs/{id}, run-failures, runs/{id}/ack, runs/{id}/action}` → 공용 `{ops}/dagster/*`·
   `{ops}/failures`·`POST {ops}/actions`. `allowed_actions`의 문자열 목록(`force-cancel`·`reexecute`)은 객체 목록(tier·`disabled_reason`)으로,
   run 단위 실패 원장 `ops.run_failure_alerts`와 시각만 남는 ack(actor 없음)는 **서명 단위** 실패 묶음·`failure.ack`/`failure.mute` 동작으로
-  바뀐다. 실패 sensor(`@run_failure_sensor` → `failure_notifier`)는 Dagster 브리지 채택 뒤 지운다(같은 사실 두 곳 금지). 서버 `uuid5` 고정
+  바뀐다. 실패 sensor(`@run_failure_sensor` → `failure_notifier`)·옛 `/v1/ops/legacy-dagster/*` 라우터·`ops.run_failure_alerts`는 Dagster 브리지 채택 뒤 지웠다(같은 사실 두 곳 금지, alembic `0035_drop_run_failure_alerts`). 서버 `uuid5` 고정
   멱등 키는 클라이언트 `Idempotency-Key`/`action_id`로 바뀐다. `/admin/dagster` 화면(`DagsterPanel`·`DagsterEmbed`)은 공용 화면으로
   바뀐다. `CANCELLED → warn` tone은 채택 PR이 도메인 의미를 판정할 때까지 레지스트리 앱 덮어쓰기로 유지한다. 작업·업로드 진행 **SSE는 옮기지
   않는다**(설계 Q12).
