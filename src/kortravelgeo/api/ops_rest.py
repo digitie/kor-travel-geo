@@ -23,7 +23,7 @@ import asyncio
 import hashlib
 import hmac
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -119,7 +119,6 @@ from kortravelgeo.api.security import (
     ROLE_SOURCE_FILE_MANAGER,
     resolve_request_context,
 )
-from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
@@ -128,7 +127,6 @@ __all__ = [
     "GEO_REST_OPERATIONS",
     "OPS_REST_CAPABILITIES",
     "install_ops_rest",
-    "ops_rest_engine",
 ]
 
 OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "overview")
@@ -286,6 +284,13 @@ _ACTION_DEADLINE_SECONDS = 40.0
 _RUN_STATUSES = frozenset({*_ACTIVE, "SUCCESS", "FAILURE", "CANCELED"})
 _INSTIGATION_SUCCESS = frozenset({"ScheduleStateResult", "Sensor", "StopSensorMutationResult"})
 _MEMO_LIMIT = 500
+#: common `execute_run_action`이 대체 run에 다는 원본 run tag(원본 run당 재실행 1회 고정 키).
+_SOURCE_RUN_TAG = "kortravel/operator-source-run"
+#: `GET /actions/{id}`가 `unknown`을 Dagster에 다시 물을 때의 상한 — 한 번에 걸리는 시간과
+#: 같은 동작을 다시 묻는 간격(UI polling이 Dagster를 두드리지 않게).
+_PROBE_TIMEOUT_SECONDS = 3.0
+_PROBE_MIN_INTERVAL_SECONDS = 5.0
+_PROBE_MEMO_LIMIT = 1024
 
 
 @dataclass(frozen=True)
@@ -393,6 +398,8 @@ class OpsRest:
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
         self._http: httpx.AsyncClient | None = None
+        #: `unknown` 재확인 간격 기록(actor:action_id → monotonic) — 크기 상한 있는 LRU.
+        self.probe_memo: OrderedDict[str, float] = OrderedDict()
         self.mask_key = derive_ops_key(settings, "action-mask")
 
     # Dagster -------------------------------------------------------------------
@@ -651,6 +658,21 @@ async def _signature_extras(conn: Any, signatures: list[str]
 # 동작 처리기 ----------------------------------------------------------------------
 
 
+async def _replacement_run(rest: OpsRest, run_id: str) -> str | None:
+    """이 실패 run을 이미 재실행한 대체 run(상태 무관). common 고정 키 재실행이 다는 tag로 찾는다."""
+    data = await rest.gql("KtOpsGeoRuns", {
+        "filter": {"tags": [{"key": _SOURCE_RUN_TAG, "value": run_id}, rest.repository_tag]},
+        "cursor": None, "limit": 1,
+    })
+    runs = data.get("runsOrError") or {}
+    if runs.get("__typename") != "Runs":
+        raise DagsterUnavailable("runs query failed")
+    for node in runs.get("results") or []:
+        if (node.get("repositoryOrigin") or {}).get("repositoryLocationName") == rest.location:
+            return str(node.get("runId"))
+    return None
+
+
 async def _run_action(rest: OpsRest, caller: Caller, req: ActionRequest, action: RunAction
                       ) -> tuple[str, int, dict[str, Any] | None, str | None]:
     try:
@@ -669,6 +691,15 @@ async def _run_action(rest: OpsRest, caller: Caller, req: ActionRequest, action:
     reason = next(a.disabled_reason for a in _run_actions(node, caller) if a.action == req.action)
     if reason is not None:
         return "blocked", 409, None, reason
+    if action is RunAction.REEXECUTE:
+        # 원본 run당 재실행은 한 번이다(common 고정 키). 다른 action_id로 다시 눌러도 새 run을
+        # 만들지 않고 이미 있는 대체 run을 가리키는 `unchanged`로 답한다(§4.9).
+        try:
+            existing = await _replacement_run(rest, str(run_id))
+        except DagsterUnavailable:
+            return "unknown", 202, None, "DAGSTER_UNAVAILABLE"
+        if existing is not None:
+            return "unchanged", 200, {"run_id": existing}, None
     try:
         async with asyncio.timeout(_ACTION_DEADLINE_SECONDS):  # lease(60초) 안에 끝나게
             controlled = await execute_run_action(
@@ -774,6 +805,37 @@ async def _execute(rest: OpsRest, caller: Caller, req: ActionRequest
     return await _failure(rest, caller, req)
 
 
+async def _probe_unknown(rest: OpsRest, record: ActionRecord
+                         ) -> tuple[str, int, dict[str, Any] | None] | None:
+    """`unknown` 동작이 Dagster에서 실제로 일어났는지 읽기만으로 확인한다. 확인되면 결과, 아니면
+    None(그대로 `unknown` — 다시 보내기는 `recover`). 쓰기는 하지 않는다."""
+    target = record.target_id
+    if record.action == "run.reexecute":
+        existing = await _replacement_run(rest, target)
+        return ("accepted", 202, {"run_id": existing}) if existing is not None else None
+    if record.action == "run.force_terminate":
+        node = (await rest.gql("KtOpsGeoRunDetail", {"runId": target})).get("runOrError") or {}
+        if node.get("__typename") == "Run" and (
+            (node.get("repositoryOrigin") or {}).get("repositoryLocationName") == rest.location
+        ) and node.get("status") == "CANCELED":
+            return "accepted", 202, None
+        return None
+    if record.action.startswith(("schedule.", "sensor.")):
+        kind = record.target_kind
+        data = await rest.gql("KtOpsGeoRepository",
+                              {"location": rest.location, "repository": rest.repository})
+        items = (data.get("repositoryOrError") or {}).get(
+            "schedules" if kind == "schedule" else "sensors") or []
+        item = next((i for i in items if i.get("name") == target), None)
+        if item is None:
+            return None
+        state = item.get("scheduleState" if kind == "schedule" else "sensorState") or {}
+        if (state.get("status") == "RUNNING") == record.action.endswith(".start"):
+            return "accepted", 200, None
+        return None
+    return None  # 실패 서명 동작은 DB 한 transaction이라 Dagster에 물을 것이 없다
+
+
 def _outcome(record: ActionRecord) -> dict[str, Any]:
     return ActionOutcome(
         action_id=record.action_id,
@@ -796,11 +858,6 @@ def _record_response(request: Request, started: float, record: ActionRecord,
 
 
 # 라우터 --------------------------------------------------------------------------
-def ops_rest_engine(settings: Settings) -> AsyncEngine:
-    """운영 REST 전용 엔진(4+2) — 관리 화면 병렬 조회가 서빙 pool을 잡지 않는다."""
-    return make_async_engine(settings.model_copy(update={"pg_pool_size": 4, "pg_max_overflow": 2}))
-
-
 def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> OpsRest:
     """`{ops}` REST·동작 라우터를 붙인다(인증 실패·오류는 problem+json)."""
     rest = OpsRest(settings, engine)
@@ -1342,7 +1399,50 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         record = await rest.actions.get(caller.actor, key)
         if record is None:
             raise OpsHttpError(404, "NOT_FOUND", "Not Found")  # 다른 actor의 키도 보이지 않는다
+        if record.result == "unknown" and record.state == "done":
+            record = await _resolve_unknown(request, caller, record)
         return JSONResponse({"data": _outcome(record), "meta": _meta(request, started)})
+
+    async def _resolve_unknown(request: Request, caller: Caller, record: ActionRecord
+                               ) -> ActionRecord:
+        """`unknown`을 Dagster에 다시 물어(읽기만, 상한 있음) 일어난 것이 확인되면 확정한다.
+
+        - 같은 동작은 프로세스당 `_PROBE_MIN_INTERVAL_SECONDS`에 한 번만 묻고, 한 번은
+          `_PROBE_TIMEOUT_SECONDS` 안에 끝난다. Dagster가 답하지 않으면 그대로 `unknown`이다.
+        - 확인되면 recover와 같은 시도 토큰 경로(`reopen_for_recover` → `complete`)로 저장해
+          원장 `action` 이벤트가 나간다. 그 사이 recover가 먼저 열었으면 그쪽 결과를 다시 읽는다.
+        - 일어나지 않은 것은 확정하지 않는다 — 다시 보낼지는 운영자가 `recover`로 정한다.
+        """
+        memo_key = f"{record.actor}:{record.action_id}"
+        now = time.monotonic()
+        last = rest.probe_memo.get(memo_key)
+        if last is not None and now - last < _PROBE_MIN_INTERVAL_SECONDS:
+            return record
+        rest.probe_memo[memo_key] = now
+        rest.probe_memo.move_to_end(memo_key)
+        while len(rest.probe_memo) > _PROBE_MEMO_LIMIT:
+            rest.probe_memo.popitem(last=False)
+        try:
+            async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
+                resolved = await _probe_unknown(rest, record)
+        except (DagsterUnavailable, httpx.HTTPError, TimeoutError, ValueError):
+            return record
+        if resolved is None:
+            return record
+        token = await rest.actions.reopen_for_recover(
+            caller.actor, record.action_id,
+            request_id=getattr(request.state, "request_id", None))
+        if token is not None:
+            result, status, effect = resolved
+            try:
+                done = await rest.actions.complete(
+                    actor=caller.actor, action_id=record.action_id, token=token, result=result,
+                    http_status=status, effect=effect)
+            except LookupError:
+                done = None
+            if done is not None:
+                return done
+        return await rest.actions.get(caller.actor, record.action_id) or record
 
     @router.post("/actions/{action_id}/recover", response_model=Envelope[ActionOutcome],
                  responses={403: problem, 404: problem, 409: problem})

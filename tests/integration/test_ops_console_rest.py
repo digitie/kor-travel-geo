@@ -293,3 +293,58 @@ def test_failure_state_filter_includes_muted_and_excludes_it_from_open(app: Fast
     assert signature in {i["signature"] for i in muted.json()["data"]["items"]}
     opened = _call(app, "GET", "/v1/ops/failures?state=open&page_size=200", headers=VIEWER)
     assert signature not in {i["signature"] for i in opened.json()["data"]["items"]}
+
+
+def test_reexecute_points_at_the_existing_replacement_and_unknown_is_probed(app: FastAPI) -> None:
+    run_id = str(uuid.uuid4())
+    replacement = str(uuid.uuid4())
+    state = {"dagster_up": False, "replaced": False}
+    failed = {"runId": run_id, "jobName": "db_backup", "status": "FAILURE",
+              "startTime": 1765500000.0, "endTime": 1765500060.0, "updateTime": 1765500060.0,
+              "canTerminate": False, "parentRunId": None, "mode": "default",
+              "solidSelection": None, "stepKeysToExecute": None, "assetSelectionCount": 0,
+              "assetCheckSelectionCount": 0, "tags": [],
+              "repositoryOrigin": {"repositoryLocationName": LOCATION,
+                                   "repositoryName": "__repository__"},
+              "stepStats": []}
+
+    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if operation == "KtOpsGeoRunDetail":
+            return {"runOrError": {"__typename": "Run", **failed}}
+        assert operation == "KtOpsGeoRuns"
+        tags = {t["key"]: t["value"] for t in variables["filter"]["tags"]}
+        assert tags["kortravel/operator-source-run"] == run_id
+        if not state["dagster_up"]:
+            from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+            raise DagsterUnavailable("down")
+        results = [{"runId": replacement, "repositoryOrigin": {
+            "repositoryLocationName": LOCATION}}] if state["replaced"] else []
+        return {"runsOrError": {"__typename": "Runs", "results": results}}
+
+    app.state.ops_rest.gql = fake_gql
+    body = {"action": "run.reexecute", "target": {"kind": "run", "id": run_id},
+            "reason": "일시 오류 재실행"}
+    # Dagster가 답하지 않으면 unknown(202).
+    key = str(uuid.uuid4())
+    first = _call(app, "POST", "/v1/ops/actions", json=body,
+                  headers={**ADMIN, "Idempotency-Key": key})
+    assert first.status_code == 202 and first.json()["data"]["result"] == "unknown"
+    # Dagster가 여전히 답하지 않으면 상태 조회도 unknown 그대로다.
+    down = _call(app, "GET", f"/v1/ops/actions/{key}", headers=ADMIN).json()["data"]
+    assert down["result"] == "unknown"
+    # 그 사이 실제로 대체 run이 생겼다. 같은 동작은 간격(5초) 안에 다시 묻지 않는다.
+    state.update(dagster_up=True, replaced=True)
+    held = _call(app, "GET", f"/v1/ops/actions/{key}", headers=ADMIN).json()["data"]
+    assert held["result"] == "unknown"
+    # 간격이 지나면 Dagster에 다시 물어 확정한다.
+    app.state.ops_rest.probe_memo.clear()
+    resolved = _call(app, "GET", f"/v1/ops/actions/{key}", headers=ADMIN).json()["data"]
+    assert resolved["result"] == "accepted" and resolved["effect"] == {"run_id": replacement}
+    # 다른 action_id로 다시 재실행해도 새 run을 만들지 않는다 — 기존 대체 run을 가리키는 unchanged.
+    again = _call(app, "POST", "/v1/ops/actions", json=body,
+                  headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
+    assert again.status_code == 200
+    assert again.json()["data"]["result"] == "unchanged"
+    assert again.json()["data"]["effect"] == {"run_id": replacement}
+    # 다른 actor는 상태 조회로 남의 동작을 볼 수도, 확정할 수도 없다.
+    assert _call(app, "GET", f"/v1/ops/actions/{key}", headers=OPERATOR).status_code == 404

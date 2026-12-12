@@ -193,6 +193,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("KT_OPS_TELEGRAM_CHAT_ID", "KTG_OPS_TELEGRAM_CHAT_ID"),
     )
+    #: 운영 콘솔 공용 작은 pool(telemetry·브리지·실시간 채널·REST가 함께 쓴다). API 프로세스 하나의
+    #: 연결 예산 = `pg_pool_size + pg_max_overflow`(서빙) + 이 둘의 합 + 1(브리지 leader 전용 세션).
+    #: 기본 4+4 → 운영 콘솔 몫 최대 9. `docs/architecture/architecture.md` "DB 연결 예산"이 정본이다.
+    ops_pg_pool_size: int = Field(default=4, ge=1, le=16)
+    ops_pg_max_overflow: int = Field(default=4, ge=0, le=16)
+    #: 운영 pool에서 연결을 기다리는 상한. 서빙 pool(1초)보다 길게 — 짧은 경합은 기다리고, 오래
+    #: 막히면 기록 쪽은 버리고(손실 허용) 조회는 503이다.
+    ops_pg_pool_timeout_ms: int = Field(default=5_000, ge=100, le=60_000)
     #: Dagster 브리지(run·step 원장 이벤트·실패 서명). 시험·오프라인 환경에서 끈다.
     ops_bridge_enabled: bool = True
     ops_slow_query_explain_timeout_ms: int = Field(default=3_000, ge=1)

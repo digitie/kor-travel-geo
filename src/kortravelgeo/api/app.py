@@ -33,12 +33,12 @@ from kortravelgeo.api.ops_console import (
     OpsTelemetry,
     install_ops_live,
     install_ops_telemetry,
+    ops_engine,
 )
 from kortravelgeo.api.ops_rest import (
     GEO_ACTIONS,
     OPS_REST_CAPABILITIES,
     install_ops_rest,
-    ops_rest_engine,
 )
 from kortravelgeo.api.responses import error_payload, register_exception_handlers
 from kortravelgeo.client import AsyncAddressClient
@@ -179,6 +179,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await ops_rest.aclose()
         if ops_telemetry is not None:
             await ops_telemetry.stop()
+        ops_db = getattr(app.state, "ops_engine", None)
+        if ops_db is not None:
+            await ops_db.dispose()  # 공용 운영 엔진 — 위 정지가 모두 끝난 뒤 마지막에 닫는다
         for task in (
             reconciler_task,
             table_stats_task,
@@ -226,13 +229,16 @@ def create_app() -> FastAPI:
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)
-    # 운영 콘솔 REST·동작(T-329) — 전용 작은 엔진(요청 pool과 분리).
-    app.state.ops_rest = install_ops_rest(app, settings, ops_rest_engine(settings))
+    # 운영 콘솔(T-329) — REST·실시간 채널·telemetry·브리지가 공용 작은 엔진 하나를 쓴다(서빙
+    # pool과 분리, 예산은 docs/architecture/architecture.md "DB 연결 예산"). 연결은 처음 쓸 때 연다.
+    ops_db = app.state.ops_engine = ops_engine(settings)
+    app.state.ops_rest = install_ops_rest(app, settings, ops_db)
     app.state.ops_live = install_ops_live(
-        app, settings, capabilities=OPS_REST_CAPABILITIES, actions=tuple(GEO_ACTIONS)
+        app, settings, engine=ops_db, capabilities=OPS_REST_CAPABILITIES,
+        actions=tuple(GEO_ACTIONS),
     )
-    # 운영 콘솔(T-329): 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
-    app.state.ops_telemetry = install_ops_telemetry(app, settings)
+    # 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
+    app.state.ops_telemetry = install_ops_telemetry(app, settings, engine=ops_db)
 
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics(request: Request) -> Response:
