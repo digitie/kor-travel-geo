@@ -1,3 +1,30 @@
+## 2026-12-12 — T-329 PR① 운영 콘솔 원장·저장 표 migration 0033 (by claude)
+
+- 소유자가 geo 채택을 P2에서 P1으로 올렸다. 첫 PR은 백엔드 바닥: common py 핀 `8216eeb`(dev5) → `060ee844`(dev8, Common #116, `[ops]`
+  extra — api extra만; code-server는 같은 커밋 `[dagster,grpc-health]`). CI psycopg-policy ref는 dev8 기록이 있는 `02d08af`.
+- DDL은 common 생성기(`ledger_upgrade_sql`·`store_upgrade_sql`) 출력을 `src/kortravelgeo/infra/ops_console_sql.py`에 얼렸다. 이미 적용된
+  migration이 common 핀 상승으로 소급해 달라지지 않게 하려는 것이다. `scripts/gen_ops_console_sql.py --check`와 단위 drift 시험이 핀한
+  생성기 출력과 같은지 본다. alembic `0033`과 `ktgctl init-db`·scratch DB(`ensure_ops_console_schema`, `ops.ops_event` 존재로 판정, 한
+  transaction)가 같은 상수를 쓴다. `sql/ddl/001_schema.sql`에는 포인터만 두었다(생성 DDL을 손으로 옮기지 않는다).
+- 함정: plpgsql 본문의 `RAISE ... '%'`. `exec_driver_sql`(psycopg)은 `%`를 자리표시로 해석해 `incomplete placeholder`로 깨진다.
+  `op.execute`/`text()`는 SQLAlchemy가 `%%`로 바꿔 넘긴다. 문장에 `:name` bind 표식이 없다는 것을 단위 시험이 확인한다.
+- geo 값: 스키마 `ops`, advisory 두 정수 키 `(0x4B4700B0, 1)` 원장·`(…, 2)` 브리지. **runtime 역할 = 소유 역할**(앱 역할
+  `kor_travel_geo_app` 하나가 migration·runtime 모두) — 설계 §5.7 "원장 우회는 권한으로 막는다"는 아직 강제되지 않는다. 별도 runtime
+  역할은 Manager 외부 선행(앱에 CREATEROLE 없음)이고, 생기면 `OPS_CONSOLE_RUNTIME_ROLES`와 grant migration을 더한다.
+- 시험(postgis 18 + psycopg, WSL Docker): init-db → stamp head → downgrade -1 → upgrade head 통과. 통합 4건 — commit 시점 seq 부여·
+  rollback 시 이벤트 없음·저장 전 가림, `dedupe_key` 재생 흡수, `ActionStore` 왕복(가림·replay·원장 `action` 이벤트·guard trigger가
+  감사 열 변경 거부), `purge_ledger`가 최근 행 보존. 단위 2150 통과.
+- 적대 리뷰 2인 반영: ① 0033이 현재 DDL 모듈을 import하면 생성기 출력이 바뀔 때 0033이 소급해 달라진다 →
+  0033은 자기 문장을 파일 안에 얼리고(sha256 시험), `infra/ops_console_sql.py`는 fresh init용 **현재** DDL로만 둔다.
+  ② 복원(`pg_restore`)은 원장 seq를 백업 시점으로 되돌리면서 `ledger_id`를 그대로 둔다(재현: 원본·복원 DB가 같은
+  ledger_id 아래 seq 2를 다른 이벤트로 가짐) → 복원 직후 `reset_ops_console_after_restore`가 `ledger_id` 재발급·singleton
+  재심기(partial restore)·role-neutral 복원이 버린 `REVOKE … FROM PUBLIC` 재적용. ③ `ensure_ops_console_schema` 동시 호출
+  경합 → advisory xact 잠금 `(ns, 0)`. ④ 소유자=runtime이 뜻하는 감사 변조 가능성(guard 소유자 예외·TRUNCATE·DISABLE
+  TRIGGER)과 "migration은 앱 역할로"를 명시. ⑤ CI가 init-db 경로 원장도 확인(emit 1건).
+- 남은 것(문서화): `replace_current` 복원은 `ops_action`·로그·원장도 백업 시점으로 되돌린다(기존 `ops.audit_events`와 같은
+  성질 — T-296은 복원 준비 중 쓴 행만 보존). init-db를 기존 0032 DB에 다시 돌린 뒤 upgrade하면 0033이 DuplicateTable(0031·0032와
+  같은 비지원 흐름).
+
 ## 2026-12-12 — Common 핀 py 0.1.0.dev7로 재핀(H1 B)
 
 - kor-travel-common 핀 `cda3c1a`(dev6) → `088fa9450471b5317580f0c23139633115a1728e`(py-v0.1.0.dev7, Common PR115 병합 — PR114 포함). dev7의 `heartbeat check`는 파일 BOOTTIME이 PID 1 시작보다 앞서거나(앞 컨테이너 실행 — `/tmp`가 재시작을 넘어 남고 `init: true` 아래 writer PID가 매번 같다) 지금보다 앞서면(앞 부팅) escalation하지 않는다(H1 적대 리뷰 P1 재시작 고리). policy ref는 dev7 릴리스 기록 병합 커밋.

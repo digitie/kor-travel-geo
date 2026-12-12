@@ -21,6 +21,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from kortravelgeo.infra.backup import normalize_sqlalchemy_dsn, validate_database_identifier
+from kortravelgeo.infra.ops_console import ensure_ops_console_schema
 from kortravelgeo.infra.sql import INDEX_SQL, MV_SQL, SCHEMA_SQL, iter_sql_statements
 
 if TYPE_CHECKING:
@@ -80,6 +81,7 @@ async def ensure_scratch_database(settings: Settings, db_name: str) -> str:
         for sql in iter_sql_statements(SCHEMA_SQL):
             async with engine.begin() as conn:
                 await conn.execute(sa_text(sql))
+        await ensure_ops_console_schema(engine)  # 운영 콘솔 원장·저장 표(init-db와 같다)
         # INDEX_SQL / MV_SQL are idempotent-by-retry: an already-present object is fine.
         for group in (INDEX_SQL, MV_SQL):
             for sql in iter_sql_statements(group):

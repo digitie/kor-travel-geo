@@ -1,3 +1,11 @@
+## 2026-12-12 — T-329 운영 콘솔 PR①: 원장·저장 표, Common py 0.1.0.dev8
+
+공용 운영 콘솔 채택을 P1으로 시작했다. migration `0033_ops_console_ledger`가 이벤트 원장(`ops.ops_event`·watermark·pending·txmark·
+`emit_event`)·ticket claim·브리지 상태·`ops_action`·`ops_log`·`ops_request_log`·`ops_call_log`를 만든다(common 생성기 출력을 얼린
+`infra/ops_console_sql.py`, init-db도 같은 문장). Common 핀은 `060ee844`(`[ops]` extra). geo는 DB 역할이 하나라 "runtime 역할은
+`emit_event`만"은 아직 권한으로 강제되지 않는다(Manager가 runtime 역할을 만들어야 함). 다음 한 작업: PR② 요청 ID·로그·호출 로그.
+[상세](journal.md)
+
 ## 2026-12-12 — Common heartbeat 고정 (H1-B)
 
 kor-travel-common 고정을 Common py-v0.1.0.dev7(`088fa94`, 앞 컨테이너 실행·앞 부팅 파일로는 escalation하지 않는 수정 + 운영 콘솔 P0)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. code-server command·healthcheck 전환은 Manager PR 몫이다.

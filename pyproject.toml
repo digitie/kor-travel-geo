@@ -39,7 +39,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common @ git+https://github.com/digitie/kor-travel-common.git@088fa9450471b5317580f0c23139633115a1728e#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[ops] @ git+https://github.com/digitie/kor-travel-common.git@060ee844b6e57db68b17a32344201e41b9316315#subdirectory=packages/py/kor-travel-common",
   "fastapi==0.165.0",
   "uvicorn[standard]==0.54.0",
   "prometheus-client>=0.21",
@@ -119,6 +119,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "TCH", "RUF", "A
 "src/kortravelgeo/dto/reverse.py" = ["A003", "TC001"]
 "src/kortravelgeo/dto/search.py" = ["A003", "TC001"]
 "src/kortravelgeo/infra/*.py" = ["TC001", "TC002", "TC003"]
+"src/kortravelgeo/infra/ops_console_sql.py" = ["E501"]
 "src/kortravelgeo/loaders/**/*.py" = ["TC001", "TC002", "TC003"]
 "tests/**/*.py" = ["ASYNC240"]
 
