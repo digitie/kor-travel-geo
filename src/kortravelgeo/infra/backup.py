@@ -41,6 +41,7 @@ from kortravelgeo.infra.admin_repo import AdminRepository, source_yyyymm_by_kind
 from kortravelgeo.infra.db_capabilities import require_db_lifecycle
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
+from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_ROLE
 from kortravelgeo.infra.restore_toc import (
     RESTORE_TARGET_ROLE_SQL,
     RestoreTargetRole,
@@ -730,6 +731,8 @@ async def run_restore_job(
                     f"{len(preprovisioned_skipped)}개 제외 (비-superuser 복원)"
                 ),
             )
+        if req.mode == "replace_current":
+            await check_in_place_ops_revision(engine, dump_dir)
         restore_cmd = build_pg_restore_command(
             target_dsn,
             dump_dir,
@@ -2057,6 +2060,34 @@ async def _apply_preprovisioned_toc_filter(
     filtered_path.write_text("\n".join(filtered.lines) + "\n", encoding="utf-8")
     os.chmod(filtered_path, 0o600)
     return filtered_path, filtered.skipped_entries
+
+
+async def check_in_place_ops_revision(engine: AsyncEngine, dump_dir: Path) -> None:
+    """Keep a migrated runtime installation compatible across an in-place restore."""
+    async with engine.connect() as conn:
+        if await conn.scalar(text("SELECT to_regclass('public.alembic_version')")) is None:
+            return
+        current = await conn.scalar(text("SELECT version_num FROM public.alembic_version"))
+        if not await conn.scalar(text(
+            "SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = :role "
+            "AND has_schema_privilege(oid, to_regnamespace('ops'), 'USAGE'))"
+        ), {"role": RUNTIME_ROLE}):
+            return
+    process = await asyncio.create_subprocess_exec(
+        "pg_restore", "--format=directory", "--data-only", "--table=alembic_version",
+        "--schema=public", "--file=-", str(dump_dir),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    stdout, _ = await process.communicate()
+    copy_rows = re.findall(
+        rb"^COPY public[.]alembic_version [(]version_num[)] FROM stdin;\n([^\n]+)\n\\[.]$",
+        stdout, flags=re.MULTILINE,
+    )
+    if process.returncode or not current or copy_rows != [str(current).encode()]:
+        raise InvalidInputError(
+            "restore archive must match the current Alembic revision when Geo ops runtime "
+            "grants are active; restore into a separate database and upgrade it first"
+        )
 
 
 async def capture_pg_restore_toc(dump_dir: Path) -> list[str]:

@@ -180,7 +180,8 @@ def ops_engine(settings: Settings) -> AsyncEngine:
                 "pg_max_overflow": settings.ops_pg_max_overflow,
                 "pg_pool_timeout_ms": settings.ops_pg_pool_timeout_ms,
             }
-        )
+        ),
+        pg_dsn=settings.ops_pg_dsn.get_secret_value() if settings.ops_pg_dsn else None,
     )
 
 

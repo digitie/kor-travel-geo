@@ -193,6 +193,18 @@ def janitor_run() -> None:
     asyncio.run(run())
 
 
+@app.command("ops-runtime-grants")
+def ops_runtime_grants() -> None:
+    """운영 콘솔의 런타임 권한을 현재 Geo DB에 다시 부여한다."""
+    from kortravelgeo.infra.ops_console import grant_ops_console_runtime
+
+    async def run() -> None:
+        async with AsyncAddressClient() as client:
+            await grant_ops_console_runtime(client._engine())
+
+    asyncio.run(run())
+
+
 @app.command("init-db")
 def init_db() -> None:
     """Create schema, extensions, indexes, and empty MV via SCHEMA_SQL + INDEX_SQL + MV_SQL."""
@@ -212,7 +224,9 @@ def init_db() -> None:
                     async with client._engine().begin() as conn:
                         await conn.execute(sa_text(sql))
                 # 공용 운영 콘솔 원장·저장 표(T-329) — alembic 0033과 같은 문장.
-                await ensure_ops_console_schema(client._engine())
+                await ensure_ops_console_schema(
+                    client._engine(), grant_runtime=get_settings().ops_pg_dsn is not None
+                )
 
                 for sql in iter_sql_statements(INDEX_SQL):
                     try:

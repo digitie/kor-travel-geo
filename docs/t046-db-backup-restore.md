@@ -725,6 +725,12 @@ manager `ktdctl`이 필터·`--role` 없이 plain superuser `pg_restore --clean 
 owner는 dump 그대로(`kor_travel_geo_app`)다. 어느 경로든 교체 전에 app role 연결에서
 `SELECT has_schema_privilege('x_extension', 'USAGE')`가 참이고 PostGIS 함수가 풀리는지 확인한다.
 
+운영 콘솔이 `kor_travel_geo_runtime`을 쓰는 배포는 교체 후보 DB에 그 역할의 `CONNECT`도
+부여하고, 소유 역할로 Geo 운영 콘솔 ACL을 다시 적용한다. 백업이 이미 head라면
+`ktgctl ops-runtime-grants`로 재적용한다. 후보 DB에서 런타임 연결로 `SELECT current_user`와
+`SELECT max(seq) FROM ops.ops_event`를 확인한 뒤 API를 정지하고 admin으로 rename한다.
+`replace_current`는 런타임 ACL이 활성화된 DB의 Alembic revision과 백업 revision이 같아야 진행한다.
+
 ### 다른 cluster로 superuser 복원 — dump owner role 사전 생성 (T-321)
 
 superuser 복원(`ktgctl restore create --target-dsn <superuser DSN>`, manager plain `pg_restore`)은 dump의 owner와

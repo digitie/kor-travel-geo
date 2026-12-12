@@ -326,6 +326,8 @@ run_api() {
   rustfs_access_key="$(resolve_env_or_dotenv KTG_RUSTFS_ACCESS_KEY "")"
   rustfs_secret_key="$(resolve_env_or_dotenv KTG_RUSTFS_SECRET_KEY "")"
 
+  local ops_pg_dsn
+  ops_pg_dsn="$(resolve_env_or_dotenv KTG_OPS_PG_DSN "")"
   local args=(run -d --name "$API_CONTAINER" --restart "$RESTART_POLICY")
   if [[ "$NETWORK_MODE" == "host" ]]; then
     args+=(--network host)
@@ -338,6 +340,7 @@ run_api() {
     -e "PORT=${API_CONTAINER_PORT}"
     -e "KTG_API_HOST=0.0.0.0"
     -e "KTG_PG_DSN=${PG_DSN}"
+    -e KTG_OPS_PG_DSN
     -e "KTG_GEOIP_GATE_MODE=${GEOIP_GATE_MODE}"
     -e "KTG_API_CORS_ORIGINS=${API_CORS_ORIGINS}"
     -e "KTG_OPS_TABLE_STATS_CAPTURE_INTERVAL_MINUTES=${KTG_OPS_TABLE_STATS_CAPTURE_INTERVAL_MINUTES:-0}"
@@ -366,7 +369,7 @@ run_api() {
   args+=("$API_IMAGE")
 
   log "starting API container: $API_CONTAINER"
-  docker "${args[@]}" >/dev/null
+  KTG_OPS_PG_DSN="$ops_pg_dsn" docker "${args[@]}" >/dev/null
   log "API ready target: http://127.0.0.1:${API_HOST_PORT}"
 }
 

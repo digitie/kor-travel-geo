@@ -1,3 +1,8 @@
+## 2026-12-13 — T-329 운영 콘솔 DB 로그인 분리 (by Codex)
+
+- #677을 Common dev10·UI 0.2.12로 머지했다. Odroid API·UI·Dagster를 함께 재배포하고 N150 Chromium에서 로그인과 운영 화면 다섯 개를 확인했다.
+- Manager가 provision한 비소유 역할을 운영 콘솔 REST·WebSocket에서 선택할 수 있도록 `KTG_OPS_PG_DSN`과 Alembic `0037`을 추가했다. 실제 PostgreSQL에서 실패 확인, 동작 감사 원장, ticket, 직접 원장 변경 거부, 복원 후 ACL을 확인한다.
+
 ## 2026-12-12 — T-329 운영 콘솔 전환 사전 리뷰 반영 (by Codex)
 
 - 결과 확인은 저장된 조작을 조회만 한다. 응답이 `unknown`이어도 복구 요청을 자동으로 보내지 않는다.

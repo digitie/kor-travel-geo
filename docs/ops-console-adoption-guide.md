@@ -57,8 +57,10 @@
 4. **common 라벨 미비**(common에 전달됨): disabled reason `RUN_NOT_ACTIVE`·`RUN_NOT_FAILED`·`PARTIAL_SELECTION`·`APP_STATE_RUN`·
    `ALREADY_*`(`ALREADY_REEXECUTED` 포함)·`NOT_MUTED`, 정체 기준 `default_threshold`, trigger `action`. 화면은 원 코드로 대체 표시.
 5. **geo 작은 후속**: `ops_failure_occurrence(job_key, at)` 인덱스, job tag 기반 `policy.retry`.
-6. **별도 runtime DB 역할**(알려진 공백): 지금 `kor_travel_geo_app` 하나가 migration·runtime 공용이라 §5.7 "runtime은
-   `emit_event` EXECUTE만"이 권한으로 강제되지 않는다. Manager(역할 생성)+geo(DSN 분리·grant revision) 후속 — Manager와 함께.
+6. **별도 runtime DB 역할**: Manager #700이 `kor_travel_geo_runtime`을 만들고, Geo의
+   `0037_ops_runtime_grants`와 `KTG_OPS_PG_DSN`이 운영 콘솔 REST·실시간 연결을 그 역할로 전환한다.
+   서빙·telemetry·브리지·보존 삭제·Dagster 정비는 별도 pool에서 소유 DSN을 쓴다. 이 경로의
+   역할 분리는 full load·materialized view 갱신·복원 권한의 추가 검증이 필요하다.
 
 ## 4. common 핀
 
@@ -78,6 +80,22 @@
 
 geo 자체 env: `KTG_OPS_SECRET`(32바이트 이상, **필수** — ticket·cursor 키 파생), `KTG_OPS_BRIDGE_ENABLED`(기본 true),
 `KTG_OPS_PG_*`(#676), UI `KTG_ADMIN_SESSION_ROLES`(PR⑥b). geo `KT_OPS_*`는 `KTG_` 접두 alias도 받는다.
+
+### 운영 콘솔 DB 역할 전환
+
+1. Manager의 Geo runtime one-shot과 `ktdctl ops-monitor provision --target geo`를 먼저 실행한다.
+2. Geo 소유 DSN으로 `alembic upgrade head`를 적용한다. 새 DB에서 `init-db` 후 head를 stamp하는
+   경로는 역할 생성 뒤 `KTG_OPS_PG_DSN`을 설정한 상태에서 `init-db`를 실행한다.
+   이미 head인 DB에 역할을 나중에 만들었으면 소유 DSN으로 `ktgctl ops-runtime-grants`를 실행한다.
+3. Geo API의 `KTG_OPS_PG_DSN`에 같은 DB를 가리키는 runtime DSN을 넣고 API를 재생성한다.
+   Manager root 환경에 저장된 runtime 비밀번호를 DSN에 쓴다. DSN을 명령줄이나 로그에 남기지 않는다.
+   UI와 Dagster는 이 설정을 읽지 않는다.
+4. 로그인 뒤 개요·실패·데이터셋 화면의 API 응답과 런타임 역할을 확인한다. 문제가 있으면 API에서
+   `KTG_OPS_PG_DSN`을 제거하고 재생성한다. 권한까지 회수할 경우 API를 먼저 되돌린 뒤
+   `alembic downgrade 0036_ops_action_requery`를 실행한다.
+
+소유권 없는 런타임 역할은 원장에 `emit_event`로 기록한다. 원장 직접 쓰기·보존 삭제·감사 완료
+행 삭제는 PostgreSQL이 거부한다. Role-neutral 복원 뒤 Geo가 운영 콘솔 권한을 다시 적용한다.
 
 ## 6. 배포 메모 (odroid — Codex 담당)
 

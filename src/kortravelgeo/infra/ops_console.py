@@ -16,18 +16,10 @@ geo 값:
 - advisory 키는 두 정수 형식 `(OPS_CONSOLE_NAMESPACE, 0)`=스키마 적용·복원 뒤 정리,
   `(…, 1)`=원장 반영, `(…, 2)`=Dagster 브리지 leader. 두 정수 키는 geo의 bigint 한 개 키
   (`AdvisoryLockNamespace`)와 다른 공간이다.
-- **runtime 역할 = 소유 역할**: geo는 운영 DB에 앱 역할 `kor_travel_geo_app` 하나만 쓰고 그 역할이
-  migration도 돌린다(`docs/ports.md`; Manager registry `ops_console.runtime_roles`도 같다). 그래서
-  설계 §5.7 "원장 우회는 권한으로 막는다"(runtime 역할은 `emit_event` EXECUTE만)는 **권한으로
-  강제되지 않는다**. 소유자이므로 앱은 ① 원장 표(`ops_event`·pending·txmark·watermark)에 직접
-  쓸 수 있고 ② `ops_action` guard trigger의 "완료된 감사 행은 정비 역할만 지운다"를 통과하며
-  (소유자 구성원 예외) ③ guard가 없는 `TRUNCATE`나 `ALTER TABLE … DISABLE TRIGGER`로 감사·원장을
-  비울 수 있다. 즉 감사
-  흔적은 지금 **관례로만** 변조 불가다. 별도 runtime 역할은 역할 생성 권한이 없는 앱이 만들 수 없는
-  외부 선행(Manager)이며, 생기면 그 역할로 API를 붙이고 `OPS_CONSOLE_RUNTIME_ROLES`와 grant
-  revision을 더한다. 그 전까지 우회 방지는 코드 규칙(원장 표 직접 쓰기 금지, `emit_event`만)이다.
-- DDL은 **앱 역할로** 적용한다. superuser(`postgres`)로 돌리면 표·SECURITY DEFINER 함수의 소유자가
-  superuser가 되고 grant가 없으므로 앱 역할은 원장을 읽지도 쓰지도 못한다.
+- `KTG_OPS_PG_DSN`을 설정한 API의 REST·실시간 채널은 Manager가 만든
+  `kor_travel_geo_runtime`으로 접속한다. 소유 역할이 스키마를 만들며 런타임에는 원장 읽기와
+  `emit_event` 실행, REST 동작·ticket에 필요한 권한만 부여한다. 서빙·브리지·보존 정리는 별도
+  pool에서 아직 소유 DSN을 사용한다.
 """
 
 from __future__ import annotations
@@ -37,10 +29,11 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_GRANTS, RUNTIME_ROLE
 from kortravelgeo.infra.ops_console_sql import OPS_CONSOLE_UPGRADE_SQL
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncEngine
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 __all__ = [
     "OPS_CONSOLE_BRIDGE_KEY",
@@ -52,6 +45,7 @@ __all__ = [
     "OPS_CONSOLE_SCHEMA",
     "OPS_CONSOLE_SCHEMA_KEY",
     "ensure_ops_console_schema",
+    "grant_ops_console_runtime",
     "reset_ops_console_after_restore",
 ]
 
@@ -71,7 +65,37 @@ _SCHEMA_LOCK_SQL = text("SELECT pg_advisory_xact_lock(:ns, :key)")
 _LOCK_ARGS = {"ns": OPS_CONSOLE_NAMESPACE, "key": OPS_CONSOLE_SCHEMA_KEY}
 
 
-async def ensure_ops_console_schema(engine: AsyncEngine) -> bool:
+async def _grant_runtime_access(conn: AsyncConnection) -> None:
+    if not await conn.scalar(
+        text("SELECT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = :role)"),
+        {"role": RUNTIME_ROLE},
+    ):
+        raise RuntimeError(f"DB role {RUNTIME_ROLE} has not been provisioned by Manager")
+    for acl in RUNTIME_GRANTS:
+        await conn.execute(text(f'GRANT {acl} TO "{RUNTIME_ROLE}"'))
+
+
+async def _restored_runtime_acl_expected(conn: AsyncConnection) -> bool:
+    if not await conn.scalar(text("SELECT to_regclass('public.alembic_version') IS NOT NULL")):
+        return False
+    return bool(await conn.scalar(
+        text("SELECT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = :role) "
+             "AND EXISTS (SELECT FROM public.alembic_version "
+             "WHERE substring(version_num FROM '^[0-9]{4}') >= '0037')"),
+        {"role": RUNTIME_ROLE},
+    ))
+
+
+async def grant_ops_console_runtime(engine: AsyncEngine) -> None:
+    """운영 DB 소유자로 현재 운영 콘솔 권한을 다시 부여한다."""
+    async with engine.begin() as conn:
+        await conn.execute(_SCHEMA_LOCK_SQL, _LOCK_ARGS)
+        await _grant_runtime_access(conn)
+
+
+async def ensure_ops_console_schema(
+    engine: AsyncEngine, *, grant_runtime: bool = False
+) -> bool:
     """원장·저장 표가 없으면 만든다(`ktgctl init-db`·scratch DB fresh init). 만들었으면 True.
 
     common DDL은 `IF NOT EXISTS`가 아니므로 `ops.ops_event`의 존재로 판정하고 한 transaction에서
@@ -81,12 +105,13 @@ async def ensure_ops_console_schema(engine: AsyncEngine) -> bool:
     async with engine.begin() as conn:
         await conn.execute(_SCHEMA_LOCK_SQL, _LOCK_ARGS)
         exists = await conn.scalar(text("SELECT to_regclass('ops.ops_event') IS NOT NULL"))
-        if exists:
-            return False
-        for statement in OPS_CONSOLE_UPGRADE_SQL:
-            # text(): plpgsql RAISE 형식의 '%'를 psycopg 자리표시로 오해하지 않게 한다.
-            await conn.execute(text(statement))
-    return True
+        if not exists:
+            for statement in OPS_CONSOLE_UPGRADE_SQL:
+                # text(): plpgsql RAISE 형식의 '%'를 psycopg 자리표시로 오해하지 않게 한다.
+                await conn.execute(text(statement))
+        if grant_runtime:
+            await _grant_runtime_access(conn)
+    return not exists
 
 
 #: 복원 뒤 다시 거는 권한 문장 — role-neutral 복원(`--no-privileges`)은 ACL을 버린다.
@@ -101,8 +126,7 @@ async def reset_ops_console_after_restore(engine: AsyncEngine) -> bool:
       본 클라이언트는 모든 구독을 reset하고 스냅샷부터 다시 읽는다.
     - singleton 행(`ops_event_watermark`·`ops_bridge_state`)을 다시 심는다 — partial restore가 그 표
       데이터를 건너뛰었을 수 있다. watermark가 없으면 `purged_through`는 남은 원장의 최대 seq다.
-    - role-neutral 복원이 버린 `REVOKE … FROM PUBLIC`(과 runtime 역할이 생기면 그 grant)을 다시
-      건다. 한 문장이 실패해도(옛 revision 백업에 없는 객체) 나머지는 건다.
+    - role-neutral 복원이 버린 PUBLIC 회수와 운영 콘솔 역할의 권한을 다시 적용한다.
     """
     async with engine.begin() as conn:
         await conn.execute(_SCHEMA_LOCK_SQL, _LOCK_ARGS)
@@ -124,4 +148,6 @@ async def reset_ops_console_after_restore(engine: AsyncEngine) -> bool:
                     await conn.execute(text(statement))
             except Exception:
                 _LOGGER.warning("ops console ACL re-apply skipped: %s", statement, exc_info=True)
+        if await _restored_runtime_acl_expected(conn):
+            await _grant_runtime_access(conn)
     return True
