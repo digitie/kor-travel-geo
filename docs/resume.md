@@ -1,3 +1,8 @@
+## 2026-12-12 — memswap = 상한 + 1m(문서만)
+
+geo API·UI 메모리 리터럴은 odroid 호스트 `/opt/kor-travel-odroid/compose.yml`(Manager service-release가 렌더)에만 있고 이미 1537m·513m이다.
+이 저장소에는 compose·렌더가 없어 ADR-070 D6 문장만 정정했다. 다음 한 작업: 없음(다음 geo 배포 뒤 `docker inspect`로 MemorySwap = Memory + 1 MiB 확인). [상세](journal.md)
+
 ## 2026-12-12 — T-329 운영 콘솔 PR⑤: `{ops}` REST·동작
 
 `/v1/ops` 아래 운영 개요·Dagster 카탈로그·job·실행 목록/상세/로그·스케줄·실패 서명·데이터셋 조회와 멱등 동작(`POST /v1/ops/actions`
