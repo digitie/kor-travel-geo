@@ -2247,103 +2247,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/ops/legacy-dagster/run-failures": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Dagster run 실패 알림 목록
-         * @description Dagster run-failure 센서가 ``ops.run_failure_alerts``에 영속한 실패 알림을 최근순으로 반환한다. 기본은 미확인(unacknowledged) 알림만이며, ``include_acknowledged=true``이면 확인된 알림도 포함한다. app DB를 읽으며 Dagster webserver에 의존하지 않는다.
-         */
-        get: operations["get_dagster_run_failures_v1_ops_legacy_dagster_run_failures_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/ops/legacy-dagster/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Dagster run 상세
-         * @description Dagster GraphQL runOrError를 조회해 최근 event log와 실패 error payload를 admin UI용 DTO로 반환한다. 조회 전용이며 Dagster run을 재실행하거나 상태를 변경하지 않는다.
-         */
-        get: operations["get_dagster_run_detail_v1_ops_legacy_dagster_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/ops/legacy-dagster/runs/{run_id}/ack": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Dagster run 실패 알림 확인(ack)
-         * @description ``ops.run_failure_alerts``의 해당 run 알림을 확인 처리한다(``acknowledged_at`` 설정). 멱등이며, 이미 확인된 알림은 그대로 반환한다. 알림이 없으면 404.
-         */
-        post: operations["acknowledge_dagster_run_failure_v1_ops_legacy_dagster_runs__run_id__ack_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/ops/legacy-dagster/runs/{run_id}/action": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Geo Dagster 실행 즉시 취소 또는 재실행 */
-        post: operations["control_dagster_run_v1_ops_legacy_dagster_runs__run_id__action_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/ops/legacy-dagster/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Dagster 운영 요약
-         * @description Dagster GraphQL에서 repository, asset, schedule/sensor, recent run 정보를 읽어 admin UI 요약 DTO로 반환한다. Dagster webserver가 내려가도 200 응답(status=unavailable)으로 UI가 장애 상태를 표시할 수 있게 한다.
-         */
-        get: operations["get_dagster_summary_v1_ops_legacy_dagster_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/ops/live/events": {
         parameters: {
             query?: never;
@@ -2519,35 +2422,6 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * ActionOutcome
-         * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
-         */
-        ActionOutcome: {
-            /** Action */
-            action: string;
-            /** Action Id */
-            action_id: string;
-            /** Effect */
-            effect?: {
-                [key: string]: unknown;
-            } | null;
-            /** Reason Code */
-            reason_code?: string | null;
-            /**
-             * Result
-             * @enum {string}
-             */
-            result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
-            target: components["schemas"]["ActionTarget"];
-        };
-        /** ActionTarget */
-        ActionTarget: {
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-        };
-        /**
          * AddressStructure
          * @description Structured address fields using vworld-compatible names.
          */
@@ -2625,25 +2499,6 @@ export interface components {
             reason?: string | null;
             /** User Agent */
             user_agent?: string | null;
-        };
-        /**
-         * AllowedAction
-         * @description 서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.
-         */
-        AllowedAction: {
-            /** Action */
-            action: string;
-            /** Confirm Phrase */
-            confirm_phrase?: string | null;
-            /** Disabled Reason */
-            disabled_reason?: string | null;
-            /** Label Key */
-            label_key?: string | null;
-            /**
-             * Tier
-             * @enum {integer}
-             */
-            tier: 0 | 1 | 2 | 3;
         };
         /** AuditEvent */
         AuditEvent: {
@@ -3087,21 +2942,6 @@ export interface components {
              * @enum {string}
              */
             source: "local" | "vworld" | "juso";
-        };
-        /** Capabilities */
-        Capabilities: {
-            /** Actions */
-            actions: string[];
-            /** Capabilities */
-            capabilities: string[];
-            /**
-             * Ops Contract
-             * @default 1
-             * @constant
-             */
-            ops_contract: 1;
-            /** Topics */
-            topics: string[];
         };
         /** ConsistencyBulkDecisionRequest */
         ConsistencyBulkDecisionRequest: {
@@ -3595,383 +3435,6 @@ export interface components {
              */
             state: "passed" | "warning" | "skipped" | "failed" | "not_started" | "validating";
         };
-        /**
-         * DagsterAssetGroup
-         * @description Dagster asset group summary.
-         */
-        DagsterAssetGroup: {
-            /** Asset Count */
-            asset_count: number;
-            /** Assets */
-            assets: string[];
-            /** Group Name */
-            group_name: string;
-        };
-        /**
-         * DagsterBackupArtifact
-         * @description Backup artifact linked to a Dagster ``db_backup`` run.
-         */
-        DagsterBackupArtifact: {
-            /** Artifact Id */
-            artifact_id: string;
-            /** Display Name */
-            display_name?: string | null;
-            /** Download Url */
-            download_url?: string | null;
-            /** Size Bytes */
-            size_bytes?: number | null;
-            /** State */
-            state: string;
-        };
-        /**
-         * DagsterDaemonStatus
-         * @description Dagster 데몬이 보고한 최근 heartbeat 상태.
-         */
-        DagsterDaemonStatus: {
-            /** Daemon Type */
-            daemon_type: string;
-            /** Error Classes */
-            error_classes?: string[];
-            /** Healthy */
-            healthy?: boolean | null;
-            /** Last Heartbeat Time */
-            last_heartbeat_time?: number | null;
-            /** Required */
-            required: boolean;
-        };
-        /**
-         * DagsterGraphqlError
-         * @description Dagster GraphQL PythonError summary.
-         */
-        DagsterGraphqlError: {
-            /** Class Name */
-            class_name?: string | null;
-            /** Message */
-            message?: string | null;
-            /** Stack */
-            stack?: string[];
-        };
-        /**
-         * DagsterInstigationTick
-         * @description Dagster schedule/sensor tick summary.
-         */
-        DagsterInstigationTick: {
-            /** Cursor */
-            cursor?: string | null;
-            /** End Timestamp */
-            end_timestamp?: number | null;
-            error?: components["schemas"]["DagsterGraphqlError"] | null;
-            /** Run Ids */
-            run_ids?: string[];
-            /** Run Keys */
-            run_keys?: string[];
-            /** Skip Reason */
-            skip_reason?: string | null;
-            /** Status */
-            status: string;
-            /** Tick Id */
-            tick_id: string;
-            /** Timestamp */
-            timestamp: number;
-        };
-        /**
-         * DagsterJob
-         * @description Dagster job/pipeline summary.
-         */
-        DagsterJob: {
-            /** Is Job */
-            is_job: boolean;
-            /** Name */
-            name: string;
-        };
-        /**
-         * DagsterRepository
-         * @description Dagster code location/repository summary.
-         */
-        DagsterRepository: {
-            /** Asset Count */
-            asset_count: number;
-            /** Asset Groups */
-            asset_groups: components["schemas"]["DagsterAssetGroup"][];
-            /** Jobs */
-            jobs: components["schemas"]["DagsterJob"][];
-            /** Location Name */
-            location_name: string;
-            /** Name */
-            name: string;
-            /** Schedules */
-            schedules: components["schemas"]["DagsterSchedule"][];
-            /** Sensors */
-            sensors: components["schemas"]["DagsterSensor"][];
-        };
-        /**
-         * DagsterResponseMeta
-         * @description Small response metadata block for Dagster proxy reads.
-         */
-        DagsterResponseMeta: {
-            /** Duration Ms */
-            duration_ms: number;
-        };
-        /**
-         * DagsterRunActionRequest
-         * @description 관리 화면에서 요청한 실행 제어.
-         */
-        DagsterRunActionRequest: {
-            /**
-             * Action
-             * @enum {string}
-             */
-            action: "force-cancel" | "reexecute";
-        };
-        /**
-         * DagsterRunActionResponse
-         * @description Dagster가 받아들인 실행 제어와 확인할 대상 실행.
-         */
-        DagsterRunActionResponse: {
-            /**
-             * Action
-             * @enum {string}
-             */
-            action: "force-cancel" | "reexecute";
-            /** Run Id */
-            run_id: string;
-        };
-        /**
-         * DagsterRunDetailData
-         * @description ``GET /v1/ops/dagster/runs/{run_id}`` data.
-         */
-        DagsterRunDetailData: {
-            /** Allowed Actions */
-            allowed_actions?: ("force-cancel" | "reexecute")[];
-            backup_artifact?: components["schemas"]["DagsterBackupArtifact"] | null;
-            /**
-             * Checked At
-             * Format: date-time
-             */
-            checked_at: string;
-            /** Dagster Url */
-            dagster_url: string;
-            /** Errors */
-            errors?: string[];
-            /** Event Cursor */
-            event_cursor?: string | null;
-            /**
-             * Event Has More
-             * @default false
-             */
-            event_has_more: boolean;
-            /** Events */
-            events?: components["schemas"]["DagsterRunEvent"][];
-            failure_alert?: components["schemas"]["DagsterRunFailureAlert"] | null;
-            /** Graphql Url */
-            graphql_url: string;
-            run?: components["schemas"]["DagsterRunSummary"] | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "not_found" | "unavailable" | "error";
-        };
-        /**
-         * DagsterRunDetailResponse
-         * @description ``GET /v1/ops/dagster/runs/{run_id}`` response.
-         */
-        DagsterRunDetailResponse: {
-            data: components["schemas"]["DagsterRunDetailData"];
-            meta: components["schemas"]["DagsterResponseMeta"];
-        };
-        /**
-         * DagsterRunEvent
-         * @description Dagster run event/failure summary.
-         */
-        DagsterRunEvent: {
-            /** Dagster Event Type */
-            dagster_event_type?: string | null;
-            error?: components["schemas"]["DagsterGraphqlError"] | null;
-            /** Event Type */
-            event_type: string;
-            /** Level */
-            level?: string | null;
-            /** Message */
-            message?: string | null;
-            /** Step Id */
-            step_id?: string | null;
-            /** Timestamp */
-            timestamp?: string | null;
-        };
-        /**
-         * DagsterRunFailureAckResponse
-         * @description ``POST /v1/ops/dagster/runs/{run_id}/ack`` response.
-         */
-        DagsterRunFailureAckResponse: {
-            data: components["schemas"]["DagsterRunFailureAlert"];
-            meta: components["schemas"]["DagsterResponseMeta"];
-        };
-        /**
-         * DagsterRunFailureAlert
-         * @description Persisted Dagster run-failure alert (``ops.run_failure_alerts``, T-290h).
-         *
-         *     Written by the Dagster ``run_failure_sensor`` through the ``client`` resource
-         *     and surfaced read-only on run detail / the recent-failures list. Carries only
-         *     bounded fields (the failure ``error_code`` = error class name, never the raw
-         *     failure message — dagster-boundary §5).
-         */
-        DagsterRunFailureAlert: {
-            /** Acknowledged At */
-            acknowledged_at?: string | null;
-            /** Error Code */
-            error_code?: string | null;
-            /** Job Id */
-            job_id?: string | null;
-            /** Job Kind */
-            job_kind?: string | null;
-            /** Job Name */
-            job_name?: string | null;
-            /**
-             * Recorded At
-             * Format: date-time
-             */
-            recorded_at: string;
-            /**
-             * Run Failed At
-             * Format: date-time
-             */
-            run_failed_at: string;
-            /** Run Id */
-            run_id: string;
-            /** Status */
-            status: string;
-        };
-        /**
-         * DagsterRunFailuresData
-         * @description ``GET /v1/ops/dagster/run-failures`` data (recent, unacknowledged first).
-         */
-        DagsterRunFailuresData: {
-            /** Alerts */
-            alerts?: components["schemas"]["DagsterRunFailureAlert"][];
-            /**
-             * Checked At
-             * Format: date-time
-             */
-            checked_at: string;
-        };
-        /**
-         * DagsterRunFailuresResponse
-         * @description ``GET /v1/ops/dagster/run-failures`` response.
-         */
-        DagsterRunFailuresResponse: {
-            data: components["schemas"]["DagsterRunFailuresData"];
-            meta: components["schemas"]["DagsterResponseMeta"];
-        };
-        /**
-         * DagsterRunSummary
-         * @description Recent Dagster run summary.
-         */
-        DagsterRunSummary: {
-            /** End Time */
-            end_time?: number | null;
-            /** Job Name */
-            job_name?: string | null;
-            /** Run Id */
-            run_id: string;
-            /** Start Time */
-            start_time?: number | null;
-            /** Status */
-            status: string;
-            /** Tags */
-            tags: {
-                [key: string]: string;
-            };
-            /** Update Time */
-            update_time?: number | null;
-        };
-        /**
-         * DagsterSchedule
-         * @description Dagster schedule summary.
-         */
-        DagsterSchedule: {
-            /** Cron Schedule */
-            cron_schedule?: string | null;
-            /** Execution Timezone */
-            execution_timezone?: string | null;
-            /** Name */
-            name: string;
-            /** Next Tick At */
-            next_tick_at?: number | null;
-            /**
-             * Overdue
-             * @default false
-             */
-            overdue: boolean;
-            /** Recent Ticks */
-            recent_ticks?: components["schemas"]["DagsterInstigationTick"][];
-            /** Status */
-            status?: string | null;
-        };
-        /**
-         * DagsterSensor
-         * @description Dagster sensor summary.
-         */
-        DagsterSensor: {
-            /** Name */
-            name: string;
-            /** Recent Ticks */
-            recent_ticks?: components["schemas"]["DagsterInstigationTick"][];
-            /** Status */
-            status?: string | null;
-        };
-        /**
-         * DagsterSummaryData
-         * @description ``GET /v1/ops/dagster/summary`` data.
-         */
-        DagsterSummaryData: {
-            /** Asset Count */
-            asset_count: number;
-            /**
-             * Checked At
-             * Format: date-time
-             */
-            checked_at: string;
-            /** Daemons */
-            daemons?: components["schemas"]["DagsterDaemonStatus"][];
-            /** Dagster Url */
-            dagster_url: string;
-            /** Errors */
-            errors?: string[];
-            /** Graphql Url */
-            graphql_url: string;
-            /** Job Count */
-            job_count: number;
-            /** Recent Runs */
-            recent_runs: components["schemas"]["DagsterRunSummary"][];
-            /** Repositories */
-            repositories: components["schemas"]["DagsterRepository"][];
-            /** Repository Count */
-            repository_count: number;
-            /** Run Counts */
-            run_counts: {
-                [key: string]: number;
-            };
-            /** Schedule Count */
-            schedule_count: number;
-            /** Sensor Count */
-            sensor_count: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "unavailable" | "error";
-            /** Version */
-            version?: string | null;
-        };
-        /**
-         * DagsterSummaryResponse
-         * @description ``GET /v1/ops/dagster/summary`` response.
-         */
-        DagsterSummaryResponse: {
-            data: components["schemas"]["DagsterSummaryData"];
-            meta: components["schemas"]["DagsterResponseMeta"];
-        };
         /** DatasetHistoryInput */
         DatasetHistoryInput: {
             /** Cursor */
@@ -4154,76 +3617,6 @@ export interface components {
             role?: string | null;
             /** Supported */
             supported: boolean;
-        };
-        /** Envelope[ActionOutcome] */
-        Envelope_ActionOutcome_: {
-            data: components["schemas"]["ActionOutcome"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[Capabilities] */
-        Envelope_Capabilities_: {
-            data: components["schemas"]["Capabilities"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[LivePollData] */
-        Envelope_LivePollData_: {
-            data: components["schemas"]["LivePollData"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[LiveTicket] */
-        Envelope_LiveTicket_: {
-            data: components["schemas"]["LiveTicket"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsDagsterCatalog] */
-        Envelope_OpsDagsterCatalog_: {
-            data: components["schemas"]["OpsDagsterCatalog"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsDatasetList] */
-        Envelope_OpsDatasetList_: {
-            data: components["schemas"]["OpsDatasetList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsFailureDetail] */
-        Envelope_OpsFailureDetail_: {
-            data: components["schemas"]["OpsFailureDetail"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsFailureList] */
-        Envelope_OpsFailureList_: {
-            data: components["schemas"]["OpsFailureList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsJobDetail] */
-        Envelope_OpsJobDetail_: {
-            data: components["schemas"]["OpsJobDetail"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsOverviewData] */
-        Envelope_OpsOverviewData_: {
-            data: components["schemas"]["OpsOverviewData"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsRunDetail] */
-        Envelope_OpsRunDetail_: {
-            data: components["schemas"]["OpsRunDetail"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsRunEventList] */
-        Envelope_OpsRunEventList_: {
-            data: components["schemas"]["OpsRunEventList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsRunList] */
-        Envelope_OpsRunList_: {
-            data: components["schemas"]["OpsRunList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsScheduleList] */
-        Envelope_OpsScheduleList_: {
-            data: components["schemas"]["OpsScheduleList"];
-            meta: components["schemas"]["OpsMeta"];
         };
         /**
          * EpostServerFetchRequest
@@ -4764,83 +4157,6 @@ export interface components {
         LegacyErrorEnvelope: {
             response: components["schemas"]["LegacyErrorBody"];
         };
-        /**
-         * LiveEvent
-         * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
-         */
-        LiveEvent: {
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
-            /** Data Ref */
-            data_ref?: string | null;
-            /** Key */
-            key: string;
-            /** Kind */
-            kind: string;
-            /** Seq */
-            seq: string | null;
-            /** Sub Ids */
-            sub_ids: string[];
-            /** Topic */
-            topic: string;
-            /** Ts */
-            ts: string;
-            /**
-             * Type
-             * @default event
-             * @constant
-             */
-            type: "event";
-            /**
-             * V
-             * @default 1
-             */
-            v: number;
-        };
-        /**
-         * LivePollData
-         * @description `GET {ops}/live/events` 응답 `data`(§5.10).
-         */
-        LivePollData: {
-            /** Delivered Through */
-            delivered_through: {
-                [key: string]: string;
-            };
-            /** Events */
-            events: components["schemas"]["LiveEvent"][];
-            /** Ledger Id */
-            ledger_id: string;
-            /** Resets */
-            resets: components["schemas"]["LiveResetItem"][];
-        };
-        /** LiveResetItem */
-        LiveResetItem: {
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "window_exceeded" | "backpressure";
-            /** Sub Id */
-            sub_id: string;
-        };
-        /**
-         * LiveTicket
-         * @description `POST {ops}/live/ticket` 응답 `data`.
-         */
-        LiveTicket: {
-            /** Expires At */
-            expires_at: string;
-            /**
-             * Protocol
-             * @default kt-ops-live.v1
-             * @constant
-             */
-            protocol: "kt-ops-live.v1";
-            /** Ticket */
-            ticket: string;
-        };
         /** LoadJobStatus */
         LoadJobStatus: {
             /** Current Stage */
@@ -5021,6 +4337,35 @@ export interface components {
              */
             tokens: string[];
         };
+        /**
+         * OpsActionOutcome
+         * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
+         */
+        OpsActionOutcome: {
+            /** Action */
+            action: string;
+            /** Action Id */
+            action_id: string;
+            /** Effect */
+            effect?: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
+            target: components["schemas"]["OpsActionTarget"];
+        };
+        /** OpsActionTarget */
+        OpsActionTarget: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+        };
         /** OpsAlertDelivery */
         OpsAlertDelivery: {
             /** At */
@@ -5034,6 +4379,30 @@ export interface components {
              * @enum {string}
              */
             status: "sent" | "failed" | "suppressed" | "disabled" | "pending";
+        };
+        /**
+         * OpsAllowedAction
+         * @description 서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.
+         */
+        OpsAllowedAction: {
+            /** Action */
+            action: string;
+            /** Confirm Phrase */
+            confirm_phrase?: string | null;
+            /** Disabled Reason */
+            disabled_reason?: string | null;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** Label Key */
+            label_key?: string | null;
+            /**
+             * Tier
+             * @enum {integer}
+             */
+            tier: 0 | 1 | 2 | 3;
         };
         /** OpsArtifact */
         OpsArtifact: {
@@ -5102,6 +4471,21 @@ export interface components {
             /** State */
             state: string;
         };
+        /** OpsCapabilities */
+        OpsCapabilities: {
+            /** Actions */
+            actions: string[];
+            /** Capabilities */
+            capabilities: string[];
+            /**
+             * Ops Contract
+             * @default 1
+             * @constant
+             */
+            ops_contract: 1;
+            /** Topics */
+            topics: string[];
+        };
         /** OpsCatalogJob */
         OpsCatalogJob: {
             /** Job Key */
@@ -5158,7 +4542,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Allowed Actions */
-            allowed_actions?: components["schemas"]["AllowedAction"][];
+            allowed_actions?: components["schemas"]["OpsAllowedAction"][];
             /** Completeness */
             completeness?: {
                 [key: string]: unknown;
@@ -5211,6 +4595,76 @@ export interface components {
              */
             status: "ok" | "stale" | "unavailable";
         };
+        /** OpsEnvelope[OpsActionOutcome] */
+        OpsEnvelope_OpsActionOutcome_: {
+            data: components["schemas"]["OpsActionOutcome"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCapabilities] */
+        OpsEnvelope_OpsCapabilities_: {
+            data: components["schemas"]["OpsCapabilities"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsDagsterCatalog] */
+        OpsEnvelope_OpsDagsterCatalog_: {
+            data: components["schemas"]["OpsDagsterCatalog"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsDatasetList] */
+        OpsEnvelope_OpsDatasetList_: {
+            data: components["schemas"]["OpsDatasetList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsFailureDetail] */
+        OpsEnvelope_OpsFailureDetail_: {
+            data: components["schemas"]["OpsFailureDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsFailureList] */
+        OpsEnvelope_OpsFailureList_: {
+            data: components["schemas"]["OpsFailureList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsJobDetail] */
+        OpsEnvelope_OpsJobDetail_: {
+            data: components["schemas"]["OpsJobDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsLivePollData] */
+        OpsEnvelope_OpsLivePollData_: {
+            data: components["schemas"]["OpsLivePollData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsLiveTicket] */
+        OpsEnvelope_OpsLiveTicket_: {
+            data: components["schemas"]["OpsLiveTicket"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsOverviewData] */
+        OpsEnvelope_OpsOverviewData_: {
+            data: components["schemas"]["OpsOverviewData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunDetail] */
+        OpsEnvelope_OpsRunDetail_: {
+            data: components["schemas"]["OpsRunDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunEventList] */
+        OpsEnvelope_OpsRunEventList_: {
+            data: components["schemas"]["OpsRunEventList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunList] */
+        OpsEnvelope_OpsRunList_: {
+            data: components["schemas"]["OpsRunList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsScheduleList] */
+        OpsEnvelope_OpsScheduleList_: {
+            data: components["schemas"]["OpsScheduleList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsFailureAck */
         OpsFailureAck: {
             /** At */
@@ -5244,7 +4698,7 @@ export interface components {
         OpsFailureSignature: {
             ack?: components["schemas"]["OpsFailureAck"] | null;
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** Count 24H */
             count_24h: number;
             /** Count Total */
@@ -5283,7 +4737,7 @@ export interface components {
         /** OpsJobDetail */
         OpsJobDetail: {
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** Assets */
             assets: {
                 [key: string]: unknown;
@@ -5339,6 +4793,83 @@ export interface components {
             success_rate?: number | null;
         };
         /**
+         * OpsLiveEvent
+         * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
+         */
+        OpsLiveEvent: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Data Ref */
+            data_ref?: string | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Seq */
+            seq: string | null;
+            /** Sub Ids */
+            sub_ids: string[];
+            /** Topic */
+            topic: string;
+            /** Ts */
+            ts: string;
+            /**
+             * Type
+             * @default event
+             * @constant
+             */
+            type: "event";
+            /**
+             * V
+             * @default 1
+             */
+            v: number;
+        };
+        /**
+         * OpsLivePollData
+         * @description `GET {ops}/live/events` 응답 `data`(§5.10).
+         */
+        OpsLivePollData: {
+            /** Delivered Through */
+            delivered_through: {
+                [key: string]: string;
+            };
+            /** Events */
+            events: components["schemas"]["OpsLiveEvent"][];
+            /** Ledger Id */
+            ledger_id: string;
+            /** Resets */
+            resets: components["schemas"]["OpsLiveResetItem"][];
+        };
+        /** OpsLiveResetItem */
+        OpsLiveResetItem: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "window_exceeded" | "backpressure";
+            /** Sub Id */
+            sub_id: string;
+        };
+        /**
+         * OpsLiveTicket
+         * @description `POST {ops}/live/ticket` 응답 `data`.
+         */
+        OpsLiveTicket: {
+            /** Expires At */
+            expires_at: string;
+            /**
+             * Protocol
+             * @default kt-ops-live.v1
+             * @constant
+             */
+            protocol: "kt-ops-live.v1";
+            /** Ticket */
+            ticket: string;
+        };
+        /**
          * OpsMeta
          * @description S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).
          *
@@ -5353,11 +4884,11 @@ export interface components {
             ledger_id?: string | null;
             /** Live Cursor */
             live_cursor?: string | null;
-            page?: components["schemas"]["PageMeta"] | null;
+            page?: components["schemas"]["OpsPageMeta"] | null;
             /** Request Id */
             request_id: string;
             /** Sources */
-            sources?: components["schemas"]["SourceStatus"][] | null;
+            sources?: components["schemas"]["OpsSourceStatus"][] | null;
         };
         /** OpsOverviewAction */
         OpsOverviewAction: {
@@ -5374,7 +4905,7 @@ export interface components {
              * @enum {string}
              */
             result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
-            target: components["schemas"]["ActionTarget"];
+            target: components["schemas"]["OpsActionTarget"];
         };
         /** OpsOverviewData */
         OpsOverviewData: {
@@ -5405,6 +4936,15 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** OpsPageMeta */
+        OpsPageMeta: {
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total?: number | null;
+        };
         /**
          * OpsProblem
          * @description M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).
@@ -5417,7 +4957,7 @@ export interface components {
             /** Detail */
             detail?: string | null;
             /** Errors */
-            errors?: components["schemas"]["ProblemFieldError"][];
+            errors?: components["schemas"]["OpsProblemFieldError"][];
             /** Request Id */
             request_id: string;
             /** Result */
@@ -5433,6 +4973,13 @@ export interface components {
             type: string;
         } & {
             [key: string]: unknown;
+        };
+        /** OpsProblemFieldError */
+        OpsProblemFieldError: {
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
         };
         /** OpsRun */
         OpsRun: {
@@ -5476,7 +5023,7 @@ export interface components {
         /** OpsRunDetail */
         OpsRunDetail: {
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** @description geo 추가 */
             backup_artifact?: components["schemas"]["OpsBackupArtifact"] | null;
             /**
@@ -5606,7 +5153,7 @@ export interface components {
         /** OpsScheduleItem */
         OpsScheduleItem: {
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** Code Location */
             code_location?: string | null;
             /** Cron */
@@ -5633,6 +5180,8 @@ export interface components {
             name: string;
             /** Next Tick At */
             next_tick_at?: string | null;
+            /** Repository */
+            repository?: string | null;
             /** Src Ver */
             src_ver: string;
             /**
@@ -5647,6 +5196,23 @@ export interface components {
         OpsScheduleList: {
             /** Items */
             items: components["schemas"]["OpsScheduleItem"][];
+        };
+        /**
+         * OpsSourceStatus
+         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
+         */
+        OpsSourceStatus: {
+            /** Checked At */
+            checked_at: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "unavailable";
         };
         /** OpsStep */
         OpsStep: {
@@ -5692,15 +5258,6 @@ export interface components {
             run_id?: string | null;
             /** Status */
             status: string;
-        };
-        /** PageMeta */
-        PageMeta: {
-            /** Next Cursor */
-            next_cursor?: string | null;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total?: number | null;
         };
         /** PgStatStatementSnapshot */
         PgStatStatementSnapshot: {
@@ -5855,13 +5412,6 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
-        };
-        /** ProblemFieldError */
-        ProblemFieldError: {
-            /** Field */
-            field: string;
-            /** Message */
-            message: string;
         };
         /** PublicApiKeyCreateRequest */
         PublicApiKeyCreateRequest: {
@@ -8163,23 +7713,6 @@ export interface components {
              * @default 0
              */
             reclaimable_bytes: number;
-        };
-        /**
-         * SourceStatus
-         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
-         */
-        SourceStatus: {
-            /** Checked At */
-            checked_at: string;
-            /** Name */
-            name: string;
-            /** Reason */
-            reason?: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "stale" | "unavailable";
         };
         /** SppnMakareaContext */
         SppnMakareaContext: {
@@ -12298,7 +11831,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Accepted */
@@ -12307,7 +11840,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -12369,7 +11902,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -12420,7 +11953,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -12479,7 +12012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_Capabilities_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCapabilities_"];
                 };
             };
             /** @description Forbidden */
@@ -12509,7 +12042,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsDagsterCatalog_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsDagsterCatalog_"];
                 };
             };
             /** @description Forbidden */
@@ -12541,7 +12074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsJobDetail_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsJobDetail_"];
                 };
             };
             /** @description Forbidden */
@@ -12595,7 +12128,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsRunList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunList_"];
                 };
             };
             /** @description Forbidden */
@@ -12637,7 +12170,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsRunDetail_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunDetail_"];
                 };
             };
             /** @description Forbidden */
@@ -12694,7 +12227,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsRunEventList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunEventList_"];
                 };
             };
             /** @description Forbidden */
@@ -12744,7 +12277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsScheduleList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsScheduleList_"];
                 };
             };
             /** @description Forbidden */
@@ -12774,7 +12307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsDatasetList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsDatasetList_"];
                 };
             };
             /** @description Forbidden */
@@ -12809,7 +12342,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsFailureList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsFailureList_"];
                 };
             };
             /** @description Forbidden */
@@ -12851,7 +12384,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsFailureDetail_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsFailureDetail_"];
                 };
             };
             /** @description Forbidden */
@@ -12885,171 +12418,6 @@ export interface operations {
             };
         };
     };
-    get_dagster_run_failures_v1_ops_legacy_dagster_run_failures_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                /** @description true이면 이미 확인(ack)된 알림도 포함한다. */
-                include_acknowledged?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DagsterRunFailuresResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_dagster_run_detail_v1_ops_legacy_dagster_runs__run_id__get: {
-        parameters: {
-            query?: {
-                page_size?: number;
-                /** @description event log cursor. 미지정이면 처음부터 조회한다. */
-                after?: string | null;
-            };
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DagsterRunDetailResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    acknowledge_dagster_run_failure_v1_ops_legacy_dagster_runs__run_id__ack_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DagsterRunFailureAckResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    control_dagster_run_v1_ops_legacy_dagster_runs__run_id__action_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DagsterRunActionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DagsterRunActionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_dagster_summary_v1_ops_legacy_dagster_summary_get: {
-        parameters: {
-            query?: {
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DagsterSummaryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     ops_live_events_v1_ops_live_events_get: {
         parameters: {
             query?: {
@@ -13068,7 +12436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_LivePollData_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsLivePollData_"];
                 };
             };
             /** @description Forbidden */
@@ -13108,7 +12476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_LiveTicket_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsLiveTicket_"];
                 };
             };
             /** @description Forbidden */
@@ -13148,7 +12516,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsOverviewData_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsOverviewData_"];
                 };
             };
             /** @description Forbidden */

@@ -8,7 +8,6 @@ the job is validated at the M1 deploy gate (T-290b).
 from __future__ import annotations
 
 from kortravelgeo_dagster.backup import (
-    notify_run_failure_sensor,
     run_due_scheduled_backup_op,
     scheduled_backup_run_due_job,
     scheduled_backup_schedule,
@@ -42,7 +41,6 @@ def test_code_location_loads_scheduled_backup_onramp() -> None:
     assert defs.get_job_def("scheduled_backup_run_due").name == "scheduled_backup_run_due"
     assert scheduled_backup_run_due_job.name == "scheduled_backup_run_due"
     assert scheduled_backup_schedule.name == "scheduled_backup"
-    assert notify_run_failure_sensor.name == "run_failure_sensor"
 
 
 # D4 (dagster-shared plan): every instigator's on/off state is declared in code. The shared
@@ -54,7 +52,6 @@ _DECLARED_INSTIGATOR_STATUS = {
     "scheduled_backup": "RUNNING",
     "backup_retention_janitor_daily": "RUNNING",
     "backup_restore_drill_daily": "STOPPED",
-    "run_failure_sensor": "RUNNING",
     "geo_infrastructure_retry_backup_verify": "RUNNING",
 }
 
@@ -108,13 +105,6 @@ def test_maintenance_statement_ceiling_covers_the_mv_refresh_run_cap() -> None:
 
 def test_long_run_tag_is_twenty_four_hours() -> None:
     assert LONG_RUN_TAGS == {"dagster/max_runtime": "86400"}
-
-
-def test_run_failure_sensor_monitors_only_this_code_location() -> None:
-    # On the shared instance monitor_all_code_locations=True would persist other projects'
-    # run failures into geo's ops.run_failure_alerts. Omitting monitored_jobs already means
-    # "every job in this code location" (Dagster matches the run's location+repository).
-    assert notify_run_failure_sensor._monitor_all_code_locations is False
 
 
 def test_op_name_differs_from_job_name() -> None:

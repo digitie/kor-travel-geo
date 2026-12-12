@@ -8,7 +8,7 @@ const navLinks = [
   { label: ADMIN_PAGES.home.title, heading: adminPageHeading(ADMIN_PAGES.home.title) },
   ...ADMIN_NAV_GROUPS.flatMap((group) =>
     group.keys.map((key) => ({
-      label: ADMIN_PAGES[key].title,
+      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
       heading: adminPageHeading(ADMIN_PAGES[key].title)
     }))
   )

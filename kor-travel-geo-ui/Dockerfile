@@ -34,13 +34,13 @@ ENV HOME=/home/node \
     NPM_CONFIG_CACHE=/home/node/.npm \
     XDG_CACHE_HOME=/home/node/.cache
 
-COPY --from=deps /app/package.json /app/package-lock.json /app/.npmrc ./
+COPY --from=deps --chmod=0644 /app/package.json /app/package-lock.json /app/.npmrc ./
 # UI 소스만 바뀌면 잠금 파일로 설치한 런타임 의존성 레이어를 재사용한다.
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/.next ./.next
 
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/next.config.mjs ./
+COPY --from=builder --chmod=0644 /app/next.config.mjs ./
 # 권한 조정은 새 이미지의 생성 산출물/cache에만 적용한다.
 RUN mkdir -p /app/.next/cache /home/node/.npm /home/node/.cache \
     && chown node:node /app/.next/cache /home/node/.npm /home/node/.cache

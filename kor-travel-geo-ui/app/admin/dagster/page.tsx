@@ -1,41 +1,7 @@
-import type { Metadata } from "next";
-
-import { DagsterEmbed } from "@/components/admin/DagsterEmbed";
-import { DagsterPanel } from "@/components/admin/DagsterPanel";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { redirect } from "next/navigation";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
-import { resolveDagsterPublicUrl } from "@/lib/runtime-config";
 
-export const metadata: Metadata = {
-  title: ADMIN_PAGES.dagster.title,
-  description: ADMIN_PAGES.dagster.description
-};
-
-// Read the runtime KTG_DAGSTER_PUBLIC_URL per request (not baked at build time).
-export const dynamic = "force-dynamic";
-
-function managerOrigin(): string | null {
-  const value = process.env.KTG_DOCKER_MANAGER_UI_URL;
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
-      ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-export default function DagsterPage() {
-  const dagsterUrl = resolveDagsterPublicUrl();
-  return (
-    <>
-      <PageHeader
-        title={ADMIN_PAGES.dagster.title}
-        description={ADMIN_PAGES.dagster.description}
-      />
-      <DagsterPanel managerOrigin={managerOrigin()} />
-      <DagsterEmbed url={dagsterUrl} />
-    </>
-  );
+/** 옛 Dagster 화면(iframe·legacy 프록시)은 퇴역했다 — 공용 운영 콘솔의 Dagster 카탈로그로 보낸다. */
+export default function LegacyDagsterPage() {
+  redirect(ADMIN_PAGES.opsDagster.path);
 }

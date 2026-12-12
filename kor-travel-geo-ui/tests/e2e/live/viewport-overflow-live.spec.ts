@@ -17,7 +17,8 @@ import { loginLiveAdminPage } from "./_live";
 const ROUTES = [
   "/admin/source-files",
   "/admin/files",
-  "/admin/ops",
+  "/admin/ops/x/history",
+  "/admin/ops/dagster",
   "/admin/backups",
   "/admin/consistency"
 ];

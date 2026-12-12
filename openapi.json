@@ -1,85 +1,6 @@
 {
   "components": {
     "schemas": {
-      "ActionOutcome": {
-        "additionalProperties": false,
-        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "action_id": {
-            "title": "Action Id",
-            "type": "string"
-          },
-          "effect": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effect"
-          },
-          "reason_code": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason Code"
-          },
-          "result": {
-            "enum": [
-              "accepted",
-              "unchanged",
-              "blocked",
-              "unknown",
-              "rejected"
-            ],
-            "title": "Result",
-            "type": "string"
-          },
-          "target": {
-            "$ref": "#/components/schemas/ActionTarget"
-          }
-        },
-        "required": [
-          "action_id",
-          "action",
-          "target",
-          "result"
-        ],
-        "title": "ActionOutcome",
-        "type": "object"
-      },
-      "ActionTarget": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id"
-        ],
-        "title": "ActionTarget",
-        "type": "object"
-      },
       "AddressStructure": {
         "additionalProperties": false,
         "description": "Structured address fields using vworld-compatible names.",
@@ -401,66 +322,6 @@
           "outcome"
         ],
         "title": "AdminAuthEventRequest",
-        "type": "object"
-      },
-      "AllowedAction": {
-        "additionalProperties": false,
-        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "confirm_phrase": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confirm Phrase"
-          },
-          "disabled_reason": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Disabled Reason"
-          },
-          "label_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label Key"
-          },
-          "tier": {
-            "enum": [
-              0,
-              1,
-              2,
-              3
-            ],
-            "title": "Tier",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "action",
-          "tier"
-        ],
-        "title": "AllowedAction",
         "type": "object"
       },
       "AuditEvent": {
@@ -1810,45 +1671,6 @@
         "title": "CandidateV2",
         "type": "object"
       },
-      "Capabilities": {
-        "additionalProperties": false,
-        "properties": {
-          "actions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Actions",
-            "type": "array"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
-          "ops_contract": {
-            "const": 1,
-            "default": 1,
-            "title": "Ops Contract",
-            "type": "integer"
-          },
-          "topics": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Topics",
-            "type": "array"
-          }
-        },
-        "required": [
-          "capabilities",
-          "topics",
-          "actions"
-        ],
-        "title": "Capabilities",
-        "type": "object"
-      },
       "ConsistencyBulkDecisionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3021,1056 +2843,6 @@
         "title": "ConsistencyValidationInput",
         "type": "object"
       },
-      "DagsterAssetGroup": {
-        "additionalProperties": false,
-        "description": "Dagster asset group summary.",
-        "properties": {
-          "asset_count": {
-            "minimum": 0.0,
-            "title": "Asset Count",
-            "type": "integer"
-          },
-          "assets": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Assets",
-            "type": "array"
-          },
-          "group_name": {
-            "title": "Group Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "group_name",
-          "asset_count",
-          "assets"
-        ],
-        "title": "DagsterAssetGroup",
-        "type": "object"
-      },
-      "DagsterBackupArtifact": {
-        "additionalProperties": false,
-        "description": "Backup artifact linked to a Dagster ``db_backup`` run.",
-        "properties": {
-          "artifact_id": {
-            "title": "Artifact Id",
-            "type": "string"
-          },
-          "display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "download_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Download Url"
-          },
-          "size_bytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size Bytes"
-          },
-          "state": {
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "artifact_id",
-          "state"
-        ],
-        "title": "DagsterBackupArtifact",
-        "type": "object"
-      },
-      "DagsterDaemonStatus": {
-        "additionalProperties": false,
-        "description": "Dagster 데몬이 보고한 최근 heartbeat 상태.",
-        "properties": {
-          "daemon_type": {
-            "title": "Daemon Type",
-            "type": "string"
-          },
-          "error_classes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Error Classes",
-            "type": "array"
-          },
-          "healthy": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Healthy"
-          },
-          "last_heartbeat_time": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Heartbeat Time"
-          },
-          "required": {
-            "title": "Required",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "daemon_type",
-          "required"
-        ],
-        "title": "DagsterDaemonStatus",
-        "type": "object"
-      },
-      "DagsterGraphqlError": {
-        "additionalProperties": false,
-        "description": "Dagster GraphQL PythonError summary.",
-        "properties": {
-          "class_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Class Name"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "stack": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Stack",
-            "type": "array"
-          }
-        },
-        "title": "DagsterGraphqlError",
-        "type": "object"
-      },
-      "DagsterInstigationTick": {
-        "additionalProperties": false,
-        "description": "Dagster schedule/sensor tick summary.",
-        "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cursor"
-          },
-          "end_timestamp": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "End Timestamp"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DagsterGraphqlError"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "run_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Run Ids",
-            "type": "array"
-          },
-          "run_keys": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Run Keys",
-            "type": "array"
-          },
-          "skip_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Skip Reason"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "tick_id": {
-            "title": "Tick Id",
-            "type": "string"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "number"
-          }
-        },
-        "required": [
-          "tick_id",
-          "status",
-          "timestamp"
-        ],
-        "title": "DagsterInstigationTick",
-        "type": "object"
-      },
-      "DagsterJob": {
-        "additionalProperties": false,
-        "description": "Dagster job/pipeline summary.",
-        "properties": {
-          "is_job": {
-            "title": "Is Job",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "is_job"
-        ],
-        "title": "DagsterJob",
-        "type": "object"
-      },
-      "DagsterRepository": {
-        "additionalProperties": false,
-        "description": "Dagster code location/repository summary.",
-        "properties": {
-          "asset_count": {
-            "minimum": 0.0,
-            "title": "Asset Count",
-            "type": "integer"
-          },
-          "asset_groups": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterAssetGroup"
-            },
-            "title": "Asset Groups",
-            "type": "array"
-          },
-          "jobs": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterJob"
-            },
-            "title": "Jobs",
-            "type": "array"
-          },
-          "location_name": {
-            "title": "Location Name",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "schedules": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterSchedule"
-            },
-            "title": "Schedules",
-            "type": "array"
-          },
-          "sensors": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterSensor"
-            },
-            "title": "Sensors",
-            "type": "array"
-          }
-        },
-        "required": [
-          "name",
-          "location_name",
-          "jobs",
-          "schedules",
-          "sensors",
-          "asset_count",
-          "asset_groups"
-        ],
-        "title": "DagsterRepository",
-        "type": "object"
-      },
-      "DagsterResponseMeta": {
-        "additionalProperties": false,
-        "description": "Small response metadata block for Dagster proxy reads.",
-        "properties": {
-          "duration_ms": {
-            "minimum": 0.0,
-            "title": "Duration Ms",
-            "type": "number"
-          }
-        },
-        "required": [
-          "duration_ms"
-        ],
-        "title": "DagsterResponseMeta",
-        "type": "object"
-      },
-      "DagsterRunActionRequest": {
-        "additionalProperties": false,
-        "description": "관리 화면에서 요청한 실행 제어.",
-        "properties": {
-          "action": {
-            "enum": [
-              "force-cancel",
-              "reexecute"
-            ],
-            "title": "Action",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action"
-        ],
-        "title": "DagsterRunActionRequest",
-        "type": "object"
-      },
-      "DagsterRunActionResponse": {
-        "additionalProperties": false,
-        "description": "Dagster가 받아들인 실행 제어와 확인할 대상 실행.",
-        "properties": {
-          "action": {
-            "enum": [
-              "force-cancel",
-              "reexecute"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action",
-          "run_id"
-        ],
-        "title": "DagsterRunActionResponse",
-        "type": "object"
-      },
-      "DagsterRunDetailData": {
-        "additionalProperties": false,
-        "description": "``GET /v1/ops/dagster/runs/{run_id}`` data.",
-        "properties": {
-          "allowed_actions": {
-            "items": {
-              "enum": [
-                "force-cancel",
-                "reexecute"
-              ],
-              "type": "string"
-            },
-            "title": "Allowed Actions",
-            "type": "array"
-          },
-          "backup_artifact": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DagsterBackupArtifact"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "checked_at": {
-            "format": "date-time",
-            "title": "Checked At",
-            "type": "string"
-          },
-          "dagster_url": {
-            "title": "Dagster Url",
-            "type": "string"
-          },
-          "errors": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Errors",
-            "type": "array"
-          },
-          "event_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Cursor"
-          },
-          "event_has_more": {
-            "default": false,
-            "title": "Event Has More",
-            "type": "boolean"
-          },
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterRunEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "failure_alert": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DagsterRunFailureAlert"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "graphql_url": {
-            "title": "Graphql Url",
-            "type": "string"
-          },
-          "run": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DagsterRunSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "not_found",
-              "unavailable",
-              "error"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "dagster_url",
-          "graphql_url",
-          "checked_at"
-        ],
-        "title": "DagsterRunDetailData",
-        "type": "object"
-      },
-      "DagsterRunDetailResponse": {
-        "additionalProperties": false,
-        "description": "``GET /v1/ops/dagster/runs/{run_id}`` response.",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DagsterRunDetailData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/DagsterResponseMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "DagsterRunDetailResponse",
-        "type": "object"
-      },
-      "DagsterRunEvent": {
-        "additionalProperties": false,
-        "description": "Dagster run event/failure summary.",
-        "properties": {
-          "dagster_event_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dagster Event Type"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DagsterGraphqlError"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "level": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Level"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "step_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step Id"
-          },
-          "timestamp": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timestamp"
-          }
-        },
-        "required": [
-          "event_type"
-        ],
-        "title": "DagsterRunEvent",
-        "type": "object"
-      },
-      "DagsterRunFailureAckResponse": {
-        "additionalProperties": false,
-        "description": "``POST /v1/ops/dagster/runs/{run_id}/ack`` response.",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DagsterRunFailureAlert"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/DagsterResponseMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "DagsterRunFailureAckResponse",
-        "type": "object"
-      },
-      "DagsterRunFailureAlert": {
-        "additionalProperties": false,
-        "description": "Persisted Dagster run-failure alert (``ops.run_failure_alerts``, T-290h).\n\nWritten by the Dagster ``run_failure_sensor`` through the ``client`` resource\nand surfaced read-only on run detail / the recent-failures list. Carries only\nbounded fields (the failure ``error_code`` = error class name, never the raw\nfailure message — dagster-boundary §5).",
-        "properties": {
-          "acknowledged_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acknowledged At"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          },
-          "job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Id"
-          },
-          "job_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Kind"
-          },
-          "job_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Name"
-          },
-          "recorded_at": {
-            "format": "date-time",
-            "title": "Recorded At",
-            "type": "string"
-          },
-          "run_failed_at": {
-            "format": "date-time",
-            "title": "Run Failed At",
-            "type": "string"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "run_id",
-          "status",
-          "run_failed_at",
-          "recorded_at"
-        ],
-        "title": "DagsterRunFailureAlert",
-        "type": "object"
-      },
-      "DagsterRunFailuresData": {
-        "additionalProperties": false,
-        "description": "``GET /v1/ops/dagster/run-failures`` data (recent, unacknowledged first).",
-        "properties": {
-          "alerts": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterRunFailureAlert"
-            },
-            "title": "Alerts",
-            "type": "array"
-          },
-          "checked_at": {
-            "format": "date-time",
-            "title": "Checked At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "checked_at"
-        ],
-        "title": "DagsterRunFailuresData",
-        "type": "object"
-      },
-      "DagsterRunFailuresResponse": {
-        "additionalProperties": false,
-        "description": "``GET /v1/ops/dagster/run-failures`` response.",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DagsterRunFailuresData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/DagsterResponseMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "DagsterRunFailuresResponse",
-        "type": "object"
-      },
-      "DagsterRunSummary": {
-        "additionalProperties": false,
-        "description": "Recent Dagster run summary.",
-        "properties": {
-          "end_time": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "End Time"
-          },
-          "job_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Name"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "start_time": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Time"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "tags": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "object"
-          },
-          "update_time": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Update Time"
-          }
-        },
-        "required": [
-          "run_id",
-          "status",
-          "tags"
-        ],
-        "title": "DagsterRunSummary",
-        "type": "object"
-      },
-      "DagsterSchedule": {
-        "additionalProperties": false,
-        "description": "Dagster schedule summary.",
-        "properties": {
-          "cron_schedule": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cron Schedule"
-          },
-          "execution_timezone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Execution Timezone"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "next_tick_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Tick At"
-          },
-          "overdue": {
-            "default": false,
-            "title": "Overdue",
-            "type": "boolean"
-          },
-          "recent_ticks": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterInstigationTick"
-            },
-            "title": "Recent Ticks",
-            "type": "array"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "DagsterSchedule",
-        "type": "object"
-      },
-      "DagsterSensor": {
-        "additionalProperties": false,
-        "description": "Dagster sensor summary.",
-        "properties": {
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "recent_ticks": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterInstigationTick"
-            },
-            "title": "Recent Ticks",
-            "type": "array"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "DagsterSensor",
-        "type": "object"
-      },
-      "DagsterSummaryData": {
-        "additionalProperties": false,
-        "description": "``GET /v1/ops/dagster/summary`` data.",
-        "properties": {
-          "asset_count": {
-            "minimum": 0.0,
-            "title": "Asset Count",
-            "type": "integer"
-          },
-          "checked_at": {
-            "format": "date-time",
-            "title": "Checked At",
-            "type": "string"
-          },
-          "daemons": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterDaemonStatus"
-            },
-            "title": "Daemons",
-            "type": "array"
-          },
-          "dagster_url": {
-            "title": "Dagster Url",
-            "type": "string"
-          },
-          "errors": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Errors",
-            "type": "array"
-          },
-          "graphql_url": {
-            "title": "Graphql Url",
-            "type": "string"
-          },
-          "job_count": {
-            "minimum": 0.0,
-            "title": "Job Count",
-            "type": "integer"
-          },
-          "recent_runs": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterRunSummary"
-            },
-            "title": "Recent Runs",
-            "type": "array"
-          },
-          "repositories": {
-            "items": {
-              "$ref": "#/components/schemas/DagsterRepository"
-            },
-            "title": "Repositories",
-            "type": "array"
-          },
-          "repository_count": {
-            "minimum": 0.0,
-            "title": "Repository Count",
-            "type": "integer"
-          },
-          "run_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Run Counts",
-            "type": "object"
-          },
-          "schedule_count": {
-            "minimum": 0.0,
-            "title": "Schedule Count",
-            "type": "integer"
-          },
-          "sensor_count": {
-            "minimum": 0.0,
-            "title": "Sensor Count",
-            "type": "integer"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "unavailable",
-              "error"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "status",
-          "dagster_url",
-          "graphql_url",
-          "checked_at",
-          "repository_count",
-          "job_count",
-          "asset_count",
-          "schedule_count",
-          "sensor_count",
-          "run_counts",
-          "repositories",
-          "recent_runs"
-        ],
-        "title": "DagsterSummaryData",
-        "type": "object"
-      },
-      "DagsterSummaryResponse": {
-        "additionalProperties": false,
-        "description": "``GET /v1/ops/dagster/summary`` response.",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DagsterSummaryData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/DagsterResponseMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "DagsterSummaryResponse",
-        "type": "object"
-      },
       "DatasetHistoryInput": {
         "additionalProperties": false,
         "properties": {
@@ -4609,244 +3381,6 @@
           "checked_at"
         ],
         "title": "DbLifecycleCapabilities",
-        "type": "object"
-      },
-      "Envelope_ActionOutcome_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ActionOutcome"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[ActionOutcome]",
-        "type": "object"
-      },
-      "Envelope_Capabilities_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Capabilities"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[Capabilities]",
-        "type": "object"
-      },
-      "Envelope_LivePollData_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/LivePollData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[LivePollData]",
-        "type": "object"
-      },
-      "Envelope_LiveTicket_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/LiveTicket"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[LiveTicket]",
-        "type": "object"
-      },
-      "Envelope_OpsDagsterCatalog_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsDagsterCatalog"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsDagsterCatalog]",
-        "type": "object"
-      },
-      "Envelope_OpsDatasetList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsDatasetList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsDatasetList]",
-        "type": "object"
-      },
-      "Envelope_OpsFailureDetail_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsFailureDetail"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsFailureDetail]",
-        "type": "object"
-      },
-      "Envelope_OpsFailureList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsFailureList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsFailureList]",
-        "type": "object"
-      },
-      "Envelope_OpsJobDetail_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsJobDetail"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsJobDetail]",
-        "type": "object"
-      },
-      "Envelope_OpsOverviewData_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsOverviewData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsOverviewData]",
-        "type": "object"
-      },
-      "Envelope_OpsRunDetail_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsRunDetail"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsRunDetail]",
-        "type": "object"
-      },
-      "Envelope_OpsRunEventList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsRunEventList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsRunEventList]",
-        "type": "object"
-      },
-      "Envelope_OpsRunList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsRunList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsRunList]",
-        "type": "object"
-      },
-      "Envelope_OpsScheduleList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsScheduleList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsScheduleList]",
         "type": "object"
       },
       "EpostServerFetchRequest": {
@@ -6413,174 +4947,6 @@
         ],
         "type": "object"
       },
-      "LiveEvent": {
-        "additionalProperties": false,
-        "description": "이벤트 envelope. 휘발 topic은 `seq`가 null.",
-        "properties": {
-          "data": {
-            "additionalProperties": true,
-            "title": "Data",
-            "type": "object"
-          },
-          "data_ref": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data Ref"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "seq": {
-            "anyOf": [
-              {
-                "pattern": "^(0|[1-9][0-9]{0,18})$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seq"
-          },
-          "sub_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sub Ids",
-            "type": "array"
-          },
-          "topic": {
-            "title": "Topic",
-            "type": "string"
-          },
-          "ts": {
-            "title": "Ts",
-            "type": "string"
-          },
-          "type": {
-            "const": "event",
-            "default": "event",
-            "title": "Type",
-            "type": "string"
-          },
-          "v": {
-            "default": 1,
-            "title": "V",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "sub_ids",
-          "topic",
-          "key",
-          "seq",
-          "ts",
-          "kind",
-          "data"
-        ],
-        "title": "LiveEvent",
-        "type": "object"
-      },
-      "LivePollData": {
-        "additionalProperties": false,
-        "description": "`GET {ops}/live/events` 응답 `data`(§5.10).",
-        "properties": {
-          "delivered_through": {
-            "additionalProperties": {
-              "pattern": "^(0|[1-9][0-9]{0,18})$",
-              "type": "string"
-            },
-            "title": "Delivered Through",
-            "type": "object"
-          },
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/LiveEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "ledger_id": {
-            "title": "Ledger Id",
-            "type": "string"
-          },
-          "resets": {
-            "items": {
-              "$ref": "#/components/schemas/LiveResetItem"
-            },
-            "title": "Resets",
-            "type": "array"
-          }
-        },
-        "required": [
-          "ledger_id",
-          "events",
-          "resets",
-          "delivered_through"
-        ],
-        "title": "LivePollData",
-        "type": "object"
-      },
-      "LiveResetItem": {
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "enum": [
-              "window_exceeded",
-              "backpressure"
-            ],
-            "title": "Reason",
-            "type": "string"
-          },
-          "sub_id": {
-            "title": "Sub Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sub_id",
-          "reason"
-        ],
-        "title": "LiveResetItem",
-        "type": "object"
-      },
-      "LiveTicket": {
-        "additionalProperties": false,
-        "description": "`POST {ops}/live/ticket` 응답 `data`.",
-        "properties": {
-          "expires_at": {
-            "title": "Expires At",
-            "type": "string"
-          },
-          "protocol": {
-            "const": "kt-ops-live.v1",
-            "default": "kt-ops-live.v1",
-            "title": "Protocol",
-            "type": "string"
-          },
-          "ticket": {
-            "title": "Ticket",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ticket",
-          "expires_at"
-        ],
-        "title": "LiveTicket",
-        "type": "object"
-      },
       "LoadJobStatus": {
         "additionalProperties": false,
         "properties": {
@@ -7197,6 +5563,85 @@
         "title": "NormalizeResponse",
         "type": "object"
       },
+      "OpsActionOutcome": {
+        "additionalProperties": false,
+        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "result": {
+            "enum": [
+              "accepted",
+              "unchanged",
+              "blocked",
+              "unknown",
+              "rejected"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpsActionTarget"
+          }
+        },
+        "required": [
+          "action_id",
+          "action",
+          "target",
+          "result"
+        ],
+        "title": "OpsActionOutcome",
+        "type": "object"
+      },
+      "OpsActionTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "OpsActionTarget",
+        "type": "object"
+      },
       "OpsAlertDelivery": {
         "additionalProperties": false,
         "properties": {
@@ -7243,6 +5688,71 @@
           "status"
         ],
         "title": "OpsAlertDelivery",
+        "type": "object"
+      },
+      "OpsAllowedAction": {
+        "additionalProperties": false,
+        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_phrase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Phrase"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "label_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Key"
+          },
+          "tier": {
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "title": "Tier",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "tier"
+        ],
+        "title": "OpsAllowedAction",
         "type": "object"
       },
       "OpsArtifact": {
@@ -7509,6 +6019,45 @@
         "title": "OpsBackupArtifact",
         "type": "object"
       },
+      "OpsCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "ops_contract": {
+            "const": 1,
+            "default": 1,
+            "title": "Ops Contract",
+            "type": "integer"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "capabilities",
+          "topics",
+          "actions"
+        ],
+        "title": "OpsCapabilities",
+        "type": "object"
+      },
       "OpsCatalogJob": {
         "additionalProperties": false,
         "properties": {
@@ -7689,7 +6238,7 @@
           },
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -7840,6 +6389,244 @@
         "title": "OpsDependencyHealth",
         "type": "object"
       },
+      "OpsEnvelope_OpsActionOutcome_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsActionOutcome"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsActionOutcome]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCapabilities_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCapabilities"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCapabilities]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsDagsterCatalog_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsDagsterCatalog"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsDagsterCatalog]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsDatasetList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsDatasetList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsDatasetList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsFailureDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsFailureDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsFailureDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsFailureList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsFailureList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsFailureList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsJobDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsJobDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsJobDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsLivePollData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsLivePollData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsLivePollData]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsLiveTicket_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsLiveTicket"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsLiveTicket]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsOverviewData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsOverviewData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsOverviewData]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunEventList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunEventList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunEventList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsScheduleList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsScheduleList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsScheduleList]",
+        "type": "object"
+      },
       "OpsFailureAck": {
         "additionalProperties": false,
         "properties": {
@@ -7947,7 +6734,7 @@
           },
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -8100,7 +6887,7 @@
         "properties": {
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -8279,6 +7066,174 @@
         "title": "OpsJobStats7d",
         "type": "object"
       },
+      "OpsLiveEvent": {
+        "additionalProperties": false,
+        "description": "이벤트 envelope. 휘발 topic은 `seq`가 null.",
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "data_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Ref"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          },
+          "sub_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sub Ids",
+            "type": "array"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "event",
+            "default": "event",
+            "title": "Type",
+            "type": "string"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sub_ids",
+          "topic",
+          "key",
+          "seq",
+          "ts",
+          "kind",
+          "data"
+        ],
+        "title": "OpsLiveEvent",
+        "type": "object"
+      },
+      "OpsLivePollData": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/live/events` 응답 `data`(§5.10).",
+        "properties": {
+          "delivered_through": {
+            "additionalProperties": {
+              "pattern": "^(0|[1-9][0-9]{0,18})$",
+              "type": "string"
+            },
+            "title": "Delivered Through",
+            "type": "object"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OpsLiveEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "ledger_id": {
+            "title": "Ledger Id",
+            "type": "string"
+          },
+          "resets": {
+            "items": {
+              "$ref": "#/components/schemas/OpsLiveResetItem"
+            },
+            "title": "Resets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ledger_id",
+          "events",
+          "resets",
+          "delivered_through"
+        ],
+        "title": "OpsLivePollData",
+        "type": "object"
+      },
+      "OpsLiveResetItem": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "window_exceeded",
+              "backpressure"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sub_id": {
+            "title": "Sub Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub_id",
+          "reason"
+        ],
+        "title": "OpsLiveResetItem",
+        "type": "object"
+      },
+      "OpsLiveTicket": {
+        "additionalProperties": false,
+        "description": "`POST {ops}/live/ticket` 응답 `data`.",
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "protocol": {
+            "const": "kt-ops-live.v1",
+            "default": "kt-ops-live.v1",
+            "title": "Protocol",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_at"
+        ],
+        "title": "OpsLiveTicket",
+        "type": "object"
+      },
       "OpsMeta": {
         "additionalProperties": false,
         "description": "S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).\n\n`live_cursor`는 같은 원장의 `ledger_id`와 짝으로 보관한다(§5.3 — 원장 복원·재생성 감지).",
@@ -8325,7 +7280,7 @@
           "page": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PageMeta"
+                "$ref": "#/components/schemas/OpsPageMeta"
               },
               {
                 "type": "null"
@@ -8340,7 +7295,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/SourceStatus"
+                  "$ref": "#/components/schemas/OpsSourceStatus"
                 },
                 "type": "array"
               },
@@ -8389,7 +7344,7 @@
             "type": "string"
           },
           "target": {
-            "$ref": "#/components/schemas/ActionTarget"
+            "$ref": "#/components/schemas/OpsActionTarget"
           }
         },
         "required": [
@@ -8511,6 +7466,44 @@
         "title": "OpsOverviewData",
         "type": "object"
       },
+      "OpsPageMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "page_size": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "page_size"
+        ],
+        "title": "OpsPageMeta",
+        "type": "object"
+      },
       "OpsProblem": {
         "additionalProperties": true,
         "description": "M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).",
@@ -8544,7 +7537,7 @@
           },
           "errors": {
             "items": {
-              "$ref": "#/components/schemas/ProblemFieldError"
+              "$ref": "#/components/schemas/OpsProblemFieldError"
             },
             "title": "Errors",
             "type": "array"
@@ -8592,6 +7585,25 @@
           "request_id"
         ],
         "title": "OpsProblem",
+        "type": "object"
+      },
+      "OpsProblemFieldError": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "OpsProblemFieldError",
         "type": "object"
       },
       "OpsRun": {
@@ -8760,7 +7772,7 @@
         "properties": {
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -9202,7 +8214,7 @@
         "properties": {
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -9303,6 +8315,17 @@
             ],
             "title": "Next Tick At"
           },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository"
+          },
           "src_ver": {
             "title": "Src Ver",
             "type": "string"
@@ -9353,6 +8376,48 @@
           "items"
         ],
         "title": "OpsScheduleList",
+        "type": "object"
+      },
+      "OpsSourceStatus": {
+        "additionalProperties": false,
+        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "checked_at"
+        ],
+        "title": "OpsSourceStatus",
         "type": "object"
       },
       "OpsStep": {
@@ -9528,44 +8593,6 @@
           "status"
         ],
         "title": "OpsTickSummary",
-        "type": "object"
-      },
-      "PageMeta": {
-        "additionalProperties": false,
-        "properties": {
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "page_size": {
-            "maximum": 200.0,
-            "minimum": 1.0,
-            "title": "Page Size",
-            "type": "integer"
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total"
-          }
-        },
-        "required": [
-          "page_size"
-        ],
-        "title": "PageMeta",
         "type": "object"
       },
       "PgStatStatementSnapshot": {
@@ -9985,25 +9012,6 @@
           "lat"
         ],
         "title": "PointV2",
-        "type": "object"
-      },
-      "ProblemFieldError": {
-        "additionalProperties": false,
-        "properties": {
-          "field": {
-            "title": "Field",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "message"
-        ],
-        "title": "ProblemFieldError",
         "type": "object"
       },
       "PublicApiKeyCreateRequest": {
@@ -15307,48 +14315,6 @@
           }
         },
         "title": "SourceRetentionRecommendation",
-        "type": "object"
-      },
-      "SourceStatus": {
-        "additionalProperties": false,
-        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
-        "properties": {
-          "checked_at": {
-            "title": "Checked At",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "stale",
-              "unavailable"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "status",
-          "checked_at"
-        ],
-        "title": "SourceStatus",
         "type": "object"
       },
       "SppnMakareaContext": {
@@ -23256,7 +22222,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -23266,7 +22232,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -23339,7 +22305,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -23400,7 +22366,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -23461,7 +22427,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Capabilities_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCapabilities_"
                 }
               }
             },
@@ -23490,7 +22456,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsDagsterCatalog_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsDagsterCatalog_"
                 }
               }
             },
@@ -23530,7 +22496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsJobDetail_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsJobDetail_"
                 }
               }
             },
@@ -23642,7 +22608,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunList_"
                 }
               }
             },
@@ -23693,7 +22659,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunDetail_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunDetail_"
                 }
               }
             },
@@ -23824,7 +22790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunEventList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunEventList_"
                 }
               }
             },
@@ -23875,7 +22841,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsScheduleList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsScheduleList_"
                 }
               }
             },
@@ -23904,7 +22870,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsDatasetList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsDatasetList_"
                 }
               }
             },
@@ -23990,7 +22956,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsFailureList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsFailureList_"
                 }
               }
             },
@@ -24041,7 +23007,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsFailureDetail_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsFailureDetail_"
                 }
               }
             },
@@ -24083,284 +23049,6 @@
         "summary": "Ops Failure"
       }
     },
-    "/v1/ops/legacy-dagster/run-failures": {
-      "get": {
-        "description": "Dagster run-failure 센서가 ``ops.run_failure_alerts``에 영속한 실패 알림을 최근순으로 반환한다. 기본은 미확인(unacknowledged) 알림만이며, ``include_acknowledged=true``이면 확인된 알림도 포함한다. app DB를 읽으며 Dagster webserver에 의존하지 않는다.",
-        "operationId": "get_dagster_run_failures_v1_ops_legacy_dagster_run_failures_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "true이면 이미 확인(ack)된 알림도 포함한다.",
-            "in": "query",
-            "name": "include_acknowledged",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "true이면 이미 확인(ack)된 알림도 포함한다.",
-              "title": "Include Acknowledged",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DagsterRunFailuresResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Dagster run 실패 알림 목록",
-        "tags": [
-          "ops",
-          "dagster"
-        ]
-      }
-    },
-    "/v1/ops/legacy-dagster/runs/{run_id}": {
-      "get": {
-        "description": "Dagster GraphQL runOrError를 조회해 최근 event log와 실패 error payload를 admin UI용 DTO로 반환한다. 조회 전용이며 Dagster run을 재실행하거나 상태를 변경하지 않는다.",
-        "operationId": "get_dagster_run_detail_v1_ops_legacy_dagster_runs__run_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "event log cursor. 미지정이면 처음부터 조회한다.",
-            "in": "query",
-            "name": "after",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "event log cursor. 미지정이면 처음부터 조회한다.",
-              "title": "After"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DagsterRunDetailResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Dagster run 상세",
-        "tags": [
-          "ops",
-          "dagster"
-        ]
-      }
-    },
-    "/v1/ops/legacy-dagster/runs/{run_id}/ack": {
-      "post": {
-        "description": "``ops.run_failure_alerts``의 해당 run 알림을 확인 처리한다(``acknowledged_at`` 설정). 멱등이며, 이미 확인된 알림은 그대로 반환한다. 알림이 없으면 404.",
-        "operationId": "acknowledge_dagster_run_failure_v1_ops_legacy_dagster_runs__run_id__ack_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DagsterRunFailureAckResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Dagster run 실패 알림 확인(ack)",
-        "tags": [
-          "ops",
-          "dagster"
-        ]
-      }
-    },
-    "/v1/ops/legacy-dagster/runs/{run_id}/action": {
-      "post": {
-        "operationId": "control_dagster_run_v1_ops_legacy_dagster_runs__run_id__action_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DagsterRunActionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DagsterRunActionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Geo Dagster 실행 즉시 취소 또는 재실행",
-        "tags": [
-          "ops",
-          "dagster"
-        ]
-      }
-    },
-    "/v1/ops/legacy-dagster/summary": {
-      "get": {
-        "description": "Dagster GraphQL에서 repository, asset, schedule/sensor, recent run 정보를 읽어 admin UI 요약 DTO로 반환한다. Dagster webserver가 내려가도 200 응답(status=unavailable)으로 UI가 장애 상태를 표시할 수 있게 한다.",
-        "operationId": "get_dagster_summary_v1_ops_legacy_dagster_summary_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 10,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DagsterSummaryResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Dagster 운영 요약",
-        "tags": [
-          "ops",
-          "dagster"
-        ]
-      }
-    },
     "/v1/ops/live/events": {
       "get": {
         "operationId": "ops_live_events_v1_ops_live_events_get",
@@ -24397,7 +23085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_LivePollData_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsLivePollData_"
                 }
               }
             },
@@ -24437,7 +23125,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_LiveTicket_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsLiveTicket_"
                 }
               }
             },
@@ -24477,7 +23165,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsOverviewData_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsOverviewData_"
                 }
               }
             },

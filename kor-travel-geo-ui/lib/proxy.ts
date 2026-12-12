@@ -1,6 +1,10 @@
 import { KNOWN_ADMIN_ROLES, type AdminRole } from "@/lib/roles";
 
-const ALLOWED_FORWARD_HEADERS = new Set(["accept", "content-type", "user-agent"]);
+// `idempotency-key`는 운영 콘솔 동작(`POST /v1/ops/actions`)의 멱등 키다(같은 의도의 재시도는 같은 키).
+const ALLOWED_FORWARD_HEADERS = new Set(["accept", "content-type", "user-agent", "idempotency-key"]);
+// 브라우저 `Origin`은 실시간 채널 ticket 발급에만 넘긴다. API가 허용 목록과 대조하고 ticket을 그 origin에
+// 묶는다. 다른 경로에 넘기면 API의 Origin 판정(CSRF 등)이 BFF 뒤에서 뜻하지 않게 바뀔 수 있어 넘기지 않는다.
+const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
 // Response headers safe to relay verbatim from the backend to the browser. Deliberately
 // excludes content-length/content-encoding/transfer-encoding: the Next.js runtime's fetch
 // already transparently decompresses the upstream body before we re-wrap it in a new
@@ -11,7 +15,10 @@ const ALLOWED_RESPONSE_HEADERS = new Set([
   "content-type",
   "cache-control",
   "retry-after",
-  "content-disposition"
+  "content-disposition",
+  // 운영 콘솔 동작 재생 표시(같은 멱등 키의 저장된 결과)와 HTTP 상관 키.
+  "idempotency-replayed",
+  "x-request-id"
 ]);
 const KNOWN_ADMIN_ROLE_SET = new Set<string>(KNOWN_ADMIN_ROLES);
 
@@ -72,10 +79,16 @@ export function liveE2EAdminIdentityFromEnv(
   return { actor, roles };
 }
 
+/** 이 요청에 브라우저 `Origin`을 넘기는가(실시간 채널 ticket 발급만). */
+export function shouldForwardOrigin(method: string, target: URL): boolean {
+  return ORIGIN_FORWARD_ROUTES.has(`${method.toUpperCase()} ${target.pathname}`);
+}
+
 export function forwardedProxyHeaders(
   source: Headers,
   env: Env = process.env,
-  sessionIdentity: LiveE2EAdminIdentity | null = null
+  sessionIdentity: LiveE2EAdminIdentity | null = null,
+  options: { forwardOrigin?: boolean } = {}
 ): Headers {
   const headers = new Headers();
   source.forEach((value, key) => {
@@ -83,6 +96,12 @@ export function forwardedProxyHeaders(
       headers.set(key, value);
     }
   });
+  if (options.forwardOrigin) {
+    const origin = source.get("origin");
+    if (origin) {
+      headers.set("origin", origin);
+    }
+  }
   const identity = sessionIdentity ?? liveE2EAdminIdentityFromEnv(env);
   if (identity !== null) {
     headers.set("X-KTG-Actor", identity.actor);

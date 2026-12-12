@@ -1,3 +1,7 @@
+## 2026-12-13 — Common dev10·UI 0.2.12 운영 콘솔 적용
+
+정상 취소를 추가하고 조작 재조회 확정을 Common 감사 계약에 맞췄다. 기존 DB에는 Alembic 0036을 적용한다.
+
 # CHANGELOG
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.

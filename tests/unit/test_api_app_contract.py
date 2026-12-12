@@ -95,8 +95,14 @@ def test_create_app_exposes_expected_routes_without_starting_lifespan() -> None:
     assert "/v1/admin/ops/table-stats/capture" in paths
     assert "/v1/admin/ops/pg-stat-statements" in paths
     assert "/v1/admin/ops/pg-stat-statements/capture" in paths
-    assert "/v1/ops/legacy-dagster/summary" in paths
-    assert "/v1/ops/legacy-dagster/runs/{run_id}" in paths
+    # T-329: 옛 /v1/ops/legacy-dagster/* 라우터는 공통 운영 콘솔 REST(/v1/ops/*)로 대체·제거됐다.
+    assert not [path for path in paths if path.startswith("/v1/ops/legacy-dagster")]
+    assert "/v1/ops/overview" in paths
+    assert "/v1/ops/dagster/runs" in paths
+    assert "/v1/ops/dagster/runs/{run_id}" in paths
+    assert "/v1/ops/dagster/runs/{run_id}/events" in paths
+    assert "/v1/ops/failures" in paths
+    assert "/v1/ops/actions" in paths
     assert "/metrics" in paths
 
 

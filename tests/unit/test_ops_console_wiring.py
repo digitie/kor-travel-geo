@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -171,11 +172,21 @@ def test_unprefixed_ops_env_names_are_ignored(monkeypatch: pytest.MonkeyPatch) -
     assert Settings().ops_app == "geo2"
 
 
-def test_disabled_live_paths_are_404_problems() -> None:
-    client = TestClient(create_app())  # 허용 origin 없음 → 실시간 채널 꺼짐
-    response = client.get("/v1/ops/live/events")
-    assert response.status_code in (403, 404)  # GeoIP gate가 먼저 거절할 수 있다
+def test_disabled_websocket_keeps_polling_behind_authentication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kortravelgeo.api import ops_console
 
+    app = FastAPI()
+    ops_console.install_ops_live(app, Settings(ops_live_allowed_origins=()))
+    client = TestClient(app)
+    monkeypatch.setattr(ops_console, "resolve_request_context", lambda *_: None)
+    assert client.get("/v1/ops/live/events").status_code == 403
+    context = SimpleNamespace(actor="viewer", roles=frozenset({"source_file_viewer"}))
+    monkeypatch.setattr(ops_console, "resolve_request_context", lambda *_: context)
+    # 인증은 통과하고 subs 검증에 도달한다. DB에 접속하지 않는다.
+    assert client.get("/v1/ops/live/events").status_code == 422
+    assert client.post("/v1/ops/live/ticket").status_code == 404
 
 def test_ops_console_db_pools_stay_inside_the_budget() -> None:
     # 연결 예산(architecture.md "DB 연결 예산"): REST·실시간 채널은 조회 엔진 하나를 나눠 쓰고,

@@ -127,7 +127,7 @@ async function mockOpsApi(page: Page, opts: Opts = {}): Promise<void> {
 test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
   test("7개 ops 테이블이 데이터를 semantic <table>(caption)로 렌더한다", async ({ page }) => {
     await mockOpsApi(page);
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     // 각 테이블은 caption으로 접근 가능한 이름을 갖는다(semantic 전환 a11y 개선).
     const releasesTable = page.getByRole("table", { name: "서빙 릴리스 목록" });
@@ -166,7 +166,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
 
   test("빈 ops 테이블은 emptyHint 안내를 보여 준다", async ({ page }) => {
     await mockOpsApi(page, { releases: [] });
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     await expect(
       page.getByRole("table", { name: "서빙 릴리스 목록" }).getByText("서빙 릴리스가 없습니다.")
@@ -185,7 +185,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
         body: JSON.stringify({ detail: "pg_stat_statements unavailable" })
       });
     });
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     // 한 엔드포인트 실패와 무관하게 나머지 표는 실데이터로 채워진다(Promise.all이었다면 전부 비었음).
     await expect(
@@ -227,7 +227,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
       }
       await route.fulfill(jsonRoute(WINDOWS));
     });
-    await page.goto("/admin/ops");
+    await page.goto("/admin/ops/x/history");
 
     // 사유가 비어 있으면 등록 트리거 자체가 비활성이다.
     const trigger = page.getByRole("button", { name: "윈도우 등록" });

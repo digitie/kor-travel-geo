@@ -49,7 +49,7 @@ from kortravelcommon.ops.live import (
     build_live_router,
 )
 from kortravelcommon.ops.log_handler import OpsLogHandler, ops_log_writer
-from kortravelcommon.ops.models import Capabilities, Envelope, OpsProblem
+from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsProblem
 from kortravelcommon.ops.purge import purge_older_than
 from kortravelcommon.ops.request_id import RequestIdMiddleware
 from kortravelcommon.ops.request_log import RequestLogMiddleware, request_log_writer
@@ -544,10 +544,10 @@ def _principal_dependency(
     async def ops_principal(request: Request) -> Principal:
         """운영 REST·ticket·polling 공통 인증 — 관리자 신뢰 프록시 헤더 → `Principal`.
 
-        실패는 geo 공개 envelope가 아니라 problem+json이다. 실시간 채널이 꺼졌으면(허용 origin 없음)
-        live 경로는 404 — 제공하지 않는 capability의 경로는 없는 것으로 보인다(설계 §4.1).
+        인증 실패는 problem+json으로 응답한다. 허용 origin이 없어도 인증된 HTTP 폴링은
+        사용할 수 있다. WebSocket용 ticket은 실시간 채널이 켜져 있을 때만 발급한다.
         """
-        if not live_enabled and request.url.path.startswith(f"{OPS_PREFIX}/live"):
+        if not live_enabled and request.url.path == f"{OPS_PREFIX}/live/ticket":
             raise OpsProblemError(404, "NOT_FOUND", "Not Found")
         context = resolve_request_context(request, settings)
         scopes = ops_scopes(context.roles) if context is not None else frozenset()
@@ -622,8 +622,8 @@ def install_ops_live(
     """`{ops}` 라우터(실시간 채널·capabilities)를 붙인다. 경로는 설정과 무관하게 늘 있다(OpenAPI가
     환경마다 달라지지 않게).
 
-    - `Origin` 허용 목록(`KT_OPS_LIVE_ALLOWED_ORIGINS`)이 비면 실시간 채널은 꺼진 것이다 — live
-      경로는 404, WS는 403이고 capabilities에서 `live`가 빠진다.
+    - 허용 origin이 비면 ticket은 404, WS는 403이고 capabilities에서 live가 빠진다.
+      인증된 HTTP 폴링 경로는 계속 제공한다.
     - ticket 키는 `KTG_OPS_SECRET`에서 파생한다. 비밀이 없으면 프로세스 무작위 키라 재시작 직전에
       받은 ticket(30초)만 무효가 된다 — 단일 프로세스 API에서는 동작한다. API를 여러 프로세스로
       늘리면 비밀이 필수다.
@@ -645,7 +645,7 @@ def install_ops_live(
     principal = _principal_dependency(settings, live_enabled=live_enabled)
     app.add_exception_handler(OpsProblemError, _ops_problem_response)  # type: ignore[arg-type]
     app.include_router(build_live_router(hub, authenticate=principal), prefix=OPS_PREFIX)
-    offered = Capabilities(
+    offered = OpsCapabilities(
         capabilities=sorted({*capabilities, *(("live",) if live_enabled else ())}),
         topics=sorted(t.name for t in topics) if live_enabled else [],
         actions=sorted(actions),
@@ -655,7 +655,7 @@ def install_ops_live(
     @router.get(
         "/capabilities",
         summary="운영 콘솔 제공 화면·topic·동작",
-        response_model=Envelope[Capabilities],
+        response_model=OpsEnvelope[OpsCapabilities],
         responses={403: {"model": OpsProblem, "content": {"application/problem+json": {}}}},
     )
     async def ops_capabilities(

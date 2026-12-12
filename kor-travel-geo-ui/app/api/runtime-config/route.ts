@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { recordUiRequest } from "@/lib/metrics";
-import { resolveDagsterPublicUrl, resolveVWorldApiKey } from "@/lib/runtime-config";
+import { resolveVWorldApiKey } from "@/lib/runtime-config";
 import { sessionIsValidInNode } from "@/lib/session-guard";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +22,7 @@ export async function GET() {
     }
     const response = NextResponse.json(
       {
-        vworldApiKey: resolveVWorldApiKey(),
-        dagsterUrl: resolveDagsterPublicUrl()
+        vworldApiKey: resolveVWorldApiKey()
       },
       {
         headers: {

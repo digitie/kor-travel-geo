@@ -14,10 +14,11 @@ import importlib.util
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kortravelcommon.ops.store import store_patch_sql
 from sqlalchemy import text
 
 from kortravelgeo.infra import ops_console_sql
-from scripts.gen_ops_console_sql import TARGET, render
+from scripts.gen_ops_console_sql import TARGET, ledger_config, render
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -52,11 +53,16 @@ def test_revision_0033_is_frozen() -> None:
     assert _sha(migration.DOWNGRADE_SQL) == _0033_DOWNGRADE_SHA256
 
 
-def test_fresh_init_ddl_equals_migrated_ddl_while_0033_is_the_only_revision() -> None:
-    migration = _migration_0033()
-    assert migration.UPGRADE_SQL == ops_console_sql.OPS_CONSOLE_UPGRADE_SQL
-    assert migration.DOWNGRADE_SQL == ops_console_sql.OPS_CONSOLE_DOWNGRADE_SQL
-
+def test_dev10_patch_matches_pinned_common() -> None:
+    path = _ROOT / "alembic/versions/0036_ops_action_requery.py"
+    spec = importlib.util.spec_from_file_location("ops_action_0036", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert tuple(store_patch_sql(ledger_config())) == module.PATCH_SQL
+    assert all(not text(statement).compile().params for statement in module.PATCH_SQL)
+    fresh = "\n".join(ops_console_sql.OPS_CONSOLE_UPGRADE_SQL)
+    assert "resolved_by" in fresh and "resolved_request_id" in fresh
 
 def test_ddl_has_the_ledger_and_store_objects() -> None:
     joined = "\n".join(ops_console_sql.OPS_CONSOLE_UPGRADE_SQL)

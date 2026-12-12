@@ -46,11 +46,14 @@ const WEB_VITAL_STATIC_ROUTES = new Set([
   "/admin/backups",
   "/admin/cache",
   "/admin/consistency",
-  "/admin/dagster",
   "/admin/files",
   "/admin/load",
-  "/admin/logs",
   "/admin/ops",
+  "/admin/ops/dagster",
+  "/admin/ops/datasets",
+  "/admin/ops/failures",
+  "/admin/ops/schedules",
+  "/admin/ops/x/history",
   "/admin/settings",
   "/admin/source-files",
   "/admin/tables",
@@ -284,6 +287,10 @@ function normalizeWebVitalRoute(path: string): string {
   const parts = normalized.split("/").filter(Boolean);
   if (parts.length === 3 && parts[0] === "admin" && parts[1] === "consistency") {
     return "/admin/consistency/:id";
+  }
+  if (parts.length === 5 && parts[0] === "admin" && parts[1] === "ops" && parts[2] === "dagster") {
+    if (parts[3] === "jobs") return "/admin/ops/dagster/jobs/:jobKey";
+    if (parts[3] === "runs") return "/admin/ops/dagster/runs/:runId";
   }
   // Web Vitals arrive from a browser pathname. Keep only the known app pages so a crafted
   // pathname cannot create one time series per arbitrary URL.

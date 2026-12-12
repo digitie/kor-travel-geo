@@ -10,9 +10,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@02d08af847a4994e7a9e76f5c66b8dc7ecc2e871
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@417715142e0cabbabb6b2a795bc44c00667ce1e2
     with:
-      common-ref: 02d08af847a4994e7a9e76f5c66b8dc7ecc2e871
+      common-ref: 417715142e0cabbabb6b2a795bc44c00667ce1e2
       frontends: >-
         [{"package":"kor-travel-geo-ui/package.json","lock":"kor-travel-geo-ui/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
@@ -116,7 +116,7 @@ jobs:
               assert seq is not None and seq >= 1, seq
           asyncio.run(main())
           PY
-      - name: Run the ops console migrations both ways (0033·0034 really execute)
+      - name: Run the ops console migrations both ways (0033·0034·0035·0036 really execute)
         run: |
           alembic downgrade 0032_road_address_exact_index
           python - <<'PY'
@@ -133,6 +133,41 @@ jobs:
                   left = await conn.scalar(text("SELECT to_regclass('ops.ops_run_summary')"))
               await engine.dispose()
               assert left is None, "0034 downgrade left ops.ops_run_summary"
+              async with engine.connect() as conn:
+                  restored = await conn.scalar(text("SELECT to_regclass('ops.run_failure_alerts')"))
+              await engine.dispose()
+              assert restored is not None, "0035 downgrade did not recreate ops.run_failure_alerts"
+              async with engine.begin() as conn:
+                  await conn.execute(text("""
+                      INSERT INTO ops.run_failure_alerts
+                        (run_id, job_name, status, run_failed_at, acknowledged_at)
+                      VALUES ('migration-legacy-pending', 'legacy-job', 'FAILURE', now(), NULL),
+                             ('migration-legacy-acked', 'legacy-job', 'FAILURE', now(), now()),
+                             ('migration-legacy-existing', 'legacy-job', 'FAILURE', now(), NULL)
+                  """))
+              await engine.dispose()
+          asyncio.run(main())
+          PY
+          alembic upgrade 0034_ops_console_bridge
+          python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          from kortravelgeo.infra.engine import make_async_engine
+          async def main():
+              engine = make_async_engine()
+              async with engine.begin() as conn:
+                  await conn.execute(text("""
+                      INSERT INTO ops.ops_failure_signature
+                        (signature, components, job_keys, first_seen_at, last_seen_at,
+                         count_total, last_run_id, state)
+                      VALUES ('migration-existing', '{}', ARRAY['legacy-job'], now(), now(),
+                              1, 'migration-legacy-existing', 'resolved')
+                  """))
+                  await conn.execute(text("""
+                      INSERT INTO ops.ops_failure_occurrence (run_id, signature, job_key, at)
+                      VALUES ('migration-legacy-existing', 'migration-existing', 'legacy-job', now())
+                  """))
+              await engine.dispose()
           asyncio.run(main())
           PY
           alembic upgrade head
@@ -152,6 +187,33 @@ jobs:
                       " 'ops_failure_occurrence', 'ops_alert_delivery')"))
               await engine.dispose()
               assert found == 15, found
+              async with engine.connect() as conn:
+                  dropped = await conn.scalar(text("SELECT to_regclass('ops.run_failure_alerts')"))
+              await engine.dispose()
+              assert dropped is None, "0035 upgrade left ops.run_failure_alerts"
+              async with engine.begin() as conn:
+                  rows = (await conn.execute(text("""
+                      SELECT o.run_id, o.job_key, s.signature, s.state
+                      FROM ops.ops_failure_occurrence AS o
+                      JOIN ops.ops_failure_signature AS s USING (signature)
+                      WHERE o.run_id LIKE 'migration-legacy-%'
+                      ORDER BY o.run_id
+                  """))).all()
+                  assert len(rows) == 2, rows
+                  assert tuple(rows[0]) == (
+                      'migration-legacy-existing', 'legacy-job', 'migration-existing', 'resolved'
+                  ), rows
+                  assert rows[1][0] == 'migration-legacy-pending' and rows[1][1] == 'legacy-job'
+                  assert rows[1][2].startswith('legacy:') and rows[1][3] == 'open', rows
+                  columns = await conn.scalar(text(
+                      "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'ops'"
+                      " AND table_name = 'ops_action'"
+                      " AND column_name IN ('resolved_by', 'resolved_request_id')"))
+                  assert columns == 2, columns
+                  await conn.execute(text(
+                      "DELETE FROM ops.ops_failure_signature WHERE signature IN (:existing, :imported)"
+                  ), {"existing": rows[0][2], "imported": rows[1][2]})
+              await engine.dispose()
           asyncio.run(main())
           PY
       - name: Integration suites
@@ -360,7 +422,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 02d08af847a4994e7a9e76f5c66b8dc7ecc2e871
+          ref: 417715142e0cabbabb6b2a795bc44c00667ce1e2
           path: common-policy
           persist-credentials: false
       - uses: actions/setup-python@v5

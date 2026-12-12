@@ -3,6 +3,21 @@
 ## [Unreleased]
 
 ### Changed
+- 운영 화면을 kor-travel-common 공용 운영 콘솔(`@kor-travel/ui/ops`)로 바꿨다(T-329). `/admin/ops`는 운영 개요,
+  `/admin/ops/dagster`(+ `jobs/[jobKey]`·`runs/[runId]`)는 Dagster 카탈로그·job·실행 상세(이벤트 로그 cursor·오류만·step 필터,
+  백업 artifact 내려받기, "Dagster에서 열기"), `/admin/ops/failures`·`/admin/ops/schedules`·`/admin/ops/datasets`는 실패 알림·
+  스케줄·센서·데이터셋 신선도다. 동작은 `POST /v1/ops/actions`(`Idempotency-Key`)로 보내고, 실시간 갱신은 API 공개 origin의
+  WebSocket(`KTG_PUBLIC_API_URL`) 또는 BFF polling을 쓴다. 상단 바에 실시간 연결 배지가 있다. 기존 운영 이력·릴리스·스냅샷·
+  유지보수 창은 `/admin/ops/x/history`로 옮겼다. 메뉴 "수집 파이프라인"은 "운영" 묶음으로 바뀌었다.
+- **Breaking(운영)**: UI 세션이 API에 싣는 역할을 `KTG_ADMIN_SESSION_ROLES`로 정한다. 기본값은
+  `source_file_viewer,source_file_manager,rebuild_operator`라 `destructive_admin`은 명시해야만 붙는다(예전에는 모든 역할을 실었다).
+  `scheduler`·알 수 없는 역할이 있으면 BFF가 프록시 요청을 막는다.
+- BFF 프록시가 `Idempotency-Key`를 넘기고, 브라우저 `Origin`은 `POST /v1/ops/live/ticket`에만 넘기며, 응답 헤더
+  `Idempotency-Replayed`·`X-Request-ID`를 돌려준다.
+
+### Removed
+- 옛 `/admin/dagster`(Dagster iframe·legacy 프록시 패널)와 `/admin/logs`(load_jobs log tail) 화면. 두 경로는 `/admin/ops/dagster`로
+  보낸다. `/api/runtime-config`의 `dagsterUrl`도 뺐다.
 - API 오류 표시를 envelope 기반으로 바꿨다(T-309). `getErrorMessage`가 v2(`error.code/message/hint/field`),
   v1 비 VWorld·admin(`errorCode/errorMessage/hint`), VWorld(`error.code/text`) envelope를 해석해
   `DB 쿼리 시간 초과 [E0504]: … — 힌트: …` 형태로 보여 준다. `/debug/geocode`·`/debug/reverse`는 오류를

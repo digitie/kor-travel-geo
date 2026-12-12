@@ -1,9 +1,7 @@
 # Common 정본 산출물 채택
 
-- 제작 커밋 `060ee844b6e57db68b17a32344201e41b9316315`(Common #116 머지, py 0.1.0.dev8과 같은 소스)
-- 카탈로그와 프론트엔드 CI 정책 커밋 `02d08af847a4994e7a9e76f5c66b8dc7ecc2e871`. [카탈로그 동결 PR](https://github.com/digitie/kor-travel-common/pull/119)
-- 산출물 번호 `16603492602`. [Common main 제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/48943277256)
-- ZIP SHA256 `852da6a7e5e0f9e6ea11417f193f55e04cd5db94782b1095e463a9987e61e130`
+- 제작 커밋 `f874eaff1dcfaf83de19c7a1f7668450ad0258bf`, Python 0.1.0.dev10.
+- 카탈로그와 프론트엔드 정책 커밋 `417715142e0cabbabb6b2a795bc44c00667ce1e2`. [Common #131](https://github.com/digitie/kor-travel-common/pull/131)
+- 정본 산출물 `16625253641`의 ZIP SHA256은 `241c75b7ae4fdb814906c911303286f41528e474ab70d5b48d96bb822b5d758f`이다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/48995379606)
 
-정본 ZIP에서 `@kor-travel/ui` 0.2.10, `@kor-travel/tokens` 0.1.11, `@kor-travel/toast` 0.1.10을 가져왔다.
-`common-artifacts.json`의 무결성 값과 잠금 파일을 의존성 검사에서 대조한다.
+UI 0.2.12, tokens 0.1.13, toast 0.1.12를 사용한다.

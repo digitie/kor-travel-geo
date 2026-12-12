@@ -86,7 +86,6 @@ from kortravelgeo.version import __version__
 
 from .routers import (
     admin,
-    dagster,
     dataset,
     geocode,
     healthz,
@@ -225,7 +224,6 @@ def create_app() -> FastAPI:
     app.include_router(zipcode.router, prefix="/v1")
     app.include_router(pobox.router, prefix="/v1")
     app.include_router(admin.router, prefix="/v1/admin")
-    app.include_router(dagster.router, prefix="/v1")
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)

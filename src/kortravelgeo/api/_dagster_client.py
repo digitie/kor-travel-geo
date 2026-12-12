@@ -1,7 +1,8 @@
 """Backend Dagster GraphQL client — SSRF-guarded URL resolution + launchRun trigger.
 
-Shared by the observe router (:mod:`kortravelgeo.api.routers.dagster`) and the API→Dagster
-launch adapter (T-290g, dagster-boundary §7). Every backend call targets the **internal**
+Shared by the ops console REST/bridge (:mod:`kortravelgeo.api.ops_rest`,
+:mod:`kortravelgeo.api.ops_bridge`, T-329) and the API→Dagster launch adapter
+(T-290g, dagster-boundary §7). Every backend call targets the **internal**
 ``dagster_url`` on the ``dagster_allowed_hosts`` SSRF allowlist; the browser-facing public
 URL is resolved separately (:attr:`_DagsterUrls.public_url`) and is never fetched here.
 """

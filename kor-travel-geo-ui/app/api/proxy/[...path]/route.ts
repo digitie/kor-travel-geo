@@ -9,9 +9,10 @@ import {
   buildProxyRequestInit,
   buildProxyTarget,
   filteredResponseHeaders,
-  forwardedProxyHeaders
+  forwardedProxyHeaders,
+  shouldForwardOrigin
 } from "@/lib/proxy";
-import { KNOWN_ADMIN_ROLES } from "@/lib/roles";
+import { AdminSessionRolesError, resolveAdminSessionRoles, type AdminRole } from "@/lib/roles";
 import { sourceArchiveDispatcherFor } from "@/lib/source-archive-dispatcher";
 
 const INTERNAL_BASE = process.env.KTG_API_INTERNAL_URL ?? "http://localhost:12501";
@@ -30,6 +31,19 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       statusCode = 401;
       return Response.json({ error: "AUTH_REQUIRED" }, { status: statusCode });
     }
+    // 세션 역할은 KTG_ADMIN_SESSION_ROLES가 정한다(기본은 destructive_admin 없음). 잘못된 값이면
+    // 권한을 추측하지 않고 요청을 막는다(fail-closed).
+    let roles: AdminRole[];
+    try {
+      roles = resolveAdminSessionRoles();
+    } catch (error) {
+      if (!(error instanceof AdminSessionRolesError)) throw error;
+      statusCode = 500;
+      return Response.json(
+        { error: "ADMIN_SESSION_ROLES_INVALID", message: error.message },
+        { status: statusCode }
+      );
+    }
     const upstreamStartedAt = performance.now();
     const backendRoute = backendRouteForMetrics(params.path);
     let upstreamStatusCode = 500;
@@ -38,10 +52,12 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       const response = await fetch(target, {
         ...buildProxyRequestInit(
           request.method,
-          forwardedProxyHeaders(request.headers, process.env, {
-            actor: adminUsernameFromEnv(),
-            roles: [...KNOWN_ADMIN_ROLES]
-          }),
+          forwardedProxyHeaders(
+            request.headers,
+            process.env,
+            { actor: adminUsernameFromEnv(), roles },
+            { forwardOrigin: shouldForwardOrigin(request.method, target) }
+          ),
           request.body,
           request.signal
         ),

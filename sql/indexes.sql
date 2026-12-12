@@ -115,9 +115,6 @@ CREATE INDEX IF NOT EXISTS idx_ops_failure_occurrence_signature_at
 CREATE INDEX IF NOT EXISTS idx_ops_alert_delivery_due
   ON ops.ops_alert_delivery (next_attempt_at)
   WHERE status IN ('pending','failed');
-CREATE INDEX IF NOT EXISTS idx_ops_run_failure_alerts_unacked_recent
-  ON ops.run_failure_alerts (run_failed_at DESC)
-  WHERE acknowledged_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ops_dataset_snapshots_created
   ON ops.dataset_snapshots (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ops_serving_releases_created

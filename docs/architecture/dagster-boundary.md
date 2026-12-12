@@ -60,7 +60,6 @@ code location은 **항상 로드**되고, 자격증명 누락은 import가 아�
 | `client` | `make_async_engine(settings.pg_dsn)` → `AsyncAddressClient(engine, settings)` | teardown에서 engine dispose |
 | `rustfs` | `build_s3_object_store(...)`(`KTG_RUSTFS_*`) | backup archive/artifact 저장 |
 | `settings` | `Settings()`(`KTG_*`) | value/settings 리소스의 출처 |
-| `failure_notifier` | 선택(webhook/None) | `@run_failure_sensor` 배선점, 민감값 제외 |
 
 ## 4. @op / @job / @asset 규약
 
@@ -101,12 +100,10 @@ code location은 **항상 로드**되고, 자격증명 누락은 import가 아�
   정한다. 드릴 보호는 06:00 간격이 아니라 `keep_min ≥ 1`이 최신본을 지키는 것이다)**. 외부 cron 의존
   제거(T-239 대체). overdue는 schedule tick 이력 + 선택적 freshness로 관측.
 - `@sensor`: (온램프) 앱 큐 테이블 peek → RunRequest(worker가 상태 전이 담당, "peek in sensor, mutate in
-  worker"). `@run_failure_sensor`: 실패 시 `failure_notifier`로 `{job_id, run_id, job_name, status,
-  error_code}` 전달. `job_id`는 run 태그 `kor_travel_geo.job_id`가 있을 때만(else `None`), `error_code`는
-  실패 error class 이름 같은 bounded 값이다. 원문 failure `message`는 전달하지 않는다(민감값 제외).
-  감시 범위는 **이 code location의 run만**이다(`monitored_jobs` 생략 = 같은 location·repository의 모든 job).
-  `monitor_all_code_locations=True`는 금지 — 공유 Dagster instance에서는 다른 프로젝트의 실패가 geo
-  `ops.run_failure_alerts`에 쌓인다(dagster-shared plan stage 3).
+  worker"). run 실패 감지는 Dagster sensor가 아니라 API 쪽 공용 운영 콘솔 Dagster 브리지
+  (`api/ops_bridge.py`, T-329)가 맡는다 — 실패 서명 `ops.ops_failure_signature`·발생 `ops.ops_failure_occurrence`·
+  경보 `ops.ops_alert_delivery`. 옛 `@run_failure_sensor`(`failure_notifier`)와 `ops.run_failure_alerts`는
+  같은 사실을 두 곳에 쓰지 않도록 제거했다(alembic `0035_drop_run_failure_alerts`).
 - **admin API의 Dagster 조회도 geo location으로 한정한다**: `/v1/ops/dagster/summary`는
   `repositoryOrError`(selector = `KTG_DAGSTER_REPOSITORY_LOCATION_NAME`/`_REPOSITORY_NAME`)와
   `.dagster/repository` tag로 거른 `runsOrError`를, `/runs/{run_id}`는 run의 `repositoryOrigin`이 geo가

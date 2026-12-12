@@ -477,20 +477,6 @@ CREATE TRIGGER trg_ops_audit_events_append_only
   BEFORE UPDATE OR DELETE ON ops.audit_events
   FOR EACH ROW EXECUTE FUNCTION ops.audit_events_append_only();
 
--- Dagster run-failure alert ledger (T-290h). Mutable (acknowledged_at), so no
--- append-only trigger. run_id (Dagster run id) PK → idempotent sensor re-fire.
-CREATE TABLE IF NOT EXISTS ops.run_failure_alerts (
-  run_id          TEXT PRIMARY KEY,
-  job_id          TEXT,
-  job_name        TEXT,
-  job_kind        TEXT,
-  status          TEXT NOT NULL,
-  error_code      TEXT,
-  run_failed_at   TIMESTAMPTZ NOT NULL,
-  recorded_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-  acknowledged_at TIMESTAMPTZ
-);
-
 -- 공용 운영 콘솔 Dagster 브리지 산출(T-329, common ops-console §6.1·§8). geo 소유 DDL.
 CREATE TABLE IF NOT EXISTS ops.ops_run_summary (
   run_id        TEXT PRIMARY KEY,
@@ -1271,9 +1257,6 @@ CREATE INDEX IF NOT EXISTS idx_ops_failure_occurrence_signature_at
 CREATE INDEX IF NOT EXISTS idx_ops_alert_delivery_due
   ON ops.ops_alert_delivery (next_attempt_at)
   WHERE status IN ('pending','failed');
-CREATE INDEX IF NOT EXISTS idx_ops_run_failure_alerts_unacked_recent
-  ON ops.run_failure_alerts (run_failed_at DESC)
-  WHERE acknowledged_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ops_dataset_snapshots_created
   ON ops.dataset_snapshots (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ops_serving_releases_created

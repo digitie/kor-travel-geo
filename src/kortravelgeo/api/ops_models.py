@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from kortravelcommon.ops.models import ActionTarget, AllowedAction, Instant
+from kortravelcommon.ops.models import Instant, OpsActionTarget, OpsAllowedAction
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
@@ -180,7 +180,7 @@ class OpsRunDetail(_Model):
     signature: str | None = None
     same_signature_count_30d: int | None = None
     event_cursor: str | None = None
-    allowed_actions: list[AllowedAction]
+    allowed_actions: list[OpsAllowedAction]
     backup_artifact: OpsBackupArtifact | None = Field(default=None, description="geo 추가")
     dagster_run_url: str | None = Field(default=None, description="geo 추가")
 
@@ -231,7 +231,7 @@ class OpsJobDetail(_Model):
     resource_usage_provided: bool = False
     resource_usage: list[dict[str, Any]] | None = None
     assets: list[dict[str, Any]]
-    allowed_actions: list[AllowedAction]
+    allowed_actions: list[OpsAllowedAction]
 
 
 # §4.6 실패 서명 -------------------------------------------------------------------
@@ -266,7 +266,7 @@ class OpsFailureSignature(_Model):
     ack: OpsFailureAck | None = None
     mute_until: Instant | None = None
     delivery: OpsAlertDelivery | None = None
-    allowed_actions: list[AllowedAction]
+    allowed_actions: list[OpsAllowedAction]
 
 
 class OpsFailureList(_Model):
@@ -297,6 +297,7 @@ class OpsScheduleItem(_Model):
     kind: Literal["schedule", "sensor"]
     job_key: str | None = None
     code_location: str | None = None
+    repository: str | None = None
     status: ScheduleStatus
     default_status: ScheduleStatus | None = None
     cron: str | None = None
@@ -306,7 +307,7 @@ class OpsScheduleItem(_Model):
     last_tick: OpsTickSummary | None = None
     next_tick_at: Instant | None = None
     src_ver: str
-    allowed_actions: list[AllowedAction]
+    allowed_actions: list[OpsAllowedAction]
 
 
 class OpsScheduleList(_Model):
@@ -324,7 +325,7 @@ class OpsDatasetItem(_Model):
     cooldown_until: Instant | None = None
     quota: dict[str, Any] | None = None
     completeness: dict[str, Any] | None = None
-    allowed_actions: list[AllowedAction] = Field(default_factory=list)
+    allowed_actions: list[OpsAllowedAction] = Field(default_factory=list)
 
 
 class OpsDatasetList(_Model):
@@ -350,7 +351,7 @@ class OpsDependencyHealth(_Model):
 class OpsOverviewAction(_Model):
     action_id: str
     action: str
-    target: ActionTarget
+    target: OpsActionTarget
     result: ActionResultValue
     actor: str
     at: Instant
