@@ -1,3 +1,4 @@
+- [/] Common UI 0.2.10·tokens 0.1.11·toast 0.1.10 적용·프론트엔드 정책 기준 `02d08af`(Draft).
 - [/] H1-B — Common 고정을 py-v0.1.0.dev7 `088fa94`(heartbeat 재시작 고리 수정 포함)로(Draft). code-server command·healthcheck는 Manager #687.
 
 - [/] H1 — 상태 점검 interpreter 제거: API HEALTHCHECK curl 전환·UI 이미지 curl 설치(Draft PR, 리뷰·머지 대기). Manager Compose 전환과 code-server heartbeat(Common #111 머지 후 재고정)는 별도.

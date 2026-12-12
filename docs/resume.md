@@ -1,3 +1,7 @@
+## 2026-12-12 — Geo 관리 UI Common 0.2.10 적용
+
+관리 UI에 Common UI 0.2.10, tokens 0.1.11, toast 0.1.10 정본을 적용하고 프론트엔드 정책 검사 기준을 Common `02d08af`(#119 catalog 동결)로 옮겼다. 화면 코드는 바꾸지 않았다. 출처는 [정본 산출물 채택](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md). [상세](journal.md)
+
 ## 2026-12-12 — memswap = 상한 + 1m(문서만)
 
 geo API·UI 메모리 리터럴은 odroid 호스트 `/opt/kor-travel-odroid/compose.yml`(Manager service-release가 렌더)에만 있고 이미 1537m·513m이다.
