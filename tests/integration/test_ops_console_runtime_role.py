@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import sys
 import uuid
 from typing import TYPE_CHECKING
 
 import pytest
-from alembic.config import Config
 from anyio.from_thread import start_blocking_portal
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -17,7 +17,6 @@ from sqlalchemy.exc import DBAPIError
 from starlette.testclient import TestClient
 
 import kortravelgeo.settings as settings_mod
-from alembic import command
 from kortravelgeo.api.app import create_app
 from kortravelgeo.exceptions import InvalidInputError
 from kortravelgeo.infra.backup import check_in_place_ops_revision
@@ -53,11 +52,13 @@ async def owner(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncEngine]:
         )
         assert not exists, "the integration database must use an isolated PostgreSQL instance"
         await conn.execute(text(f"CREATE ROLE \"{RUNTIME_ROLE}\" LOGIN PASSWORD '{password}'"))
-    config = Config("alembic.ini")
     try:
+        # Alembic's fileConfig must stay in its own process so it cannot disable test loggers.
         # CI stamps head on fresh init. Exercise the real upgrade after role creation.
-        await asyncio.to_thread(command.downgrade, config, "0036_ops_action_requery")
-        await asyncio.to_thread(command.upgrade, config, "head")
+        for verb, revision in (("downgrade", "0036_ops_action_requery"), ("upgrade", "head")):
+            await asyncio.to_thread(
+                subprocess.run, [sys.executable, "-m", "alembic", verb, revision], check=True
+            )
         runtime_dsn = make_url(dsn).set(username=RUNTIME_ROLE, password=password)
         monkeypatch.setenv("KTG_OPS_PG_DSN", runtime_dsn.render_as_string(hide_password=False))
         monkeypatch.setattr(settings_mod, "_settings", None)
