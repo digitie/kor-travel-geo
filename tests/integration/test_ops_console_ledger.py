@@ -138,3 +138,44 @@ async def test_purge_ledger_keeps_recent_rows(engine: AsyncEngine) -> None:
     purged, _ = await purge_ledger(engine, OPS_CONSOLE_SCHEMA, keep=timedelta(hours=24))
     rows = await _events(engine, key)
     assert len(rows) == 1 and rows[0][0] > purged
+
+
+async def test_reset_after_restore_rotates_ledger_reseeds_and_revokes(engine: AsyncEngine) -> None:
+    from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
+
+    async with engine.connect() as conn:
+        before = await conn.scalar(text("SELECT ledger_id FROM ops.ops_event_watermark"))
+    # partial restore가 singleton 데이터를 건너뛰고 role-neutral 복원이 REVOKE를 버린 상태.
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM ops.ops_event_watermark"))
+        await conn.execute(text("DELETE FROM ops.ops_bridge_state"))
+        await conn.execute(text(
+            "GRANT EXECUTE ON FUNCTION "
+            "ops.emit_event(text, text, text, jsonb, text, text) TO PUBLIC"
+        ))
+    try:
+        assert await reset_ops_console_after_restore(engine) is True
+        async with engine.connect() as conn:
+            row = (await conn.execute(text(
+                "SELECT ledger_id, purged_through, "
+                "(SELECT COALESCE(max(seq), 0) FROM ops.ops_event) FROM ops.ops_event_watermark"
+            ))).one()
+            bridge = await conn.scalar(text("SELECT count(*) FROM ops.ops_bridge_state"))
+            public_exec = await conn.scalar(text(
+                "SELECT has_function_privilege('public', "
+                "'ops.emit_event(text, text, text, jsonb, text, text)', 'EXECUTE')"
+            ))
+        assert row[0] != before
+        assert row[1] == row[2]  # 남은 원장의 최대 seq부터 — 옛 번호를 다시 내주지 않는다
+        assert bridge == 1
+        assert public_exec is False
+        # 이미 있는 행에도 ledger_id는 다시 바뀐다.
+        await reset_ops_console_after_restore(engine)
+        async with engine.connect() as conn:
+            again = await conn.scalar(text("SELECT ledger_id FROM ops.ops_event_watermark"))
+        assert again != row[0]
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO ops.ops_bridge_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING"
+            ))

@@ -3,9 +3,9 @@
     python scripts/gen_ops_console_sql.py          # 파일을 쓴다
     python scripts/gen_ops_console_sql.py --check  # 다르면 1로 끝난다
 
-geo 설정(스키마·advisory 키·역할)은 `kortravelgeo.infra.ops_console`이 정본이다. 이미 적용된
-migration은 소급해 바뀌면 안 되므로, 생성기 출력이 바뀌면 새 migration으로 옮긴다(이 파일을
-덮어쓰기 전에 0033이 이 상수를 import한다는 사실을 확인할 것).
+geo 설정(스키마·advisory 키·역할)은 `kortravelgeo.infra.ops_console`이 정본이다. 이 파일이 만드는
+것은 **현재** DDL(fresh init용)뿐이다. alembic revision은 각자 문장을 파일 안에 얼려 두므로(0033),
+생성기 출력이 바뀌면 그 차이를 새 revision으로 옮긴 뒤 이 스크립트로 현재 DDL을 다시 만든다.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ TARGET = Path(__file__).resolve().parents[1] / "src/kortravelgeo/infra/ops_conso
 HEADER = '''"""생성 파일 — 손으로 고치지 않는다. `scripts/gen_ops_console_sql.py`가 만든다.
 
 kor-travel-common `kortravelcommon.ops.events.ledger_upgrade_sql`·`ops.store.store_upgrade_sql`
-출력을 geo 설정(`infra/ops_console.py`)으로 얼린 것이다. alembic `0033_ops_console_ledger`와
-`ktgctl init-db`가 같은 상수를 쓴다.
+출력을 geo 설정(`infra/ops_console.py`)으로 렌더한 **현재** DDL이다. fresh init(`ktgctl init-db`·
+scratch DB)이 쓴다. alembic revision은 자기 문장을 따로 얼린다(`0033_ops_console_ledger`).
 """
 
 from __future__ import annotations

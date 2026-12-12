@@ -6,6 +6,10 @@
 `emit_event`만"은 아직 권한으로 강제되지 않는다(Manager가 runtime 역할을 만들어야 함). 다음 한 작업: PR② 요청 ID·로그·호출 로그.
 [상세](journal.md)
 
+## 2026-12-12 — Common heartbeat 고정 (H1-B)
+
+kor-travel-common 고정을 Common py-v0.1.0.dev7(`088fa94`, 앞 컨테이너 실행·앞 부팅 파일로는 escalation하지 않는 수정 + 운영 콘솔 P0)로 올려 code-server 이미지에 `kortravelcommon.heartbeat`를 넣는다. code-server command·healthcheck 전환은 Manager PR 몫이다.
+
 ## 2026-12-12 — T-328 백업 디스크 preflight 추정 정정
 
 운영 `db_backup` 14일 실패 63건은 12-03 하루, 전부 디스크 preflight 거부였다(db 48.9GB × 1.3 = 63.6GB 요구, 여유 52~62GB, 실제 아카이브 4.76GB). 호스트 부하와 무관하다. 예상 아카이브는 max(같은 shape 최근 완료 백업 × db 증가율, db × 0.2), 직전 백업이 실행 중 실패했으면 db 전체. dump+archive 뒤 `max(20GiB, 2%)` 여유를 남겨야 하고, overlay·bind처럼 `st_dev`가 달라도 total·free가 같으면 합산한다. scheduled 재시도는 연속 실패 시 15분·1시간·4시간 backoff. 배포 뒤 다음 scheduled 백업의 `disk preflight` 진행 메시지에서 basis·필요량(약 25GB + 여유 21GB)을 확인한다. 상세는 [작업 기록](journal.md).

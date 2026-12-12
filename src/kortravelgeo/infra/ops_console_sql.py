@@ -1,8 +1,8 @@
 """생성 파일 — 손으로 고치지 않는다. `scripts/gen_ops_console_sql.py`가 만든다.
 
 kor-travel-common `kortravelcommon.ops.events.ledger_upgrade_sql`·`ops.store.store_upgrade_sql`
-출력을 geo 설정(`infra/ops_console.py`)으로 얼린 것이다. alembic `0033_ops_console_ledger`와
-`ktgctl init-db`가 같은 상수를 쓴다.
+출력을 geo 설정(`infra/ops_console.py`)으로 렌더한 **현재** DDL이다. fresh init(`ktgctl init-db`·
+scratch DB)이 쓴다. alembic revision은 자기 문장을 따로 얼린다(`0033_ops_console_ledger`).
 """
 
 from __future__ import annotations

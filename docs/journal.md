@@ -14,6 +14,27 @@
 - 시험(postgis 18 + psycopg, WSL Docker): init-db → stamp head → downgrade -1 → upgrade head 통과. 통합 4건 — commit 시점 seq 부여·
   rollback 시 이벤트 없음·저장 전 가림, `dedupe_key` 재생 흡수, `ActionStore` 왕복(가림·replay·원장 `action` 이벤트·guard trigger가
   감사 열 변경 거부), `purge_ledger`가 최근 행 보존. 단위 2150 통과.
+- 적대 리뷰 2인 반영: ① 0033이 현재 DDL 모듈을 import하면 생성기 출력이 바뀔 때 0033이 소급해 달라진다 →
+  0033은 자기 문장을 파일 안에 얼리고(sha256 시험), `infra/ops_console_sql.py`는 fresh init용 **현재** DDL로만 둔다.
+  ② 복원(`pg_restore`)은 원장 seq를 백업 시점으로 되돌리면서 `ledger_id`를 그대로 둔다(재현: 원본·복원 DB가 같은
+  ledger_id 아래 seq 2를 다른 이벤트로 가짐) → 복원 직후 `reset_ops_console_after_restore`가 `ledger_id` 재발급·singleton
+  재심기(partial restore)·role-neutral 복원이 버린 `REVOKE … FROM PUBLIC` 재적용. ③ `ensure_ops_console_schema` 동시 호출
+  경합 → advisory xact 잠금 `(ns, 0)`. ④ 소유자=runtime이 뜻하는 감사 변조 가능성(guard 소유자 예외·TRUNCATE·DISABLE
+  TRIGGER)과 "migration은 앱 역할로"를 명시. ⑤ CI가 init-db 경로 원장도 확인(emit 1건).
+- 남은 것(문서화): `replace_current` 복원은 `ops_action`·로그·원장도 백업 시점으로 되돌린다(기존 `ops.audit_events`와 같은
+  성질 — T-296은 복원 준비 중 쓴 행만 보존). init-db를 기존 0032 DB에 다시 돌린 뒤 upgrade하면 0033이 DuplicateTable(0031·0032와
+  같은 비지원 흐름).
+
+## 2026-12-12 — Common 핀 py 0.1.0.dev7로 재핀(H1 B)
+
+- kor-travel-common 핀 `cda3c1a`(dev6) → `088fa9450471b5317580f0c23139633115a1728e`(py-v0.1.0.dev7, Common PR115 병합 — PR114 포함). dev7의 `heartbeat check`는 파일 BOOTTIME이 PID 1 시작보다 앞서거나(앞 컨테이너 실행 — `/tmp`가 재시작을 넘어 남고 `init: true` 아래 writer PID가 매번 같다) 지금보다 앞서면(앞 부팅) escalation하지 않는다(H1 적대 리뷰 P1 재시작 고리). policy ref는 dev7 릴리스 기록 병합 커밋.
+
+## 2026-12-12 — Common heartbeat 고정 (H1-B, by claude)
+
+- code-server 상태 점검을 heartbeat 파일 방식으로 옮기기 위해 kor-travel-common 고정을 Common PR py-v0.1.0.dev6 `cda3c1a`(py 0.1.0.dev6, `kortravelcommon.heartbeat`·`dagster_heartbeat` 추가)로 올렸다. #663(dev5, `8216eeb`) 머지 뒤 main 기준이며 `cda3c1a`는 `8216eeb`보다 6커밋 앞선 직계 후손이다.
+- **Common #111은 아직 머지 전이다.** 머지되면 그 머지 커밋으로 다시 고정한 뒤 이 PR을 머지한다.
+- code-server 실행 정의(command·healthcheck)는 이 저장소가 아니라 Manager Compose에 있다. 운영 형태는 `python -m kortravelcommon.heartbeat run --file /tmp/kt-heartbeat --grpc-port 12503 -- dagster code-server start …` + healthcheck `find /tmp/kt-heartbeat -mmin +2 -exec python -I -m kortravelcommon.heartbeat check --max-age 120 --escalate-after 600 --escalate-never-healthy-after 1800 --hold-while-run-workers --escalate-ceiling 7200 --file {} +`(파일이 낡았을 때만 check가 뜨고, 오래 낡으면 writer를 SIGKILL)이며 Manager PR이 바꾼다. 이 저장소의 entrypoint는 `exec "$@"`라 래퍼를 그대로 통과시킨다.
+- 시험: 설치된 Common 커밋과 heartbeat 모듈 존재, `find -mmin +2` 판정(신선 0·3분 묵음 1·없음 1)과 `heartbeat check --max-age 120`의 일치. WSL에서 관련 시험 19개 통과.
 
 ## 2026-12-12 — 공용 운영 콘솔(common ops console) 채택 포인터·T-329 등록, 문서만 (by claude)
 
