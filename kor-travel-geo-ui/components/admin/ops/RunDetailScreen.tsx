@@ -45,6 +45,8 @@ export function RunDetailScreen({ runId }: { runId: string }) {
     queryFn: ({ signal }) => opsGet<GeoOpsRunDetail>(path, undefined, signal),
     staleTime: 0
   });
+  const status = run.data?.data.run.status;
+  const active = status === "QUEUED" || status === "STARTING" || status === "STARTED" || status === "CANCELING";
   const events = useQuery({
     queryKey: ["ops", "run-events", runId, cursor, errorsOnly, stepKey, pageSize],
     queryFn: ({ signal }) =>
@@ -54,7 +56,8 @@ export function RunDetailScreen({ runId }: { runId: string }) {
         signal
       ),
     placeholderData: keepPreviousData,
-    staleTime: 0
+    staleTime: 0,
+    refetchInterval: active && cursor === null ? 15_000 : false
   });
   const refetchRun = run.refetch;
   const refetchEvents = events.refetch;

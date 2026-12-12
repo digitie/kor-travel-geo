@@ -190,7 +190,12 @@ resolve_runtime_env() {
   UI_ADMIN_USERNAME="$(resolve_env_or_dotenv KTG_UI_ADMIN_USERNAME "admin")"
   UI_ADMIN_PASSWORD_HASH="$(resolve_env_or_dotenv KTG_UI_ADMIN_PASSWORD_HASH "")"
   UI_SESSION_SECRET="$(resolve_env_or_dotenv KTG_UI_SESSION_SECRET "")"
-  ADMIN_SESSION_ROLES="$(resolve_env_or_dotenv KTG_ADMIN_SESSION_ROLES "")"
+  # 명시한 빈 값은 UI 기본 역할로 되돌린다.
+  if [[ -v KTG_ADMIN_SESSION_ROLES ]]; then
+    ADMIN_SESSION_ROLES="$KTG_ADMIN_SESSION_ROLES"
+  else
+    ADMIN_SESSION_ROLES="$(resolve_env_or_dotenv KTG_ADMIN_SESSION_ROLES "")"
+  fi
   PUBLIC_API_URL="$(resolve_env_or_dotenv KTG_PUBLIC_API_URL "")"
 }
 
@@ -398,7 +403,7 @@ run_ui() {
   if [[ -n "$ADMIN_PROXY_SECRET" ]]; then
     args+=(-e "KTG_ADMIN_PROXY_SECRET=${ADMIN_PROXY_SECRET}")
   fi
-  if [[ -n "$ADMIN_SESSION_ROLES" ]]; then
+  if [[ -v KTG_ADMIN_SESSION_ROLES || -n "$ADMIN_SESSION_ROLES" ]]; then
     args+=(-e "KTG_ADMIN_SESSION_ROLES=${ADMIN_SESSION_ROLES}")
   fi
   if [[ -n "$PUBLIC_API_URL" ]]; then
