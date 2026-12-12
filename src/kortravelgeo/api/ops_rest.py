@@ -20,6 +20,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -80,28 +82,36 @@ from kortravelgeo.api.ops_console import (
     ops_scopes,
 )
 from kortravelgeo.api.ops_models import (
-    OpsAction,
     OpsBackupArtifact,
-    OpsCatalog,
     OpsCatalogJob,
-    OpsCatalogLocation,
-    OpsDataset,
-    OpsDatasets,
+    OpsCodeLocation,
+    OpsDagsterCatalog,
+    OpsDatasetItem,
+    OpsDatasetList,
+    OpsDependencyHealth,
     OpsFailureDetail,
+    OpsFailureList,
     OpsFailureOccurrence,
-    OpsFailures,
     OpsFailureSignature,
     OpsJobDetail,
-    OpsJobStats,
-    OpsLogLine,
-    OpsOverview,
+    OpsJobStats7d,
+    OpsOverviewAction,
+    OpsOverviewData,
+    OpsOverviewRun,
+    OpsRun,
     OpsRunDetail,
-    OpsRunEvents,
-    OpsRunItem,
-    OpsRuns,
-    OpsSchedule,
-    OpsSchedules,
+    OpsRunEvent,
+    OpsRunEventList,
+    OpsRunFailure,
+    OpsRunList,
+    OpsRunListItem,
+    OpsRunStallSummary,
+    OpsRunStripItem,
+    OpsRunTrigger,
+    OpsScheduleItem,
+    OpsScheduleList,
     OpsStep,
+    OpsStepAttempt,
 )
 from kortravelgeo.api.security import (
     ROLE_DESTRUCTIVE_ADMIN,
@@ -135,8 +145,8 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
   ) {
     __typename
     ... on Repository {
-      pipelines { name isJob }
-      assetNodes { id }
+      pipelines { name isJob description tags { key value } }
+      assetNodes { id assetKey { path } jobNames }
       schedules {
         name
         pipelineName
@@ -382,6 +392,7 @@ class OpsRest:
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
         self._http: httpx.AsyncClient | None = None
+        self.mask_key = derive_ops_key(settings, "action-mask")
 
     # Dagster -------------------------------------------------------------------
     def _client(self) -> httpx.AsyncClient:
@@ -474,23 +485,46 @@ def _source(name: str, ok: bool, reason: str | None = None) -> dict[str, Any]:
     return entry
 
 
-def _run_item(node: Mapping[str, Any], location: str, summary: Mapping[str, Any] | None = None
-              ) -> OpsRunItem:
+def _trigger(tags: Mapping[str, str]) -> OpsRunTrigger:
+    kind, name = run_trigger(tags)
+    return OpsRunTrigger(kind=kind, name=name)
+
+
+def _run_list_item(node: Mapping[str, Any], location: str, signature: str | None = None
+                   ) -> OpsRunListItem:
     started, ended = _ts(node.get("startTime")), _ts(node.get("endTime"))
-    kind, name = run_trigger(_tags(node))
-    duration = (
-        int((ended - started).total_seconds() * 1000) if started and ended else None
-    )
-    return OpsRunItem(
+    duration = int((ended - started).total_seconds() * 1000) if started and ended else None
+    return OpsRunListItem(
         run_id=str(node["runId"]),
         job_key=f"{location}:{node.get('jobName')}",
-        status=str(node.get("status")),
+        status=cast("Any", str(node.get("status"))),
         started_at=started,
         ended_at=ended,
         duration_ms=duration,
-        trigger_kind=(summary or {}).get("trigger_kind", kind),
-        trigger_name=(summary or {}).get("trigger_name", name),
+        trigger=_trigger(_tags(node)),
+        signature=signature,
     )
+
+
+#: Dagster `StepEventStatus` → 계약 step 상태(§2.3 `step`).
+_STEP_STATUS = {"SUCCESS": "SUCCEEDED", "FAILURE": "FAILED", "SKIPPED": "SKIPPED",
+                "IN_PROGRESS": "RUNNING"}
+
+
+def _step(stat: Mapping[str, Any]) -> OpsStep:
+    status = _STEP_STATUS.get(str(stat.get("status") or ""), "PENDING")
+    attempts = stat.get("attempts") or []
+    rows = [
+        OpsStepAttempt(
+            n=i + 1, started_at=_ts(a.get("startTime")), ended_at=_ts(a.get("endTime")),
+            # 마지막 시도만 step 최종 상태를 갖는다 — 앞 시도는 재시도로 끝났다.
+            status=cast("Any", status if i == len(attempts) - 1 else "FAILED"),
+        )
+        for i, a in enumerate(attempts)
+    ]
+    return OpsStep(step_key=str(stat.get("stepKey")), status=cast("Any", status),
+                   started_at=_ts(stat.get("startTime")), ended_at=_ts(stat.get("endTime")),
+                   attempts=rows)
 
 
 def _allowed(action: str, caller: Caller, disabled: str | None = None, **extra: Any
@@ -536,10 +570,11 @@ def _signature(row: Mapping[str, Any], caller: Caller, count_24h: int,
         signature=row["signature"],
         state=state,
         job_keys=list(row["job_keys"] or []),
-        reason=components.get("failure_reason") or None,
+        reason=str(components.get("failure_reason") or ""),
         step_key=components.get("step_key_normalized") or None,
         error_class=components.get("root_error_class") or None,
         sqlstate=components.get("sqlstate") or None,
+        upstream=components.get("upstream") or None,
         first_seen_at=row["first_seen_at"],
         last_seen_at=row["last_seen_at"],
         count_24h=count_24h,
@@ -760,47 +795,82 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         actor_var.set(context.actor)
         return Caller(actor=context.actor, roles=context.roles, scopes=scopes)
 
-    @router.get("/overview", response_model=Envelope[OpsOverview], responses={403: problem})
+    @router.get("/overview", response_model=Envelope[OpsOverviewData], responses={403: problem})
     async def ops_overview(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
         extra = await rest.snapshot_meta()
         sources = []
-        running = stalled = 0
+        running: list[OpsOverviewRun] | None = None
+        stalled: list[OpsOverviewRun] | None = None
         try:
             data = await rest.gql("KtOpsGeoRuns", {
-                "filter": {"statuses": sorted(_ACTIVE),
-                           "tags": [rest.repository_tag]},
+                "filter": {"statuses": sorted(_ACTIVE), "tags": [rest.repository_tag]},
                 "limit": 500})
             now = time.time()
+            running, stalled = [], []
             for node in (data.get("runsOrError") or {}).get("results") or []:
-                running += 1
+                if (node.get("repositoryOrigin") or {}).get("repositoryLocationName") != (
+                    rest.location
+                ):
+                    continue
+                begin = node.get("startTime")
+                item = OpsOverviewRun(
+                    run_id=str(node["runId"]), job_key=rest.job_key(str(node.get("jobName"))),
+                    status=cast("Any", str(node.get("status"))), started_at=_ts(begin),
+                    elapsed_ms=int((now - float(begin)) * 1000) if begin else None)
+                running.append(item)
                 if now - float(node.get("updateTime") or now) > _STALL_SECONDS:
-                    stalled += 1
+                    stalled.append(item)
             sources.append(_source("dagster", True))
         except DagsterUnavailable:
             sources.append(_source("dagster", False, "DAGSTER_UNAVAILABLE"))
         async with engine.connect() as conn:
-            open_sigs = int(await conn.scalar(text(
-                "SELECT count(*) FROM ops.ops_failure_signature WHERE state = 'open' "
-                "AND (mute_until IS NULL OR mute_until < now())")) or 0)
+            open_rows = [dict(r._mapping) for r in await conn.execute(text(
+                "SELECT signature, job_keys, last_seen_at, state FROM ops.ops_failure_signature "
+                "WHERE state = 'open' AND (mute_until IS NULL OR mute_until < now()) "
+                "ORDER BY last_seen_at DESC"))]
+            counts, _ = await _signature_extras(conn, [r["signature"] for r in open_rows[:5]])
             actions = [
-                # 다른 actor의 action_id는 보이지 않는다(§4.9).
-                OpsAction(action_id=str(r[0]) if r[5] == caller.actor else None,
-                          action=r[1], target_kind=r[2], target_id=r[3],
-                          result=r[4], actor=r[5], at=r[6])
+                OpsOverviewAction(
+                    # 다른 actor의 action_id는 보이지 않는다(§4.9) — 화면 key용 대체 id만 준다.
+                    action_id=str(r[0]) if r[5] == caller.actor else _masked_id(rest, str(r[0])),
+                    action=r[1], target=ActionTarget(kind=r[2], id=r[3]),
+                    result=cast("Any", r[4] or "unknown"), actor=r[5], at=r[6])
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
                     "FROM ops.ops_action ORDER BY created_at DESC LIMIT 10"))
             ]
         datasets = await _datasets(rest)
-        payload = OpsOverview(
-            open_signatures=open_sigs, running_runs=running, stalled_runs=stalled,
-            stale_datasets=sum(1 for d in datasets if d.state in ("stale", "failing")),
-            recent_actions=actions)
+        late = [d for d in datasets if d.state in ("stale", "failing")]
+        dagster_ok = running is not None
+        payload = OpsOverviewData(
+            provided=["open_signatures", "running_runs", "stalled_runs",
+                      "sla_exceeded_datasets", "dependencies", "recent_actions"],
+            open_signatures={"count": len(open_rows), "items": [
+                {"signature": r["signature"], "job_keys": list(r["job_keys"] or []),
+                 "count_24h": counts.get(r["signature"], 0),
+                 "last_seen_at": to_kst_iso(r["last_seen_at"]), "state": r["state"]}
+                for r in open_rows[:5]]},
+            running_runs=({"count": len(running), "items": [i.model_dump(mode="json")
+                                                            for i in running[:5]]}
+                          if running is not None else None),
+            stalled_runs=({"count": len(stalled), "items": [i.model_dump(mode="json")
+                                                            for i in stalled[:5]]}
+                          if stalled is not None else None),
+            sla_exceeded_datasets={"count": len(late), "items": [
+                {"dataset_key": d.dataset_key, "label": d.label, "state": d.state}
+                for d in late]},
+            dependencies=[OpsDependencyHealth(
+                name="dagster", status="ok" if dagster_ok else "unavailable",
+                checked_at=datetime.now(UTC),
+                reason=None if dagster_ok else "DAGSTER_UNAVAILABLE")],
+            recent_actions=actions,
+        )
         return {"data": payload.model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra, sources=sources)}
 
-    @router.get("/dagster/catalog", response_model=Envelope[OpsCatalog], responses={403: problem})
+    @router.get("/dagster/catalog", response_model=Envelope[OpsDagsterCatalog],
+                responses={403: problem})
     async def ops_catalog(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
         extra = await rest.snapshot_meta()  # 외부 원천보다 먼저(§5.6)
@@ -810,7 +880,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         except DagsterUnavailable as exc:
             raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
         location = await _catalog_location(rest, data)
-        payload = OpsCatalog(locations=[location], dagster_url=rest.public_url())
+        payload = OpsDagsterCatalog(locations=[location], dagster_url=rest.public_url())
         return {"data": payload.model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra, sources=[_source("dagster", True)])}
 
@@ -829,28 +899,59 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         job = next((j for j in location.jobs if j.name == name), None)
         if job is None:
             raise OpsHttpError(404, "JOB_NOT_FOUND", "Not Found")
+        repo = data.get("repositoryOrError") or {}
+        pipeline: dict[str, Any] = next(
+            (p for p in repo.get("pipelines") or [] if p.get("name") == name), {}
+        )
+        job_tags = _tags(pipeline)
         async with engine.connect() as conn:
-            triggers = {r[0]: int(r[1]) for r in await conn.execute(text(
+            triggers = [{"kind": r[0], "count": int(r[1])} for r in await conn.execute(text(
                 "SELECT trigger_kind, count(*) FROM ops.ops_run_summary WHERE job_key = :j "
-                "AND recorded_at > now() - interval '30 days' GROUP BY trigger_kind"),
-                {"j": job_key})}
-            signatures = {r[0]: int(r[1]) for r in await conn.execute(text(
-                "SELECT signature, count(*) FROM ops.ops_failure_occurrence WHERE job_key = :j "
-                "AND at > now() - interval '30 days' GROUP BY signature"), {"j": job_key})}
-            recent = [
-                OpsRunItem(run_id=r[0], job_key=job_key, status=r[1], started_at=r[2],
-                           ended_at=r[3], duration_ms=r[4], trigger_kind=r[5], trigger_name=r[6])
+                "AND recorded_at > now() - interval '30 days' GROUP BY trigger_kind "
+                "ORDER BY count(*) DESC"), {"j": job_key})]
+            causes = [
+                {"signature": r[0], "count": int(r[1]), "state": r[2], "error_class": r[3],
+                 "step_key": r[4], "last_seen_at": to_kst_iso(r[5])}
                 for r in await conn.execute(text(
-                    "SELECT run_id, status, started_at, ended_at, duration_ms, trigger_kind, "
-                    "trigger_name FROM ops.ops_run_summary WHERE job_key = :j "
-                    "ORDER BY ended_at DESC NULLS LAST LIMIT 50"), {"j": job_key})
+                    "SELECT o.signature, count(*), s.state, s.components ->> 'root_error_class', "
+                    "s.components ->> 'step_key_normalized', max(o.at) "
+                    "FROM ops.ops_failure_occurrence o JOIN ops.ops_failure_signature s "
+                    "USING (signature) WHERE o.job_key = :j AND o.at > now() - interval '30 days' "
+                    "GROUP BY o.signature, s.state, s.components ORDER BY count(*) DESC LIMIT 10"),
+                    {"j": job_key})
             ]
-        payload = OpsJobDetail(job=job, trigger_counts_30d=triggers,
-                               signature_counts_30d=signatures, recent_runs=recent)
+            total = int(await conn.scalar(text(
+                "SELECT count(*) FROM ops.ops_failure_occurrence WHERE job_key = :j "
+                "AND at > now() - interval '30 days'"), {"j": job_key}) or 0)
+            trend = [
+                {"run_id": r[0], "started_at": _iso(r[1]), "duration_ms": r[2], "status": r[3]}
+                for r in await conn.execute(text(
+                    "SELECT run_id, started_at, duration_ms, status FROM ops.ops_run_summary "
+                    "WHERE job_key = :j ORDER BY ended_at DESC NULLS LAST LIMIT 50"),
+                    {"j": job_key})
+            ][::-1]
+        max_runtime = job_tags.get("dagster/max_runtime")
+        schedules = [
+            {"name": s.name, "cron": s.cron, "timezone": s.timezone, "status": s.status}
+            for s in _schedules(rest, data, caller) if s.kind == "schedule" and s.job_key == job_key
+        ]
+        payload = OpsJobDetail(
+            job_key=job_key, name=name, description=pipeline.get("description"),
+            location=rest.location,
+            policy={"concurrency_key": job_tags.get("dagster/concurrency_key"),
+                    "tags": redact_value(job_tags),
+                    "max_runtime_ms": _seconds_ms(max_runtime), "retry": None,
+                    "schedules": schedules},
+            stats_7d=job.stats_7d, duration_trend=trend, failure_causes=causes,
+            failure_total=total, trigger_distribution=triggers,
+            assets=[{"asset_key": "/".join((a.get("assetKey") or {}).get("path") or [])}
+                    for a in repo.get("assetNodes") or [] if name in (a.get("jobNames") or [])],
+            allowed_actions=[],
+        )
         return {"data": payload.model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra)}
 
-    @router.get("/dagster/runs", response_model=Envelope[OpsRuns],
+    @router.get("/dagster/runs", response_model=Envelope[OpsRunList],
                 responses={403: problem, 422: problem})
     async def ops_runs(
         request: Request,
@@ -887,12 +988,16 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         nodes = [n for n in result.get("results") or []
                  if (n.get("repositoryOrigin") or {}).get("repositoryLocationName")
                  == rest.location]
-        items = [_run_item(n, rest.location) for n in nodes]
+        async with engine.connect() as conn:
+            sigs = {r[0]: r[1] for r in await conn.execute(text(
+                "SELECT run_id, signature FROM ops.ops_failure_occurrence WHERE run_id = ANY(:r)"),
+                {"r": [str(n["runId"]) for n in nodes]})} if nodes else {}
+        items = [_run_list_item(n, rest.location, sigs.get(str(n["runId"]))) for n in nodes]
         raw = result.get("results") or []
         next_cursor = (rest.cursor.encode(kind="ops.runs", fingerprint=fp,
                                           key=str(raw[-1]["runId"]))
                        if len(raw) == page_size else None)
-        return {"data": OpsRuns(items=items).model_dump(mode="json"),
+        return {"data": OpsRunList(items=items).model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra,
                               page={"page_size": page_size, "next_cursor": next_cursor})}
 
@@ -918,33 +1023,42 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         extra = await rest.snapshot_meta()
         node = await _run_node(run_id)
         tags = _tags(node)
-        steps = [
-            OpsStep(step_key=str(s.get("stepKey")), status=str(s.get("status") or "PENDING"),
-                    started_at=_ts(s.get("startTime")), ended_at=_ts(s.get("endTime")),
-                    attempts=len(s.get("attempts") or []))
-            for s in node.get("stepStats") or []
-        ]
-        signature = message = None
+        steps = [_step(s) for s in node.get("stepStats") or []]
+        signature = None
         same_30d = None
+        failure = None
         async with engine.connect() as conn:
             row = (await conn.execute(text(
-                "SELECT o.signature, s.sample_message, s.components ->> 'failure_reason' "
+                "SELECT o.signature, s.sample_message, s.components, o.at "
                 "FROM ops.ops_failure_occurrence o JOIN ops.ops_failure_signature s "
                 "USING (signature) WHERE o.run_id = :r"), {"r": run_id})).first()
-            reason = None
             if row is not None:
-                signature, message, reason = row[0], row[1], row[2]
+                signature = row[0]
                 same_30d = int(await conn.scalar(text(
                     "SELECT count(*) FROM ops.ops_failure_occurrence WHERE signature = :s "
                     "AND at > now() - interval '30 days'"), {"s": signature}) or 0)
+                failure = _failure_chain(row[2] if isinstance(row[2], Mapping) else {},
+                                         row[1] if caller.logs else None, row[3])
+        started_at, ended_at = _ts(node.get("startTime")), _ts(node.get("endTime"))
+        end = ended_at or datetime.now(UTC)
+        elapsed = int((end - started_at).total_seconds() * 1000) if started_at else None
+        max_runtime_ms = _seconds_ms(tags.get("dagster/max_runtime"))
+        threshold = max_runtime_ms or _STALL_SECONDS * 1000
+        stall = OpsRunStallSummary(
+            suspected=bool(node.get("status") == "STARTED" and elapsed and elapsed > threshold),
+            basis="max_runtime" if max_runtime_ms else "default_threshold",
+            threshold_ms=threshold)
         artifact = await _backup_artifact(rest, tags.get(_JOB_ID_TAG))
         public = rest.public_url()
         payload = OpsRunDetail(
-            run=_run_item(node, rest.location), tags=redact_value(tags),
-            parent_run_id=node.get("parentRunId"),
-            steps=steps, signature=signature, failure_reason=reason or tags.get(
-                "dagster/failure_reason"),
-            failure_message=message if caller.logs else None,
+            run=OpsRun(
+                run_id=run_id, job_key=rest.job_key(str(node.get("jobName"))),
+                status=cast("Any", str(node.get("status"))), started_at=started_at,
+                ended_at=ended_at, elapsed_ms=elapsed, max_runtime_ms=max_runtime_ms,
+                trigger=_trigger(tags), parent_run_id=node.get("parentRunId"),
+                root_run_id=tags.get("dagster/root_run_id"), tags=redact_value(tags),
+                src_ver=f"{float(node['updateTime']):.3f}" if node.get("updateTime") else None),
+            steps=steps, stall=stall, failure=failure, signature=signature,
             same_signature_count_30d=same_30d, allowed_actions=_run_actions(node, caller),
             backup_artifact=artifact,
             dagster_run_url=f"{public}/runs/{run_id}" if public else None,
@@ -952,7 +1066,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return {"data": payload.model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra)}
 
-    @router.get("/dagster/runs/{run_id}/events", response_model=Envelope[OpsRunEvents],
+    @router.get("/dagster/runs/{run_id}/events", response_model=Envelope[OpsRunEventList],
                 responses={403: problem, 404: problem, 422: problem})
     async def ops_run_events(
         run_id: str,
@@ -985,10 +1099,10 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
         conn_data = data.get("logsForRun") or {}
         floor = _LOG_LEVELS.index("ERROR" if errors_only else (min_level or "DEBUG"))
-        items: list[OpsLogLine] = []
+        items: list[OpsRunEvent] = []
         steps: Counter[str] = Counter()
         errors: Counter[str] = Counter()
-        for event in conn_data.get("events") or []:
+        for index, event in enumerate(conn_data.get("events") or []):
             level = str(event.get("level") or "INFO").upper()
             level = level if level in _LOG_LEVELS else "INFO"
             key = event.get("stepKey")
@@ -999,19 +1113,22 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             if _LOG_LEVELS.index(level) >= _LOG_LEVELS.index("ERROR"):
                 errors[group] += 1
             ts = event.get("timestamp")
-            items.append(OpsLogLine(
-                at=_ts(int(ts) / 1000) if ts else None, level=level, step_key=key,
-                event_type=event.get("eventType"),
+            at = _ts(int(ts) / 1000) if ts else None
+            items.append(OpsRunEvent(
+                log_id=f"{run_id}:{ts or 0}:{after or ''}:{index}",
+                at=at or datetime.now(UTC), level=cast("Any", level), step_key=key,
+                event=str(event.get("eventType") or "LOG_MESSAGE"),
                 message=redact_text(str(event.get("message") or ""))[:2048]))
         next_cursor = (rest.cursor.encode(kind="ops.run_events", fingerprint=fp,
                                           key=conn_data.get("cursor"))
                        if conn_data.get("hasMore") and conn_data.get("cursor") else None)
-        payload = OpsRunEvents(items=items, step_counts=dict(steps), error_counts=dict(errors))
+        payload = OpsRunEventList(items=items, step_counts=dict(steps),
+                                  error_counts=dict(errors))
         return {"data": payload.model_dump(mode="json"),
                 "meta": _meta(request, started,
                               page={"page_size": page_size, "next_cursor": next_cursor})}
 
-    @router.get("/dagster/schedules", response_model=Envelope[OpsSchedules],
+    @router.get("/dagster/schedules", response_model=Envelope[OpsScheduleList],
                 responses={403: problem})
     async def ops_schedules(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
@@ -1022,10 +1139,10 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         except DagsterUnavailable as exc:
             raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
         items = _schedules(rest, data, caller)
-        return {"data": OpsSchedules(items=items).model_dump(mode="json"),
+        return {"data": OpsScheduleList(items=items).model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra, sources=[_source("dagster", True)])}
 
-    @router.get("/failures", response_model=Envelope[OpsFailures],
+    @router.get("/failures", response_model=Envelope[OpsFailureList],
                 responses={403: problem, 422: problem})
     async def ops_failures(
         request: Request,
@@ -1069,7 +1186,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                           key=[rows[-1]["last_seen_at"].isoformat(),
                                                rows[-1]["signature"]])
                        if len(rows) == page_size else None)
-        return {"data": OpsFailures(items=items).model_dump(mode="json"),
+        return {"data": OpsFailureList(items=items).model_dump(mode="json"),
                 "meta": _meta(request, started, extra={"live_cursor": live},
                               page={"page_size": page_size, "next_cursor": next_cursor})}
 
@@ -1099,11 +1216,11 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return {"data": payload.model_dump(mode="json"),
                 "meta": _meta(request, started, extra={"live_cursor": live})}
 
-    @router.get("/datasets", response_model=Envelope[OpsDatasets], responses={403: problem})
+    @router.get("/datasets", response_model=Envelope[OpsDatasetList], responses={403: problem})
     async def ops_datasets(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
         items = await _datasets(rest)
-        return {"data": OpsDatasets(items=items).model_dump(mode="json"),
+        return {"data": OpsDatasetList(items=items).model_dump(mode="json"),
                 "meta": _meta(request, started)}
 
     @router.post("/actions", response_model=Envelope[ActionOutcome],
@@ -1226,7 +1343,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
     return rest
 
 
-async def _catalog_location(rest: OpsRest, data: Mapping[str, Any]) -> OpsCatalogLocation:
+async def _catalog_location(rest: OpsRest, data: Mapping[str, Any]) -> OpsCodeLocation:
     entry = data.get("workspaceLocationEntryOrError") or {}
     repo = data.get("repositoryOrError") or {}
     if repo.get("__typename") != "Repository":
@@ -1242,16 +1359,15 @@ async def _catalog_location(rest: OpsRest, data: Mapping[str, Any]) -> OpsCatalo
             (str(s.get("name")), next_at if running else None))
     keys = [rest.job_key(j) for j in jobs]
     async with rest.engine.connect() as conn:
-        recent: dict[str, list[OpsRunItem]] = {}
+        recent: dict[str, list[OpsRunStripItem]] = {}
         for r in await conn.execute(text(
-            "SELECT job_key, run_id, status, started_at, ended_at, duration_ms, trigger_kind, "
-            "trigger_name FROM (SELECT *, row_number() OVER (PARTITION BY job_key ORDER BY "
+            "SELECT job_key, run_id, status, started_at, ended_at, duration_ms FROM "
+            "(SELECT *, row_number() OVER (PARTITION BY job_key ORDER BY "
             "ended_at DESC NULLS LAST) AS n FROM ops.ops_run_summary WHERE job_key = ANY(:k)) q "
             "WHERE n <= 20 ORDER BY job_key, ended_at"), {"k": keys}):
-            recent.setdefault(r[0], []).append(OpsRunItem(
-                run_id=r[1], job_key=r[0], status=r[2], started_at=r[3], ended_at=r[4],
-                duration_ms=r[5], trigger_kind=r[6], trigger_name=r[7]))
-        stats = {r[0]: OpsJobStats(runs=int(r[1]), success_rate=r[2],
+            recent.setdefault(r[0], []).append(OpsRunStripItem(
+                run_id=r[1], status=r[2], started_at=r[3], duration_ms=r[5]))
+        stats = {r[0]: OpsJobStats7d(runs=int(r[1]), success_rate=r[2],
                                    avg_ms=int(r[3]) if r[3] is not None else None,
                                    p95_ms=int(r[4]) if r[4] is not None else None)
                  for r in await conn.execute(text(
@@ -1269,10 +1385,10 @@ async def _catalog_location(rest: OpsRest, data: Mapping[str, Any]) -> OpsCatalo
         nexts = [n for _, n in own if n is not None]
         catalog_jobs.append(OpsCatalogJob(
             job_key=key, name=name, last_runs=recent.get(key, []),
-            stats_7d=stats.get(key, OpsJobStats(runs=0)),
+            stats_7d=stats.get(key, OpsJobStats7d(runs=0)),
             next_run_at=min(nexts) if nexts else None,
             schedule_names=[n for n, _ in own], open_signatures=open_sigs.get(key, 0)))
-    return OpsCatalogLocation(
+    return OpsCodeLocation(
         name=rest.location, load_status=str(entry.get("loadStatus") or "UNKNOWN"),
         jobs=catalog_jobs, schedule_count=len(repo.get("schedules") or []),
         sensor_count=len(repo.get("sensors") or []),
@@ -1294,14 +1410,52 @@ def _when(condition: bool, code: str) -> str | None:
     return code if condition else None
 
 
-def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[OpsSchedule]:
+def _instigation_status(value: Any) -> Any:
+    return None if value is None else ("RUNNING" if value == "RUNNING" else "STOPPED")
+
+
+def _tick_ver(state: Mapping[str, Any]) -> str:
+    """원천 버전(§5.5) — 마지막 tick 시각. tick이 없으면 "0"."""
+    ticks = state.get("ticks") or []
+    return f"{float(ticks[0].get('timestamp') or 0):.3f}" if ticks else "0"
+
+
+def _seconds_ms(value: Any) -> int | None:
+    try:
+        return int(float(value) * 1000) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _masked_id(rest: OpsRest, action_id: str) -> str:
+    """남의 action_id 대신 화면 key로만 쓸 안정 대체 id(되돌릴 수 없음)."""
+    digest = hmac.new(rest.mask_key, action_id.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"masked-{digest[:24]}"
+
+
+def _failure_chain(components: Mapping[str, Any], message: str | None, at: datetime
+                   ) -> OpsRunFailure:
+    """원인 사슬(§4.5) — run → step → exception. upstream 고리는 호출 로그 상관이 생기면 더한다."""
+    reason = str(components.get("failure_reason") or "RUN_FAILURE")
+    chain: list[dict[str, Any]] = [{"level": "run", "code": reason, "at": to_kst_iso(at)}]
+    if components.get("step_key_normalized"):
+        chain.append({"level": "step", "step_key": components["step_key_normalized"],
+                      "attempt": None, "at": to_kst_iso(at)})
+    if components.get("root_error_class"):
+        chain.append({"level": "exception", "class": components["root_error_class"],
+                      "message": message, "app_frame": components.get("app_frame") or None,
+                      "sqlstate": components.get("sqlstate") or None})
+    return OpsRunFailure(reason=reason, chain=chain)
+
+
+def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[OpsScheduleItem]:
     repo = data.get("repositoryOrError") or {}
     grace = rest.settings.dagster_schedule_overdue_grace_seconds
     now = datetime.now(UTC)
-    items: list[OpsSchedule] = []
+    items: list[OpsScheduleItem] = []
     for s in repo.get("schedules") or []:
         state = s.get("scheduleState") or {}
-        status = str(state.get("status") or "STOPPED")
+        status = "RUNNING" if state.get("status") == "RUNNING" else "STOPPED"
         last = _tick(state)
         ticks = ((s.get("futureTicks") or {}).get("results") or [])
         next_at = _ts(ticks[0].get("timestamp")) if ticks and status == "RUNNING" else None
@@ -1309,10 +1463,11 @@ def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[O
         # 예정 시각이 지났는데 tick이 없으면 지연(§4.8a overdue) — daemon이 멈춘 신호다.
         overdue = bool(status == "RUNNING" and next_at is None and last_at is not None
                        and (now - last_at).total_seconds() > 86400 + grace)
-        items.append(OpsSchedule(
-            name=str(s.get("name")), kind="schedule",
+        items.append(OpsScheduleItem(
+            name=str(s.get("name")), kind="schedule", code_location=rest.location,
             job_key=rest.job_key(str(s.get("pipelineName"))), status=status,
-            default_status=s.get("defaultStatus"), cron=s.get("cronSchedule"),
+            default_status=_instigation_status(s.get("defaultStatus")), cron=s.get("cronSchedule"),
+            src_ver=_tick_ver(state),
             timezone=s.get("executionTimezone"),
             flags={"override": bool(s.get("defaultStatus")) and s.get("defaultStatus") != status,
                    "overdue": overdue},
@@ -1323,15 +1478,16 @@ def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[O
             ]))
     for s in repo.get("sensors") or []:
         state = s.get("sensorState") or {}
-        status = str(state.get("status") or "STOPPED")
+        status = "RUNNING" if state.get("status") == "RUNNING" else "STOPPED"
         targets = s.get("targets") or []
         nxt = _ts((state.get("nextTick") or {}).get("timestamp"))
         overdue = bool(status == "RUNNING" and nxt is not None
                        and (now - nxt).total_seconds() > grace)
-        items.append(OpsSchedule(
-            name=str(s.get("name")), kind="sensor",
+        items.append(OpsScheduleItem(
+            name=str(s.get("name")), kind="sensor", code_location=rest.location,
+            src_ver=_tick_ver(state),
             job_key=rest.job_key(str(targets[0]["pipelineName"])) if targets else None,
-            status=status, default_status=s.get("defaultStatus"),
+            status=status, default_status=_instigation_status(s.get("defaultStatus")),
             flags={"override": bool(s.get("defaultStatus")) and s.get("defaultStatus") != status,
                    "overdue": overdue},
             last_tick=_tick(state), next_tick_at=nxt,
@@ -1357,7 +1513,10 @@ async def _backup_artifact(rest: OpsRest, job_id: str | None) -> OpsBackupArtifa
     return OpsBackupArtifact(**dto.model_dump())
 
 
-async def _datasets(rest: OpsRest) -> list[OpsDataset]:
+_NO_FLAGS = {"quarantined": False, "cooldown": False, "quota_exhausted": False}
+
+
+async def _datasets(rest: OpsRest) -> list[OpsDatasetItem]:
     """geo 데이터셋 신선도(§4.8a, 앱 소유): 서빙 release와 DB 백업."""
     interval = timedelta(hours=rest.settings.backup_schedule_interval_hours)
     now = datetime.now(UTC)
@@ -1368,6 +1527,8 @@ async def _datasets(rest: OpsRest) -> list[OpsDataset]:
         last_ok = await conn.scalar(text(
             "SELECT max(created_at) FROM ops.artifacts WHERE artifact_type = 'db_backup' "
             "AND state = 'available'"))
+        last_attempt = await conn.scalar(text(
+            "SELECT max(created_at) FROM ops.artifacts WHERE artifact_type = 'db_backup'"))
         failures = int(await conn.scalar(text(
             "SELECT count(*) FROM ops.artifacts WHERE artifact_type = 'db_backup' "
             "AND state = 'failed' AND created_at > COALESCE(:t, '-infinity'::timestamptz)"),
@@ -1385,15 +1546,18 @@ async def _datasets(rest: OpsRest) -> list[OpsDataset]:
     else:
         backup_state = "fresh"
     return [
-        OpsDataset(
+        OpsDatasetItem(
             dataset_key="geo.serving", label="서빙 주소 데이터",
-            state="fresh" if serving is not None else "unknown", flags={},
-            policy={}, actual={"activated_at": _iso(serving[0]) if serving else None,
-                               "release_kind": serving[1] if serving else None}),
-        OpsDataset(
+            state="fresh" if serving is not None else "unknown", flags=dict(_NO_FLAGS),
+            policy={"revision": 1, "expected_interval_ms": None, "sla_ms": None},
+            actual={"last_success_at": _iso(serving[0]) if serving else None,
+                    "last_attempt_at": None, "observed_interval_p50_ms": None}),
+        OpsDatasetItem(
             dataset_key="geo.db_backup", label="DB 백업", state=cast("Any", backup_state),
-            flags={"schedule_enabled": rest.settings.backup_schedule_enabled},
-            policy={"expected_interval_ms": int(interval.total_seconds() * 1000),
+            flags=dict(_NO_FLAGS),
+            policy={"revision": 1, "expected_interval_ms": int(interval.total_seconds() * 1000),
                     "sla_ms": int(interval.total_seconds() * 2000)},
-            actual={"last_success_at": _iso(last_ok)}, consecutive_failures=failures),
+            actual={"last_success_at": _iso(last_ok), "last_attempt_at": _iso(last_attempt),
+                    "observed_interval_p50_ms": None},
+            consecutive_failures=failures),
     ]

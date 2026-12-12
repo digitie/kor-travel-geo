@@ -1,3 +1,19 @@
+## 2026-12-12 — T-329 PR⑥a `{ops}` 응답을 common UI 파이프라인 계약에 맞춤 (by claude)
+
+- common #122(파이프라인 화면)·#120(로그·호출·타임라인)이 머지됐다. 화면 payload 정본은 common
+  `packages/ui/src/ops-contract-pipeline.ts`(설계 §4.4~§4.8a의 snake_case 타입)라, PR⑤에서 설계 문서로만 맞춘 geo 응답을 그
+  타입과 키·값 어휘까지 같게 바꿨다(공용 부품이 변환 없이 받게). `api/ops_models.py`가 TS 타입을 그대로 옮긴다.
+  - 개요: `provided` 카드 목록(지표 원천 없는 `host_pressure`는 빼서 그리지 않게), 카드마다 `{count, items}`, `dependencies`
+    (Dagster 상태), 최근 동작 `target{kind,id}` — 남의 `action_id`는 되돌릴 수 없는 대체 id.
+  - 카탈로그: 최근 실행 띠 `OpsRunStripItem`, 위치 `error_code`·`updated_at`·`assets_stale`.
+  - job 상세: `policy`(max_runtime·concurrency key·tag(가림)·schedules)·`duration_trend`·`failure_causes`+`failure_total`·
+    `trigger_distribution`·`assets`(job에 걸린 asset).
+  - 실행 목록: `trigger{kind,name}`·`signature`. 실행 상세: `run`(경과·max_runtime·트리거·`src_ver`) / step 상태 어휘
+    (`SUCCESS`→`SUCCEEDED` 등)·시도 목록 / `stall` 요약 / `failure.chain`(run → step → exception, message는 `ops:logs`).
+  - 이벤트: `log_id`·`event`. 스케줄: `code_location`·`holds`·`src_ver`, 상태는 RUNNING|STOPPED로(`DECLARED_IN_CODE` 등은 STOPPED).
+    데이터셋: `flags{quarantined,cooldown,quota_exhausted}`·`policy.revision`·`actual.last_attempt_at`.
+- 관리 UI 전환과 옛 경로 제거(PR⑥b)는 공용 화면 release catalog를 핀한 뒤에 머지한다.
+
 ## 2026-12-12 — T-329 PR⑤ `{ops}` REST·`POST {ops}/actions` (by claude)
 
 - `api/ops_rest.py`: `/v1/ops` 아래 `overview`·`dagster/catalog`·`dagster/jobs/{job_key}`·`dagster/runs`(서명 cursor)·

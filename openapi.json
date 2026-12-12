@@ -4679,11 +4679,11 @@
         "title": "Envelope[LiveTicket]",
         "type": "object"
       },
-      "Envelope_OpsCatalog_": {
+      "Envelope_OpsDagsterCatalog_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsCatalog"
+            "$ref": "#/components/schemas/OpsDagsterCatalog"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4693,14 +4693,14 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsCatalog]",
+        "title": "Envelope[OpsDagsterCatalog]",
         "type": "object"
       },
-      "Envelope_OpsDatasets_": {
+      "Envelope_OpsDatasetList_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsDatasets"
+            "$ref": "#/components/schemas/OpsDatasetList"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4710,7 +4710,7 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsDatasets]",
+        "title": "Envelope[OpsDatasetList]",
         "type": "object"
       },
       "Envelope_OpsFailureDetail_": {
@@ -4730,11 +4730,11 @@
         "title": "Envelope[OpsFailureDetail]",
         "type": "object"
       },
-      "Envelope_OpsFailures_": {
+      "Envelope_OpsFailureList_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsFailures"
+            "$ref": "#/components/schemas/OpsFailureList"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4744,7 +4744,7 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsFailures]",
+        "title": "Envelope[OpsFailureList]",
         "type": "object"
       },
       "Envelope_OpsJobDetail_": {
@@ -4764,11 +4764,11 @@
         "title": "Envelope[OpsJobDetail]",
         "type": "object"
       },
-      "Envelope_OpsOverview_": {
+      "Envelope_OpsOverviewData_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsOverview"
+            "$ref": "#/components/schemas/OpsOverviewData"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4778,7 +4778,7 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsOverview]",
+        "title": "Envelope[OpsOverviewData]",
         "type": "object"
       },
       "Envelope_OpsRunDetail_": {
@@ -4798,11 +4798,11 @@
         "title": "Envelope[OpsRunDetail]",
         "type": "object"
       },
-      "Envelope_OpsRunEvents_": {
+      "Envelope_OpsRunEventList_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsRunEvents"
+            "$ref": "#/components/schemas/OpsRunEventList"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4812,14 +4812,14 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsRunEvents]",
+        "title": "Envelope[OpsRunEventList]",
         "type": "object"
       },
-      "Envelope_OpsRuns_": {
+      "Envelope_OpsRunList_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsRuns"
+            "$ref": "#/components/schemas/OpsRunList"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4829,14 +4829,14 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsRuns]",
+        "title": "Envelope[OpsRunList]",
         "type": "object"
       },
-      "Envelope_OpsSchedules_": {
+      "Envelope_OpsScheduleList_": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/OpsSchedules"
+            "$ref": "#/components/schemas/OpsScheduleList"
           },
           "meta": {
             "$ref": "#/components/schemas/OpsMeta"
@@ -4846,7 +4846,7 @@
           "data",
           "meta"
         ],
-        "title": "Envelope[OpsSchedules]",
+        "title": "Envelope[OpsScheduleList]",
         "type": "object"
       },
       "EpostServerFetchRequest": {
@@ -7197,34 +7197,10 @@
         "title": "NormalizeResponse",
         "type": "object"
       },
-      "OpsAction": {
+      "OpsAlertDelivery": {
         "additionalProperties": false,
         "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "action_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "자기 동작일 때만(남의 키는 숨김)",
-            "title": "Action Id"
-          },
-          "actor": {
-            "title": "Actor",
-            "type": "string"
-          },
           "at": {
-            "title": "At",
-            "type": "string"
-          },
-          "result": {
             "anyOf": [
               {
                 "type": "string"
@@ -7233,26 +7209,40 @@
                 "type": "null"
               }
             ],
-            "title": "Result"
+            "title": "At"
           },
-          "target_id": {
-            "title": "Target Id",
+          "channel": {
+            "title": "Channel",
             "type": "string"
           },
-          "target_kind": {
-            "title": "Target Kind",
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "status": {
+            "enum": [
+              "sent",
+              "failed",
+              "suppressed",
+              "disabled",
+              "pending"
+            ],
+            "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "action",
-          "target_kind",
-          "target_id",
-          "result",
-          "actor",
-          "at"
+          "channel",
+          "status"
         ],
-        "title": "OpsAction",
+        "title": "OpsAlertDelivery",
         "type": "object"
       },
       "OpsArtifact": {
@@ -7519,10 +7509,14 @@
         "title": "OpsBackupArtifact",
         "type": "object"
       },
-      "OpsCatalog": {
+      "OpsCatalogJob": {
         "additionalProperties": false,
         "properties": {
-          "dagster_url": {
+          "job_key": {
+            "title": "Job Key",
+            "type": "string"
+          },
+          "label": {
             "anyOf": [
               {
                 "type": "string"
@@ -7531,32 +7525,11 @@
                 "type": "null"
               }
             ],
-            "title": "Dagster Url"
-          },
-          "locations": {
-            "items": {
-              "$ref": "#/components/schemas/OpsCatalogLocation"
-            },
-            "title": "Locations",
-            "type": "array"
-          }
-        },
-        "required": [
-          "locations"
-        ],
-        "title": "OpsCatalog",
-        "type": "object"
-      },
-      "OpsCatalogJob": {
-        "additionalProperties": false,
-        "properties": {
-          "job_key": {
-            "title": "Job Key",
-            "type": "string"
+            "title": "Label"
           },
           "last_runs": {
             "items": {
-              "$ref": "#/components/schemas/OpsRunItem"
+              "$ref": "#/components/schemas/OpsRunStripItem"
             },
             "title": "Last Runs",
             "type": "array"
@@ -7588,7 +7561,7 @@
             "type": "array"
           },
           "stats_7d": {
-            "$ref": "#/components/schemas/OpsJobStats"
+            "$ref": "#/components/schemas/OpsJobStats7d"
           }
         },
         "required": [
@@ -7602,12 +7575,34 @@
         "title": "OpsCatalogJob",
         "type": "object"
       },
-      "OpsCatalogLocation": {
+      "OpsCodeLocation": {
         "additionalProperties": false,
         "properties": {
           "asset_count": {
             "title": "Asset Count",
             "type": "integer"
+          },
+          "assets_stale": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assets Stale"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
           },
           "jobs": {
             "items": {
@@ -7631,20 +7626,60 @@
           "sensor_count": {
             "title": "Sensor Count",
             "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
           "name",
           "load_status",
           "jobs",
+          "asset_count",
           "schedule_count",
-          "sensor_count",
-          "asset_count"
+          "sensor_count"
         ],
-        "title": "OpsCatalogLocation",
+        "title": "OpsCodeLocation",
         "type": "object"
       },
-      "OpsDataset": {
+      "OpsDagsterCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "dagster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "geo 추가 — 'Dagster에서 열기' 링크",
+            "title": "Dagster Url"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/OpsCodeLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "locations"
+        ],
+        "title": "OpsDagsterCatalog",
+        "type": "object"
+      },
+      "OpsDatasetItem": {
         "additionalProperties": false,
         "properties": {
           "actual": {
@@ -7659,10 +7694,33 @@
             "title": "Allowed Actions",
             "type": "array"
           },
+          "completeness": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completeness"
+          },
           "consecutive_failures": {
             "default": 0,
             "title": "Consecutive Failures",
             "type": "integer"
+          },
+          "cooldown_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown Until"
           },
           "dataset_key": {
             "title": "Dataset Key",
@@ -7684,6 +7742,18 @@
             "title": "Policy",
             "type": "object"
           },
+          "quota": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota"
+          },
           "state": {
             "enum": [
               "fresh",
@@ -7704,15 +7774,15 @@
           "policy",
           "actual"
         ],
-        "title": "OpsDataset",
+        "title": "OpsDatasetItem",
         "type": "object"
       },
-      "OpsDatasets": {
+      "OpsDatasetList": {
         "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/OpsDataset"
+              "$ref": "#/components/schemas/OpsDatasetItem"
             },
             "title": "Items",
             "type": "array"
@@ -7721,7 +7791,83 @@
         "required": [
           "items"
         ],
-        "title": "OpsDatasets",
+        "title": "OpsDatasetList",
+        "type": "object"
+      },
+      "OpsDependencyHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "title": "OpsDependencyHealth",
+        "type": "object"
+      },
+      "OpsFailureAck": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          }
+        },
+        "required": [
+          "by",
+          "at"
+        ],
+        "title": "OpsFailureAck",
         "type": "object"
       },
       "OpsFailureDetail": {
@@ -7743,6 +7889,23 @@
           "occurrences"
         ],
         "title": "OpsFailureDetail",
+        "type": "object"
+      },
+      "OpsFailureList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsFailureSignature"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsFailureList",
         "type": "object"
       },
       "OpsFailureOccurrence": {
@@ -7775,14 +7938,12 @@
           "ack": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/OpsFailureAck"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Ack"
+            ]
           },
           "allowed_actions": {
             "items": {
@@ -7802,14 +7963,12 @@
           "delivery": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/OpsAlertDelivery"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Delivery"
+            ]
           },
           "error_class": {
             "anyOf": [
@@ -7834,8 +7993,15 @@
             "type": "array"
           },
           "last_run_id": {
-            "title": "Last Run Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Id"
           },
           "last_seen_at": {
             "title": "Last Seen At",
@@ -7853,15 +8019,8 @@
             "title": "Mute Until"
           },
           "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
+            "title": "Reason",
+            "type": "string"
           },
           "sample_message": {
             "anyOf": [
@@ -7909,77 +8068,171 @@
               }
             ],
             "title": "Step Key"
+          },
+          "upstream": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream"
           }
         },
         "required": [
           "signature",
           "state",
           "job_keys",
+          "reason",
           "first_seen_at",
           "last_seen_at",
           "count_24h",
           "count_total",
-          "last_run_id",
           "allowed_actions"
         ],
         "title": "OpsFailureSignature",
         "type": "object"
       },
-      "OpsFailures": {
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/OpsFailureSignature"
-            },
-            "title": "Items",
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "OpsFailures",
-        "type": "object"
-      },
       "OpsJobDetail": {
         "additionalProperties": false,
         "properties": {
-          "job": {
-            "$ref": "#/components/schemas/OpsCatalogJob"
-          },
-          "recent_runs": {
+          "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/OpsRunItem"
+              "$ref": "#/components/schemas/AllowedAction"
             },
-            "title": "Recent Runs",
+            "title": "Allowed Actions",
             "type": "array"
           },
-          "signature_counts_30d": {
-            "additionalProperties": {
-              "type": "integer"
+          "assets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
             },
-            "title": "Signature Counts 30D",
+            "title": "Assets",
+            "type": "array"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duration_trend": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Duration Trend",
+            "type": "array"
+          },
+          "failure_causes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Failure Causes",
+            "type": "array"
+          },
+          "failure_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Total"
+          },
+          "job_key": {
+            "title": "Job Key",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "policy": {
+            "additionalProperties": true,
+            "title": "Policy",
             "type": "object"
           },
-          "trigger_counts_30d": {
-            "additionalProperties": {
-              "type": "integer"
+          "resource_usage": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Usage"
+          },
+          "resource_usage_provided": {
+            "default": false,
+            "title": "Resource Usage Provided",
+            "type": "boolean"
+          },
+          "stats_7d": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsJobStats7d"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trigger_distribution": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
             },
-            "title": "Trigger Counts 30D",
-            "type": "object"
+            "title": "Trigger Distribution",
+            "type": "array"
           }
         },
         "required": [
-          "job",
-          "trigger_counts_30d",
-          "signature_counts_30d",
-          "recent_runs"
+          "job_key",
+          "name",
+          "location",
+          "policy",
+          "duration_trend",
+          "failure_causes",
+          "trigger_distribution",
+          "assets",
+          "allowed_actions"
         ],
         "title": "OpsJobDetail",
         "type": "object"
       },
-      "OpsJobStats": {
+      "OpsJobStats7d": {
         "additionalProperties": false,
         "properties": {
           "avg_ms": {
@@ -8023,59 +8276,7 @@
         "required": [
           "runs"
         ],
-        "title": "OpsJobStats",
-        "type": "object"
-      },
-      "OpsLogLine": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "At"
-          },
-          "event_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Type"
-          },
-          "level": {
-            "title": "Level",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "step_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step Key"
-          }
-        },
-        "required": [
-          "level",
-          "message"
-        ],
-        "title": "OpsLogLine",
+        "title": "OpsJobStats7d",
         "type": "object"
       },
       "OpsMeta": {
@@ -8157,41 +8358,157 @@
         "title": "OpsMeta",
         "type": "object"
       },
-      "OpsOverview": {
+      "OpsOverviewAction": {
         "additionalProperties": false,
         "properties": {
-          "open_signatures": {
-            "title": "Open Signatures",
-            "type": "integer"
+          "action": {
+            "title": "Action",
+            "type": "string"
           },
-          "recent_actions": {
-            "items": {
-              "$ref": "#/components/schemas/OpsAction"
-            },
-            "title": "Recent Actions",
-            "type": "array"
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
           },
-          "running_runs": {
-            "title": "Running Runs",
-            "type": "integer"
+          "actor": {
+            "title": "Actor",
+            "type": "string"
           },
-          "stale_datasets": {
-            "title": "Stale Datasets",
-            "type": "integer"
+          "at": {
+            "title": "At",
+            "type": "string"
           },
-          "stalled_runs": {
-            "title": "Stalled Runs",
-            "type": "integer"
+          "result": {
+            "enum": [
+              "accepted",
+              "unchanged",
+              "blocked",
+              "unknown",
+              "rejected"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActionTarget"
           }
         },
         "required": [
-          "open_signatures",
-          "running_runs",
-          "stalled_runs",
-          "stale_datasets",
-          "recent_actions"
+          "action_id",
+          "action",
+          "target",
+          "result",
+          "actor",
+          "at"
         ],
-        "title": "OpsOverview",
+        "title": "OpsOverviewAction",
+        "type": "object"
+      },
+      "OpsOverviewData": {
+        "additionalProperties": false,
+        "properties": {
+          "dependencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsDependencyHealth"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dependencies"
+          },
+          "host_pressure": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Pressure"
+          },
+          "open_signatures": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Signatures"
+          },
+          "provided": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provided",
+            "type": "array"
+          },
+          "recent_actions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OpsOverviewAction"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Actions"
+          },
+          "running_runs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running Runs"
+          },
+          "sla_exceeded_datasets": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sla Exceeded Datasets"
+          },
+          "stalled_runs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stalled Runs"
+          }
+        },
+        "required": [
+          "provided"
+        ],
+        "title": "OpsOverviewData",
         "type": "object"
       },
       "OpsProblem": {
@@ -8277,6 +8594,167 @@
         "title": "OpsProblem",
         "type": "object"
       },
+      "OpsRun": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "job_key": {
+            "title": "Job Key",
+            "type": "string"
+          },
+          "max_runtime_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Runtime Ms"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "process": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process"
+          },
+          "root_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Run Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "src_ver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Src Ver"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "NOT_STARTED",
+              "STARTING",
+              "STARTED",
+              "CANCELING",
+              "SUCCESS",
+              "FAILURE",
+              "CANCELED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "additionalProperties": true,
+            "title": "Tags",
+            "type": "object"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunTrigger"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "job_key",
+          "status",
+          "tags"
+        ],
+        "title": "OpsRun",
+        "type": "object"
+      },
       "OpsRunDetail": {
         "additionalProperties": false,
         "properties": {
@@ -8295,7 +8773,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "geo 추가"
           },
           "dagster_run_url": {
             "anyOf": [
@@ -8306,9 +8785,10 @@
                 "type": "null"
               }
             ],
+            "description": "geo 추가",
             "title": "Dagster Run Url"
           },
-          "failure_message": {
+          "event_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -8317,33 +8797,20 @@
                 "type": "null"
               }
             ],
-            "description": "가린 대표 message(ops:logs scope일 때만)",
-            "title": "Failure Message"
+            "title": "Event Cursor"
           },
-          "failure_reason": {
+          "failure": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/OpsRunFailure"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Failure Reason"
-          },
-          "parent_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Parent Run Id"
+            ]
           },
           "run": {
-            "$ref": "#/components/schemas/OpsRunItem"
+            "$ref": "#/components/schemas/OpsRun"
           },
           "same_signature_count_30d": {
             "anyOf": [
@@ -8367,44 +8834,104 @@
             ],
             "title": "Signature"
           },
+          "stall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsRunStallSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/OpsStep"
             },
             "title": "Steps",
             "type": "array"
-          },
-          "tags": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "object"
           }
         },
         "required": [
           "run",
-          "tags",
           "steps",
           "allowed_actions"
         ],
         "title": "OpsRunDetail",
         "type": "object"
       },
-      "OpsRunEvents": {
+      "OpsRunEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "log_id": {
+            "title": "Log Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "step_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Key"
+          }
+        },
+        "required": [
+          "log_id",
+          "at",
+          "level",
+          "event"
+        ],
+        "title": "OpsRunEvent",
+        "type": "object"
+      },
+      "OpsRunEventList": {
         "additionalProperties": false,
         "properties": {
           "error_counts": {
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "이 쪽의 step별 ERROR 이상 줄 수",
+            "description": "geo 추가",
             "title": "Error Counts",
             "type": "object"
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/OpsLogLine"
+              "$ref": "#/components/schemas/OpsRunEvent"
             },
             "title": "Items",
             "type": "array"
@@ -8413,20 +8940,59 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "이 쪽의 step별 줄 수(step 묶음 표시용)",
+            "description": "geo 추가 — step 묶음",
             "title": "Step Counts",
             "type": "object"
           }
         },
         "required": [
-          "items",
-          "step_counts",
-          "error_counts"
+          "items"
         ],
-        "title": "OpsRunEvents",
+        "title": "OpsRunEventList",
         "type": "object"
       },
-      "OpsRunItem": {
+      "OpsRunFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "chain": {
+            "description": "바깥(run) → 안(exception) 고리. exception message는 ops:logs일 때만",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Chain",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "chain"
+        ],
+        "title": "OpsRunFailure",
+        "type": "object"
+      },
+      "OpsRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsRunListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OpsRunList",
+        "type": "object"
+      },
+      "OpsRunListItem": {
         "additionalProperties": false,
         "properties": {
           "duration_ms": {
@@ -8459,6 +9025,17 @@
             "title": "Run Id",
             "type": "string"
           },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -8471,30 +9048,28 @@
             "title": "Started At"
           },
           "status": {
+            "enum": [
+              "QUEUED",
+              "NOT_STARTED",
+              "STARTING",
+              "STARTED",
+              "CANCELING",
+              "SUCCESS",
+              "FAILURE",
+              "CANCELED"
+            ],
             "title": "Status",
             "type": "string"
           },
-          "trigger_kind": {
+          "trigger": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/OpsRunTrigger"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Trigger Kind"
-          },
-          "trigger_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trigger Name"
+            ]
           }
         },
         "required": [
@@ -8502,27 +9077,127 @@
           "job_key",
           "status"
         ],
-        "title": "OpsRunItem",
+        "title": "OpsRunListItem",
         "type": "object"
       },
-      "OpsRuns": {
+      "OpsRunStallSummary": {
         "additionalProperties": false,
         "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/OpsRunItem"
-            },
-            "title": "Items",
-            "type": "array"
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "suspected": {
+            "title": "Suspected",
+            "type": "boolean"
+          },
+          "threshold_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Ms"
           }
         },
         "required": [
-          "items"
+          "suspected",
+          "basis"
         ],
-        "title": "OpsRuns",
+        "title": "OpsRunStallSummary",
         "type": "object"
       },
-      "OpsSchedule": {
+      "OpsRunStripItem": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "src_ver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Src Ver"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "NOT_STARTED",
+              "STARTING",
+              "STARTED",
+              "CANCELING",
+              "SUCCESS",
+              "FAILURE",
+              "CANCELED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status"
+        ],
+        "title": "OpsRunStripItem",
+        "type": "object"
+      },
+      "OpsRunTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "OpsRunTrigger",
+        "type": "object"
+      },
+      "OpsScheduleItem": {
         "additionalProperties": false,
         "properties": {
           "allowed_actions": {
@@ -8531,6 +9206,17 @@
             },
             "title": "Allowed Actions",
             "type": "array"
+          },
+          "code_location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Location"
           },
           "cron": {
             "anyOf": [
@@ -8546,6 +9232,10 @@
           "default_status": {
             "anyOf": [
               {
+                "enum": [
+                  "RUNNING",
+                  "STOPPED"
+                ],
                 "type": "string"
               },
               {
@@ -8560,6 +9250,14 @@
             },
             "title": "Flags",
             "type": "object"
+          },
+          "holds": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Holds",
+            "type": "array"
           },
           "job_key": {
             "anyOf": [
@@ -8583,14 +9281,12 @@
           "last_tick": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/OpsTickSummary"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Last Tick"
+            ]
           },
           "name": {
             "title": "Name",
@@ -8607,7 +9303,15 @@
             ],
             "title": "Next Tick At"
           },
+          "src_ver": {
+            "title": "Src Ver",
+            "type": "string"
+          },
           "status": {
+            "enum": [
+              "RUNNING",
+              "STOPPED"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -8628,17 +9332,18 @@
           "kind",
           "status",
           "flags",
+          "src_ver",
           "allowed_actions"
         ],
-        "title": "OpsSchedule",
+        "title": "OpsScheduleItem",
         "type": "object"
       },
-      "OpsSchedules": {
+      "OpsScheduleList": {
         "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/OpsSchedule"
+              "$ref": "#/components/schemas/OpsScheduleItem"
             },
             "title": "Items",
             "type": "array"
@@ -8647,16 +9352,18 @@
         "required": [
           "items"
         ],
-        "title": "OpsSchedules",
+        "title": "OpsScheduleList",
         "type": "object"
       },
       "OpsStep": {
         "additionalProperties": false,
         "properties": {
           "attempts": {
-            "default": 0,
+            "items": {
+              "$ref": "#/components/schemas/OpsStepAttempt"
+            },
             "title": "Attempts",
-            "type": "integer"
+            "type": "array"
           },
           "ended_at": {
             "anyOf": [
@@ -8668,6 +9375,17 @@
               }
             ],
             "title": "Ended At"
+          },
+          "src_ver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Src Ver"
           },
           "started_at": {
             "anyOf": [
@@ -8681,6 +9399,14 @@
             "title": "Started At"
           },
           "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "RETRYING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -8691,9 +9417,117 @@
         },
         "required": [
           "step_key",
-          "status"
+          "status",
+          "attempts"
         ],
         "title": "OpsStep",
+        "type": "object"
+      },
+      "OpsStepAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "RETRYING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "status"
+        ],
+        "title": "OpsStepAttempt",
+        "type": "object"
+      },
+      "OpsTickSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "OpsTickSummary",
         "type": "object"
       },
       "PageMeta": {
@@ -22656,7 +23490,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsCatalog_"
+                  "$ref": "#/components/schemas/Envelope_OpsDagsterCatalog_"
                 }
               }
             },
@@ -22808,7 +23642,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRuns_"
+                  "$ref": "#/components/schemas/Envelope_OpsRunList_"
                 }
               }
             },
@@ -22990,7 +23824,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunEvents_"
+                  "$ref": "#/components/schemas/Envelope_OpsRunEventList_"
                 }
               }
             },
@@ -23041,7 +23875,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsSchedules_"
+                  "$ref": "#/components/schemas/Envelope_OpsScheduleList_"
                 }
               }
             },
@@ -23070,7 +23904,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsDatasets_"
+                  "$ref": "#/components/schemas/Envelope_OpsDatasetList_"
                 }
               }
             },
@@ -23156,7 +23990,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsFailures_"
+                  "$ref": "#/components/schemas/Envelope_OpsFailureList_"
                 }
               }
             },
@@ -23643,7 +24477,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsOverview_"
+                  "$ref": "#/components/schemas/Envelope_OpsOverviewData_"
                 }
               }
             },

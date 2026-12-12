@@ -166,6 +166,26 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                  "repositoryOrigin": {"repositoryLocationName": "kor_travel_map"}}
         if operation == "KtOpsGeoRuns":
             return {"runsOrError": {"__typename": "Runs", "results": [run, other]}}
+        if operation == "KtOpsGeoRepository":
+            return {"workspaceLocationEntryOrError": {"name": LOCATION, "loadStatus": "LOADED"},
+                    "repositoryOrError": {
+                        "__typename": "Repository",
+                        "pipelines": [{"name": "db_backup", "isJob": True, "description": "백업",
+                                       "tags": [{"key": "dagster/max_runtime", "value": "3600"}]},
+                                      {"name": "__ASSET_JOB", "isJob": True, "tags": []}],
+                        "assetNodes": [{"id": "a", "assetKey": {"path": ["geo", "dump"]},
+                                        "jobNames": ["db_backup"]}],
+                        "schedules": [{"name": "nightly", "pipelineName": "db_backup",
+                                       "cronSchedule": "0 3 * * *",
+                                       "executionTimezone": "Asia/Seoul",
+                                       "defaultStatus": "STOPPED",
+                                       "scheduleState": {"id": "st1", "status": "RUNNING",
+                                                         "ticks": []},
+                                       "futureTicks": {"results": [{"timestamp": 1765600000.0}]}}],
+                        "sensors": [{"name": "watch", "defaultStatus": "RUNNING",
+                                     "targets": [{"pipelineName": "db_backup"}],
+                                     "sensorState": {"id": "se1", "status": "DECLARED_IN_CODE",
+                                                     "ticks": [], "nextTick": None}}]}}
         assert operation == "KtOpsGeoRunDetail"
         node = run if variables["runId"] == run_id else other
         return {"runOrError": {"__typename": "Run", **node}}
@@ -173,10 +193,13 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     app.state.ops_rest.gql = fake_gql
     runs = _call(app, "GET", "/v1/ops/dagster/runs", headers=VIEWER).json()["data"]["items"]
     assert [r["run_id"] for r in runs] == [run_id]  # 다른 앱 run은 빠진다
-    assert runs[0]["trigger_kind"] == "schedule" and runs[0]["duration_ms"] == 60000
+    assert runs[0]["trigger"] == {"kind": "schedule", "name": "nightly"}
+    assert runs[0]["duration_ms"] == 60000 and runs[0]["signature"] is None
     detail = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER)
     data = detail.json()["data"]
-    assert data["steps"][0]["attempts"] == 2
+    step = data["steps"][0]
+    assert step["status"] == "FAILED" and [a["n"] for a in step["attempts"]] == [1, 2]
+    assert data["run"]["trigger"]["kind"] == "schedule" and data["stall"]["suspected"] is False
     assert data["run"]["started_at"].endswith("+09:00")  # KST
     reasons = {a["action"]: a["disabled_reason"] for a in data["allowed_actions"]}
     assert reasons == {"run.force_terminate": "FORBIDDEN", "run.reexecute": "FORBIDDEN"}
@@ -199,7 +222,7 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                       headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
     assert no_phrase.status_code == 422 and no_phrase.json()["code"] == "CONFIRM_TEXT_MISMATCH"
     tagged = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER).json()["data"]
-    assert tagged["tags"]["note"] == "postgresql://[REDACTED]@h/db"
+    assert tagged["run"]["tags"]["note"] == "postgresql://[REDACTED]@h/db"
     events = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}/events", headers=VIEWER)
     assert events.status_code == 403  # 로그는 ops:logs
 
@@ -208,3 +231,50 @@ def test_capabilities_list_rest_surfaces(app: FastAPI) -> None:
     caps = _call(app, "GET", "/v1/ops/capabilities", headers=VIEWER).json()["data"]
     assert {"overview", "dagster", "failures", "datasets"} <= set(caps["capabilities"])
     assert "failure.ack" in caps["actions"] and "run.reexecute" in caps["actions"]
+
+
+
+def test_pipeline_payloads_match_the_common_ui_contract(app: FastAPI) -> None:
+    """공용 화면 부품(common `ops-contract-pipeline.ts`)이 변환 없이 받는 키·값 어휘."""
+
+    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if operation == "KtOpsGeoRuns":
+            return {"runsOrError": {"__typename": "Runs", "results": []}}
+        return {"workspaceLocationEntryOrError": {"name": LOCATION, "loadStatus": "LOADED"},
+                "repositoryOrError": {
+                    "__typename": "Repository",
+                    "pipelines": [{"name": "db_backup", "isJob": True, "description": None,
+                                   "tags": [{"key": "dagster/max_runtime", "value": "3600"}]}],
+                    "assetNodes": [], "sensors": [],
+                    "schedules": [{"name": "nightly", "pipelineName": "db_backup",
+                                   "cronSchedule": "0 3 * * *", "executionTimezone": "Asia/Seoul",
+                                   "defaultStatus": "STOPPED",
+                                   "scheduleState": {"id": "st1", "status": "RUNNING",
+                                                     "ticks": []},
+                                   "futureTicks": {"results": [{"timestamp": 1765600000.0}]}}]}}
+
+    app.state.ops_rest.gql = fake_gql
+    catalog = _call(app, "GET", "/v1/ops/dagster/catalog", headers=VIEWER).json()["data"]
+    location = catalog["locations"][0]
+    assert {"name", "load_status", "error_code", "updated_at", "jobs", "asset_count",
+            "schedule_count", "sensor_count", "assets_stale"} <= set(location)
+    job = location["jobs"][0]
+    assert {"job_key", "name", "last_runs", "stats_7d", "next_run_at", "schedule_names",
+            "open_signatures"} <= set(job)
+    detail = _call(app, "GET", f"/v1/ops/dagster/jobs/{LOCATION}:db_backup",
+                   headers=VIEWER).json()["data"]
+    assert detail["policy"]["max_runtime_ms"] == 3_600_000
+    assert detail["policy"]["schedules"][0]["status"] == "RUNNING"
+    assert {"duration_trend", "failure_causes", "trigger_distribution", "assets",
+            "allowed_actions", "location"} <= set(detail)
+    schedules = _call(app, "GET", "/v1/ops/dagster/schedules", headers=VIEWER).json()["data"]
+    item = schedules["items"][0]
+    assert item["holds"] == [] and item["src_ver"] == "0" and item["code_location"] == LOCATION
+    assert item["flags"] == {"override": True, "overdue": False}
+    overview = _call(app, "GET", "/v1/ops/overview", headers=VIEWER).json()["data"]
+    assert "host_pressure" not in overview["provided"]  # 지표 원천 없음 — 카드를 그리지 않는다
+    assert overview["running_runs"] == {"count": 0, "items": []}
+    assert overview["dependencies"][0]["status"] == "ok"
+    datasets = _call(app, "GET", "/v1/ops/datasets", headers=VIEWER).json()["data"]["items"]
+    assert all(set(d["flags"]) == {"quarantined", "cooldown", "quota_exhausted"} for d in datasets)
+    assert all({"revision", "expected_interval_ms", "sla_ms"} <= set(d["policy"]) for d in datasets)
