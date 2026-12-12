@@ -53,8 +53,7 @@
 1. **#676 CI green → 머지** (백엔드만, PR⑥b와 독립).
 2. **PR⑥b 마무리**: UI 화면 완성·typecheck·unit·admin e2e(n150 Linux 우선), 확장 칸(원천 파일 탭·운영 이력/릴리스/스냅샷/유지보수
    창·캐시 지표), KST 표기, 상태 레지스트리(StatusBadge 기본 초록 버그). common 릴리스 재핀 뒤 머지.
-3. **graceful `run.cancel`(tier 2)**: common `RunAction`에 정상 취소(terminateRun 기본 정책)가 나오면 `GEO_ACTIONS`에 추가
-   (오늘은 `FORCE_CANCEL`·`REEXECUTE`뿐 — 그래서 강제 종료를 tier 3 `run.force_terminate`로 둠).
+3. **정상 취소**: Common dev10의 tier 2 `run.cancel`을 관리 콘솔에 노출한다. 강제 종료는 tier 3 `run.force_terminate`다.
 4. **common 라벨 미비**(common에 전달됨): disabled reason `RUN_NOT_ACTIVE`·`RUN_NOT_FAILED`·`PARTIAL_SELECTION`·`APP_STATE_RUN`·
    `ALREADY_*`(`ALREADY_REEXECUTED` 포함)·`NOT_MUTED`, 정체 기준 `default_threshold`, trigger `action`. 화면은 원 코드로 대체 표시.
 5. **geo 작은 후속**: `ops_failure_occurrence(job_key, at)` 인덱스, job tag 기반 `policy.retry`.
@@ -63,12 +62,10 @@
 
 ## 4. common 핀
 
-- Python: `kor-travel-common[ops] @ git+…@060ee844…#subdirectory=packages/py/kor-travel-common` = **0.1.0.dev8**
-  (`pyproject.toml` `api` extra와 `kor-travel-geo-dagster/pyproject.toml` 두 곳).
-- 대기: **합본 릴리스 py dev9 + ui ~0.2.11**(calllog 훅 예외 차단, IP host 가림, LiveHub ledger_id 변경 감지, `useOpsLive` 1012
-  재연결). 나오면 두 pyproject + UI catalog(`kor-travel-geo-ui/vendor/COMMON-RELEASE.md`·`PROVENANCE.md`의 integrity)를 함께 재핀.
-  **UI(PR⑥b)는 릴리스 catalog로 재핀하기 전에 머지하지 않는다.** dev9로 오면 geo의 ledger_id 감시(`OpsLive._watch_ledger`)는
-  common 쪽과 겹치므로 정리 여부를 판단한다.
+- Python `kor-travel-common` **0.1.0.dev10** (`f874eaff1dcfaf83de19c7a1f7668450ad0258bf`). API는 `ops`,
+  Dagster 코드 서버는 `dagster,grpc-health` extras를 사용한다.
+- 프런트엔드는 같은 릴리스 catalog의 `@kor-travel/ui 0.2.12`, `@kor-travel/tokens 0.1.13`,
+  `@kor-travel/toast 0.1.12`를 고정한다. `kor-travel-geo-ui/vendor/COMMON-RELEASE.md`와 `PROVENANCE.md`가 무결성 값을 기록한다.
 
 ## 5. Manager env (`ktdctl ops-console env geo`가 렌더)
 
@@ -90,7 +87,7 @@ geo 자체 env: `KTG_OPS_SECRET`(32바이트 이상, **필수** — ticket·curs
   실패 sensor가 빠졌다(브리지가 대신).
 - env: `ktdctl ops-console env geo` 줄 + `KTG_OPS_SECRET` + UI `KTG_ADMIN_SESSION_ROLES`. 소유자가 백업·복원·강제 종료를 계속
   하려면 `destructive_admin`을 넣어야 한다(기본값엔 없음 — 넣지 않으면 그 동작이 403).
-- 롤백: #676은 이미지 교체만. PR⑥b는 API·UI·Dagster 이미지를 함께 이전으로 + `0035` downgrade(이관된 미확인 알림을 옛 표로 돌려놓는다).
+- 롤백: #676은 이미지 교체만. PR⑥b는 API·UI·Dagster 이미지를 함께 이전으로 + `0034_ops_console_bridge`로 downgrade(이관된 미확인 알림을 옛 표로 돌려놓는다).
 
 ## 7. 반복된 리뷰 지적 (geo 6개 PR·다른 앱 채택에서) — 새 코드에서 먼저 확인할 것
 

@@ -25,10 +25,15 @@ import { OPS_PATHS, opsJobHref, opsRunHref, opsSignatureHref } from "@/lib/ops/l
 import type { GeoOpsFailureDetail } from "@/lib/ops/types";
 import { useOpsScreenLive, type OpsScreenLiveTopic } from "@/lib/ops/use-ops-live";
 
+function failureJobHref(jobKey: string): string {
+  // 0035는 이전 실패의 원래 이름을 보존한다. 위치를 알 수 있으면 카탈로그로 잇는다.
+  return jobKey.includes(":") ? opsJobHref(jobKey) : "";
+}
+
 const LINKS: FailureInboxLinks = {
   signature: opsSignatureHref,
   run: opsRunHref,
-  job: opsJobHref
+  job: failureJobHref
 };
 
 const LIVE_TOPICS: readonly OpsScreenLiveTopic[] = [{ name: "failures", topic: "failure.signature" }];
@@ -180,27 +185,27 @@ function SignatureDetail({
       >
         {data ? (
           <>
-          <h3 className="text-sm font-medium">최근 발생 실행</h3>
-          {data.occurrences.length ? (
-            <ul data-slot="ops-failure-occurrences" className="grid gap-1 text-xs">
-              {data.occurrences.map((item) => (
-                <li key={`${item.run_id}:${item.at}`} className="flex flex-wrap items-center gap-2">
-                  <KstTime value={item.at} />
-                  <OpsLink href={opsRunHref(item.run_id)} className="font-mono">
-                    {item.run_id}
-                  </OpsLink>
-                  <OpsLink href={opsJobHref(item.job_key)} className="text-muted-foreground">
-                    {item.job_key}
-                  </OpsLink>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs text-muted-foreground">기록된 발생이 없습니다.</p>
-          )}
-          {jsonOpen ? (
-            <JsonModal value={data} title={`실패 서명 ${signature} JSON`} open onOpenChange={setJsonOpen} />
-          ) : null}
+            <h3 className="text-sm font-medium">최근 발생 실행</h3>
+            {data.occurrences.length ? (
+              <ul data-slot="ops-failure-occurrences" className="grid gap-1 text-xs">
+                {data.occurrences.map((item) => (
+                  <li key={`${item.run_id}:${item.at}`} className="flex flex-wrap items-center gap-2">
+                    <KstTime value={item.at} />
+                    <OpsLink href={opsRunHref(item.run_id)} className="font-mono">
+                      {item.run_id}
+                    </OpsLink>
+                    <OpsLink href={failureJobHref(item.job_key)} className="text-muted-foreground">
+                      {item.job_key}
+                    </OpsLink>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">기록된 발생이 없습니다.</p>
+            )}
+            {jsonOpen ? (
+              <JsonModal value={data} title={`실패 서명 ${signature} JSON`} open onOpenChange={setJsonOpen} />
+            ) : null}
           </>
         ) : null}
       </FailureSignatureDetail>
