@@ -1,3 +1,10 @@
+## 2026-12-12 — T-329 운영 콘솔 PR⑤: `{ops}` REST·동작
+
+`/v1/ops` 아래 운영 개요·Dagster 카탈로그·job·실행 목록/상세/로그·스케줄·실패 서명·데이터셋 조회와 멱등 동작(`POST /v1/ops/actions`
+— run 취소·재실행, 스케줄·센서 켜기/끄기, 실패 ack·mute)을 더했다. 옛 Dagster 경로는 `/v1/ops/legacy-dagster/*`로 옮겨 관리 UI가
+계속 쓴다. 다음 한 작업: common #122(공용 화면) 뒤 PR⑥ 관리 UI 전환 + 옛 경로·실패 sensor·`ops.run_failure_alerts` 제거. DB 역할
+하나라 원장 권한 강제가 없는 것은 알려진 공백(T-329). [상세](journal.md)
+
 ## 2026-12-12 — T-329 운영 콘솔 PR③④: 실시간 채널·Dagster 브리지
 
 PR③: geo API가 `WS /v1/ops/live`(ticket·`Origin` 허용 목록 `KT_OPS_LIVE_ALLOWED_ORIGINS`·GeoIP 경계)를 연다. PR④: API가

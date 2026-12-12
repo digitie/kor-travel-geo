@@ -210,7 +210,7 @@ async def test_dagster_summary_parses_graphql_response(
 
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary?page_size=3", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary?page_size=3", headers=_HEADERS)
 
     assert response.status_code == 200
     body = response.json()
@@ -339,7 +339,7 @@ async def test_dagster_run_detail_parses_graphql_response(
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get(
-            "/v1/ops/dagster/runs/run-1?page_size=5&after=cursor-0",
+            "/v1/ops/legacy-dagster/runs/run-1?page_size=5&after=cursor-0",
             headers=_HEADERS,
         )
 
@@ -401,7 +401,7 @@ async def test_dagster_run_detail_returns_not_found(
 
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/runs/missing-run", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/runs/missing-run", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -431,7 +431,7 @@ async def test_dagster_summary_returns_unavailable_when_graphql_fails(
 
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -468,7 +468,7 @@ async def test_dagster_summary_sanitizes_http_status_error_url(
 
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -504,7 +504,7 @@ async def test_dagster_run_detail_sanitizes_http_status_error_url(
 
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/runs/run-1", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/runs/run-1", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -551,7 +551,7 @@ async def test_dagster_summary_rejects_disallowed_url_before_http_call(
 
     transport = httpx.ASGITransport(app=_app(settings), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -589,7 +589,7 @@ async def test_dagster_run_detail_graphql_error_extracts_message(
 
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/runs/run-1", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/runs/run-1", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -601,10 +601,10 @@ async def test_dagster_run_detail_graphql_error_extracts_message(
 def test_dagster_summary_openapi_path_is_mounted() -> None:
     paths = set(_app().openapi()["paths"])
 
-    assert "/v1/ops/dagster/runs/{run_id}" in paths
-    assert "/v1/ops/dagster/summary" in paths
-    assert "/v1/ops/dagster/run-failures" in paths
-    assert "/v1/ops/dagster/runs/{run_id}/ack" in paths
+    assert "/v1/ops/legacy-dagster/runs/{run_id}" in paths
+    assert "/v1/ops/legacy-dagster/summary" in paths
+    assert "/v1/ops/legacy-dagster/run-failures" in paths
+    assert "/v1/ops/legacy-dagster/runs/{run_id}/ack" in paths
 
 
 # --- T-290h: schedule overdue computation (pure) -----------------------------------
@@ -687,7 +687,9 @@ async def test_dagster_run_failures_lists_unacknowledged() -> None:
         app=_app(artifact_client=client_stub), client=("127.0.0.1", 12345)
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/run-failures?limit=25", headers=_HEADERS)
+        response = await client.get(
+            "/v1/ops/legacy-dagster/run-failures?limit=25", headers=_HEADERS
+        )
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -707,7 +709,7 @@ async def test_dagster_run_failures_include_acknowledged() -> None:
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get(
-            "/v1/ops/dagster/run-failures?include_acknowledged=true", headers=_HEADERS
+            "/v1/ops/legacy-dagster/run-failures?include_acknowledged=true", headers=_HEADERS
         )
 
     assert response.status_code == 200
@@ -721,7 +723,7 @@ async def test_dagster_run_failure_ack_returns_alert() -> None:
         app=_app(artifact_client=client_stub), client=("127.0.0.1", 12345)
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/ops/dagster/runs/run-a/ack", headers=_HEADERS)
+        response = await client.post("/v1/ops/legacy-dagster/runs/run-a/ack", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -737,7 +739,7 @@ async def test_dagster_run_failure_ack_not_found_returns_404() -> None:
         app=_app(artifact_client=client_stub), client=("127.0.0.1", 12345)
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/ops/dagster/runs/missing/ack", headers=_HEADERS)
+        response = await client.post("/v1/ops/legacy-dagster/runs/missing/ack", headers=_HEADERS)
 
     assert response.status_code == 404
     assert client_stub.ack_calls == ["missing"]
@@ -777,7 +779,7 @@ async def test_dagster_run_detail_surfaces_failure_alert(
         app=_app(artifact_client=client_stub), client=("127.0.0.1", 12345)
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/runs/run-1", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/runs/run-1", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -847,7 +849,7 @@ async def test_dagster_summary_surfaces_next_tick_and_overdue(
     monkeypatch.setattr(dagster_mod, "_post_graphql", _fake_post_graphql)
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     schedule = response.json()["data"]["repositories"][0]["schedules"][0]
@@ -900,7 +902,7 @@ async def test_dagster_summary_returns_public_url_not_allowlisted(
 
     transport = httpx.ASGITransport(app=_app(settings), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -941,7 +943,7 @@ async def test_dagster_summary_unavailable_uses_validated_public_url(
 
     transport = httpx.ASGITransport(app=_app(settings), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -981,7 +983,7 @@ async def test_dagster_summary_invalid_public_url_is_not_echoed(
 
     transport = httpx.ASGITransport(app=_app(settings), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -1010,7 +1012,7 @@ async def test_dagster_summary_dagster_url_falls_back_to_internal_when_public_em
     # Default _app() settings leave dagster_public_url unset (empty).
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -1048,7 +1050,7 @@ async def test_dagster_summary_invalid_graphql_url_is_not_echoed(
 
     transport = httpx.ASGITransport(app=_app(settings), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -1087,7 +1089,7 @@ async def test_dagster_run_detail_config_error_sanitizes_urls(
 
     transport = httpx.ASGITransport(app=_app(settings), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/runs/run-123", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/runs/run-123", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -1126,7 +1128,7 @@ async def test_dagster_summary_reports_missing_own_location_without_falling_back
     monkeypatch.setattr(dagster_mod, "_post_graphql", _fake_post_graphql)
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -1195,7 +1197,7 @@ async def test_dagster_run_detail_hides_runs_from_other_locations(
         app=_app(artifact_client=client_stub), client=("127.0.0.1", 12345)
     )
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/runs/run-x", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/runs/run-x", headers=_HEADERS)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -1247,7 +1249,7 @@ async def test_summary_includes_old_active_runs_and_deduplicates_recent(
     monkeypatch.setattr(dagster_mod, "_post_graphql", fake)
     transport = httpx.ASGITransport(app=_app(), client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/ops/dagster/summary", headers=_HEADERS)
+        response = await client.get("/v1/ops/legacy-dagster/summary", headers=_HEADERS)
     data = response.json()["data"]
     assert data["status"] == "ok"
     assert [run["run_id"] for run in data["recent_runs"]] == ["old-active", "recent", "done"]
@@ -1317,7 +1319,7 @@ async def test_dagster_run_action_requires_destructive_role(
         transport=httpx.ASGITransport(app=_app()),
         base_url="http://testserver",
     ) as client:
-        url = f"/v1/ops/dagster/runs/{run_id}/action"
+        url = f"/v1/ops/legacy-dagster/runs/{run_id}/action"
         denied = await client.post(url, json={"action": "force-cancel"}, headers=_HEADERS)
         assert denied.status_code == 403
         assert not calls

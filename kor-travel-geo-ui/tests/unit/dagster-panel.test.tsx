@@ -209,10 +209,10 @@ describe("DagsterPanel", () => {
 
   it("요약, 최근 run을 렌더하고 선택한 run 상세를 조회한다", async () => {
     apiMocks.requestJson.mockImplementation(async (path: string) => {
-      if (path === "/ops/dagster/summary") return SUMMARY;
-      if (path === "/ops/dagster/run-failures") return EMPTY_FAILURES;
-      if (path === "/ops/dagster/runs/run_1") return RUN_DETAILS.run_1;
-      if (path === "/ops/dagster/runs/run_2") return RUN_DETAILS.run_2;
+      if (path === "/ops/legacy-dagster/summary") return SUMMARY;
+      if (path === "/ops/legacy-dagster/run-failures") return EMPTY_FAILURES;
+      if (path === "/ops/legacy-dagster/runs/run_1") return RUN_DETAILS.run_1;
+      if (path === "/ops/legacy-dagster/runs/run_2") return RUN_DETAILS.run_2;
       throw new Error(`unhandled path: ${path}`);
     });
 
@@ -221,11 +221,11 @@ describe("DagsterPanel", () => {
     expect((await screen.findAllByText("kortravelgeo_dagster.definitions")).length).toBeGreaterThan(0);
 
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
-    expect(apiMocks.requestJson.mock.calls.filter(([path]) => String(path).startsWith("/ops/dagster/runs/"))).toHaveLength(0);
+    expect(apiMocks.requestJson.mock.calls.filter(([path]) => String(path).startsWith("/ops/legacy-dagster/runs/"))).toHaveLength(0);
     expect(screen.getByText("실행을 선택하면 상세를 확인할 수 있습니다.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "실행 상세: db_backup_job, run_1" }));
     await waitFor(() =>
-      expect(apiMocks.requestJson).toHaveBeenCalledWith("/ops/dagster/runs/run_1", expect.objectContaining({ signal: expect.any(AbortSignal) }))
+      expect(apiMocks.requestJson).toHaveBeenCalledWith("/ops/legacy-dagster/runs/run_1", expect.objectContaining({ signal: expect.any(AbortSignal) }))
     );
     expect(await screen.findByText("STEP_SUCCESS")).toBeTruthy();
     expect(await screen.findByText("job-1")).toBeTruthy();
@@ -245,7 +245,7 @@ describe("DagsterPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "실행 상세: mv_refresh_job, run_2" }));
     await waitFor(() =>
-      expect(apiMocks.requestJson).toHaveBeenCalledWith("/ops/dagster/runs/run_2", expect.objectContaining({ signal: expect.any(AbortSignal) }))
+      expect(apiMocks.requestJson).toHaveBeenCalledWith("/ops/legacy-dagster/runs/run_2", expect.objectContaining({ signal: expect.any(AbortSignal) }))
     );
     expect(await screen.findByText("RUN_FAILURE")).toBeTruthy();
     expect(await screen.findByText("2026-07-08 05:02:00")).toBeTruthy();
@@ -278,16 +278,16 @@ describe("DagsterPanel", () => {
     expect(screen.getAllByText(/Dagster webserver 연결 실패/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "실행 상세: db_backup_job, run_1" })).not.toBeInTheDocument();
     expect(screen.getByText("실행을 선택하면 상세를 확인할 수 있습니다.")).toBeInTheDocument();
-    expect(apiMocks.requestJson).toHaveBeenCalledWith("/ops/dagster/summary", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(apiMocks.requestJson).toHaveBeenCalledWith("/ops/legacy-dagster/summary", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it("최근 실패 알림 목록을 표시하고 확인(ack)한다", async () => {
     apiMocks.requestJson.mockImplementation(async (path: string) => {
-      if (path === "/ops/dagster/summary") return SUMMARY;
-      if (path === "/ops/dagster/run-failures") return RUN_FAILURES;
-      if (path === "/ops/dagster/runs/run_2/ack") return ACK_RESPONSE;
-      if (path === "/ops/dagster/runs/run_1") return RUN_DETAILS.run_1;
-      if (path === "/ops/dagster/runs/run_2") return RUN_DETAILS.run_2;
+      if (path === "/ops/legacy-dagster/summary") return SUMMARY;
+      if (path === "/ops/legacy-dagster/run-failures") return RUN_FAILURES;
+      if (path === "/ops/legacy-dagster/runs/run_2/ack") return ACK_RESPONSE;
+      if (path === "/ops/legacy-dagster/runs/run_1") return RUN_DETAILS.run_1;
+      if (path === "/ops/legacy-dagster/runs/run_2") return RUN_DETAILS.run_2;
       throw new Error(`unhandled path: ${path}`);
     });
 
@@ -299,7 +299,7 @@ describe("DagsterPanel", () => {
     fireEvent.click(ackButton);
     await waitFor(() =>
       expect(apiMocks.requestJson).toHaveBeenCalledWith(
-        "/ops/dagster/runs/run_2/ack",
+        "/ops/legacy-dagster/runs/run_2/ack",
         expect.objectContaining({ method: "POST" })
       )
     );
@@ -322,9 +322,9 @@ describe("DagsterPanel", () => {
       }
     };
     apiMocks.requestJson.mockImplementation(async (path: string) => {
-      if (path === "/ops/dagster/summary") return overdueSummary;
-      if (path === "/ops/dagster/run-failures") return EMPTY_FAILURES;
-      if (path.startsWith("/ops/dagster/runs/")) return RUN_DETAILS.run_1;
+      if (path === "/ops/legacy-dagster/summary") return overdueSummary;
+      if (path === "/ops/legacy-dagster/run-failures") return EMPTY_FAILURES;
+      if (path.startsWith("/ops/legacy-dagster/runs/")) return RUN_DETAILS.run_1;
       throw new Error(`unhandled path: ${path}`);
     });
 
