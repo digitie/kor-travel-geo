@@ -2422,35 +2422,6 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * ActionOutcome
-         * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
-         */
-        ActionOutcome: {
-            /** Action */
-            action: string;
-            /** Action Id */
-            action_id: string;
-            /** Effect */
-            effect?: {
-                [key: string]: unknown;
-            } | null;
-            /** Reason Code */
-            reason_code?: string | null;
-            /**
-             * Result
-             * @enum {string}
-             */
-            result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
-            target: components["schemas"]["ActionTarget"];
-        };
-        /** ActionTarget */
-        ActionTarget: {
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-        };
-        /**
          * AddressStructure
          * @description Structured address fields using vworld-compatible names.
          */
@@ -2528,25 +2499,6 @@ export interface components {
             reason?: string | null;
             /** User Agent */
             user_agent?: string | null;
-        };
-        /**
-         * AllowedAction
-         * @description 서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.
-         */
-        AllowedAction: {
-            /** Action */
-            action: string;
-            /** Confirm Phrase */
-            confirm_phrase?: string | null;
-            /** Disabled Reason */
-            disabled_reason?: string | null;
-            /** Label Key */
-            label_key?: string | null;
-            /**
-             * Tier
-             * @enum {integer}
-             */
-            tier: 0 | 1 | 2 | 3;
         };
         /** AuditEvent */
         AuditEvent: {
@@ -2990,21 +2942,6 @@ export interface components {
              * @enum {string}
              */
             source: "local" | "vworld" | "juso";
-        };
-        /** Capabilities */
-        Capabilities: {
-            /** Actions */
-            actions: string[];
-            /** Capabilities */
-            capabilities: string[];
-            /**
-             * Ops Contract
-             * @default 1
-             * @constant
-             */
-            ops_contract: 1;
-            /** Topics */
-            topics: string[];
         };
         /** ConsistencyBulkDecisionRequest */
         ConsistencyBulkDecisionRequest: {
@@ -3681,76 +3618,6 @@ export interface components {
             /** Supported */
             supported: boolean;
         };
-        /** Envelope[ActionOutcome] */
-        Envelope_ActionOutcome_: {
-            data: components["schemas"]["ActionOutcome"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[Capabilities] */
-        Envelope_Capabilities_: {
-            data: components["schemas"]["Capabilities"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[LivePollData] */
-        Envelope_LivePollData_: {
-            data: components["schemas"]["LivePollData"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[LiveTicket] */
-        Envelope_LiveTicket_: {
-            data: components["schemas"]["LiveTicket"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsDagsterCatalog] */
-        Envelope_OpsDagsterCatalog_: {
-            data: components["schemas"]["OpsDagsterCatalog"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsDatasetList] */
-        Envelope_OpsDatasetList_: {
-            data: components["schemas"]["OpsDatasetList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsFailureDetail] */
-        Envelope_OpsFailureDetail_: {
-            data: components["schemas"]["OpsFailureDetail"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsFailureList] */
-        Envelope_OpsFailureList_: {
-            data: components["schemas"]["OpsFailureList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsJobDetail] */
-        Envelope_OpsJobDetail_: {
-            data: components["schemas"]["OpsJobDetail"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsOverviewData] */
-        Envelope_OpsOverviewData_: {
-            data: components["schemas"]["OpsOverviewData"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsRunDetail] */
-        Envelope_OpsRunDetail_: {
-            data: components["schemas"]["OpsRunDetail"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsRunEventList] */
-        Envelope_OpsRunEventList_: {
-            data: components["schemas"]["OpsRunEventList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsRunList] */
-        Envelope_OpsRunList_: {
-            data: components["schemas"]["OpsRunList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
-        /** Envelope[OpsScheduleList] */
-        Envelope_OpsScheduleList_: {
-            data: components["schemas"]["OpsScheduleList"];
-            meta: components["schemas"]["OpsMeta"];
-        };
         /**
          * EpostServerFetchRequest
          * @description ``POST /v1/admin/source-files/epost-fetch`` body (T-207).
@@ -4290,83 +4157,6 @@ export interface components {
         LegacyErrorEnvelope: {
             response: components["schemas"]["LegacyErrorBody"];
         };
-        /**
-         * LiveEvent
-         * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
-         */
-        LiveEvent: {
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
-            /** Data Ref */
-            data_ref?: string | null;
-            /** Key */
-            key: string;
-            /** Kind */
-            kind: string;
-            /** Seq */
-            seq: string | null;
-            /** Sub Ids */
-            sub_ids: string[];
-            /** Topic */
-            topic: string;
-            /** Ts */
-            ts: string;
-            /**
-             * Type
-             * @default event
-             * @constant
-             */
-            type: "event";
-            /**
-             * V
-             * @default 1
-             */
-            v: number;
-        };
-        /**
-         * LivePollData
-         * @description `GET {ops}/live/events` 응답 `data`(§5.10).
-         */
-        LivePollData: {
-            /** Delivered Through */
-            delivered_through: {
-                [key: string]: string;
-            };
-            /** Events */
-            events: components["schemas"]["LiveEvent"][];
-            /** Ledger Id */
-            ledger_id: string;
-            /** Resets */
-            resets: components["schemas"]["LiveResetItem"][];
-        };
-        /** LiveResetItem */
-        LiveResetItem: {
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "window_exceeded" | "backpressure";
-            /** Sub Id */
-            sub_id: string;
-        };
-        /**
-         * LiveTicket
-         * @description `POST {ops}/live/ticket` 응답 `data`.
-         */
-        LiveTicket: {
-            /** Expires At */
-            expires_at: string;
-            /**
-             * Protocol
-             * @default kt-ops-live.v1
-             * @constant
-             */
-            protocol: "kt-ops-live.v1";
-            /** Ticket */
-            ticket: string;
-        };
         /** LoadJobStatus */
         LoadJobStatus: {
             /** Current Stage */
@@ -4547,6 +4337,35 @@ export interface components {
              */
             tokens: string[];
         };
+        /**
+         * OpsActionOutcome
+         * @description 동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.
+         */
+        OpsActionOutcome: {
+            /** Action */
+            action: string;
+            /** Action Id */
+            action_id: string;
+            /** Effect */
+            effect?: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
+            target: components["schemas"]["OpsActionTarget"];
+        };
+        /** OpsActionTarget */
+        OpsActionTarget: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+        };
         /** OpsAlertDelivery */
         OpsAlertDelivery: {
             /** At */
@@ -4560,6 +4379,30 @@ export interface components {
              * @enum {string}
              */
             status: "sent" | "failed" | "suppressed" | "disabled" | "pending";
+        };
+        /**
+         * OpsAllowedAction
+         * @description 서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.
+         */
+        OpsAllowedAction: {
+            /** Action */
+            action: string;
+            /** Confirm Phrase */
+            confirm_phrase?: string | null;
+            /** Disabled Reason */
+            disabled_reason?: string | null;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** Label Key */
+            label_key?: string | null;
+            /**
+             * Tier
+             * @enum {integer}
+             */
+            tier: 0 | 1 | 2 | 3;
         };
         /** OpsArtifact */
         OpsArtifact: {
@@ -4628,6 +4471,21 @@ export interface components {
             /** State */
             state: string;
         };
+        /** OpsCapabilities */
+        OpsCapabilities: {
+            /** Actions */
+            actions: string[];
+            /** Capabilities */
+            capabilities: string[];
+            /**
+             * Ops Contract
+             * @default 1
+             * @constant
+             */
+            ops_contract: 1;
+            /** Topics */
+            topics: string[];
+        };
         /** OpsCatalogJob */
         OpsCatalogJob: {
             /** Job Key */
@@ -4684,7 +4542,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Allowed Actions */
-            allowed_actions?: components["schemas"]["AllowedAction"][];
+            allowed_actions?: components["schemas"]["OpsAllowedAction"][];
             /** Completeness */
             completeness?: {
                 [key: string]: unknown;
@@ -4737,6 +4595,76 @@ export interface components {
              */
             status: "ok" | "stale" | "unavailable";
         };
+        /** OpsEnvelope[OpsActionOutcome] */
+        OpsEnvelope_OpsActionOutcome_: {
+            data: components["schemas"]["OpsActionOutcome"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCapabilities] */
+        OpsEnvelope_OpsCapabilities_: {
+            data: components["schemas"]["OpsCapabilities"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsDagsterCatalog] */
+        OpsEnvelope_OpsDagsterCatalog_: {
+            data: components["schemas"]["OpsDagsterCatalog"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsDatasetList] */
+        OpsEnvelope_OpsDatasetList_: {
+            data: components["schemas"]["OpsDatasetList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsFailureDetail] */
+        OpsEnvelope_OpsFailureDetail_: {
+            data: components["schemas"]["OpsFailureDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsFailureList] */
+        OpsEnvelope_OpsFailureList_: {
+            data: components["schemas"]["OpsFailureList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsJobDetail] */
+        OpsEnvelope_OpsJobDetail_: {
+            data: components["schemas"]["OpsJobDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsLivePollData] */
+        OpsEnvelope_OpsLivePollData_: {
+            data: components["schemas"]["OpsLivePollData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsLiveTicket] */
+        OpsEnvelope_OpsLiveTicket_: {
+            data: components["schemas"]["OpsLiveTicket"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsOverviewData] */
+        OpsEnvelope_OpsOverviewData_: {
+            data: components["schemas"]["OpsOverviewData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunDetail] */
+        OpsEnvelope_OpsRunDetail_: {
+            data: components["schemas"]["OpsRunDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunEventList] */
+        OpsEnvelope_OpsRunEventList_: {
+            data: components["schemas"]["OpsRunEventList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsRunList] */
+        OpsEnvelope_OpsRunList_: {
+            data: components["schemas"]["OpsRunList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsScheduleList] */
+        OpsEnvelope_OpsScheduleList_: {
+            data: components["schemas"]["OpsScheduleList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsFailureAck */
         OpsFailureAck: {
             /** At */
@@ -4770,7 +4698,7 @@ export interface components {
         OpsFailureSignature: {
             ack?: components["schemas"]["OpsFailureAck"] | null;
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** Count 24H */
             count_24h: number;
             /** Count Total */
@@ -4809,7 +4737,7 @@ export interface components {
         /** OpsJobDetail */
         OpsJobDetail: {
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** Assets */
             assets: {
                 [key: string]: unknown;
@@ -4865,6 +4793,83 @@ export interface components {
             success_rate?: number | null;
         };
         /**
+         * OpsLiveEvent
+         * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
+         */
+        OpsLiveEvent: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Data Ref */
+            data_ref?: string | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Seq */
+            seq: string | null;
+            /** Sub Ids */
+            sub_ids: string[];
+            /** Topic */
+            topic: string;
+            /** Ts */
+            ts: string;
+            /**
+             * Type
+             * @default event
+             * @constant
+             */
+            type: "event";
+            /**
+             * V
+             * @default 1
+             */
+            v: number;
+        };
+        /**
+         * OpsLivePollData
+         * @description `GET {ops}/live/events` 응답 `data`(§5.10).
+         */
+        OpsLivePollData: {
+            /** Delivered Through */
+            delivered_through: {
+                [key: string]: string;
+            };
+            /** Events */
+            events: components["schemas"]["OpsLiveEvent"][];
+            /** Ledger Id */
+            ledger_id: string;
+            /** Resets */
+            resets: components["schemas"]["OpsLiveResetItem"][];
+        };
+        /** OpsLiveResetItem */
+        OpsLiveResetItem: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "window_exceeded" | "backpressure";
+            /** Sub Id */
+            sub_id: string;
+        };
+        /**
+         * OpsLiveTicket
+         * @description `POST {ops}/live/ticket` 응답 `data`.
+         */
+        OpsLiveTicket: {
+            /** Expires At */
+            expires_at: string;
+            /**
+             * Protocol
+             * @default kt-ops-live.v1
+             * @constant
+             */
+            protocol: "kt-ops-live.v1";
+            /** Ticket */
+            ticket: string;
+        };
+        /**
          * OpsMeta
          * @description S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).
          *
@@ -4879,11 +4884,11 @@ export interface components {
             ledger_id?: string | null;
             /** Live Cursor */
             live_cursor?: string | null;
-            page?: components["schemas"]["PageMeta"] | null;
+            page?: components["schemas"]["OpsPageMeta"] | null;
             /** Request Id */
             request_id: string;
             /** Sources */
-            sources?: components["schemas"]["SourceStatus"][] | null;
+            sources?: components["schemas"]["OpsSourceStatus"][] | null;
         };
         /** OpsOverviewAction */
         OpsOverviewAction: {
@@ -4900,7 +4905,7 @@ export interface components {
              * @enum {string}
              */
             result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
-            target: components["schemas"]["ActionTarget"];
+            target: components["schemas"]["OpsActionTarget"];
         };
         /** OpsOverviewData */
         OpsOverviewData: {
@@ -4931,6 +4936,15 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** OpsPageMeta */
+        OpsPageMeta: {
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total?: number | null;
+        };
         /**
          * OpsProblem
          * @description M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).
@@ -4943,7 +4957,7 @@ export interface components {
             /** Detail */
             detail?: string | null;
             /** Errors */
-            errors?: components["schemas"]["ProblemFieldError"][];
+            errors?: components["schemas"]["OpsProblemFieldError"][];
             /** Request Id */
             request_id: string;
             /** Result */
@@ -4959,6 +4973,13 @@ export interface components {
             type: string;
         } & {
             [key: string]: unknown;
+        };
+        /** OpsProblemFieldError */
+        OpsProblemFieldError: {
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
         };
         /** OpsRun */
         OpsRun: {
@@ -5002,7 +5023,7 @@ export interface components {
         /** OpsRunDetail */
         OpsRunDetail: {
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** @description geo 추가 */
             backup_artifact?: components["schemas"]["OpsBackupArtifact"] | null;
             /**
@@ -5132,7 +5153,7 @@ export interface components {
         /** OpsScheduleItem */
         OpsScheduleItem: {
             /** Allowed Actions */
-            allowed_actions: components["schemas"]["AllowedAction"][];
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
             /** Code Location */
             code_location?: string | null;
             /** Cron */
@@ -5159,6 +5180,8 @@ export interface components {
             name: string;
             /** Next Tick At */
             next_tick_at?: string | null;
+            /** Repository */
+            repository?: string | null;
             /** Src Ver */
             src_ver: string;
             /**
@@ -5173,6 +5196,23 @@ export interface components {
         OpsScheduleList: {
             /** Items */
             items: components["schemas"]["OpsScheduleItem"][];
+        };
+        /**
+         * OpsSourceStatus
+         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
+         */
+        OpsSourceStatus: {
+            /** Checked At */
+            checked_at: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "unavailable";
         };
         /** OpsStep */
         OpsStep: {
@@ -5218,15 +5258,6 @@ export interface components {
             run_id?: string | null;
             /** Status */
             status: string;
-        };
-        /** PageMeta */
-        PageMeta: {
-            /** Next Cursor */
-            next_cursor?: string | null;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total?: number | null;
         };
         /** PgStatStatementSnapshot */
         PgStatStatementSnapshot: {
@@ -5381,13 +5412,6 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
-        };
-        /** ProblemFieldError */
-        ProblemFieldError: {
-            /** Field */
-            field: string;
-            /** Message */
-            message: string;
         };
         /** PublicApiKeyCreateRequest */
         PublicApiKeyCreateRequest: {
@@ -7689,23 +7713,6 @@ export interface components {
              * @default 0
              */
             reclaimable_bytes: number;
-        };
-        /**
-         * SourceStatus
-         * @description 응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.
-         */
-        SourceStatus: {
-            /** Checked At */
-            checked_at: string;
-            /** Name */
-            name: string;
-            /** Reason */
-            reason?: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "stale" | "unavailable";
         };
         /** SppnMakareaContext */
         SppnMakareaContext: {
@@ -11824,7 +11831,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Accepted */
@@ -11833,7 +11840,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -11895,7 +11902,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -11946,7 +11953,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ActionOutcome_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsActionOutcome_"];
                 };
             };
             /** @description Forbidden */
@@ -12005,7 +12012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_Capabilities_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCapabilities_"];
                 };
             };
             /** @description Forbidden */
@@ -12035,7 +12042,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsDagsterCatalog_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsDagsterCatalog_"];
                 };
             };
             /** @description Forbidden */
@@ -12067,7 +12074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsJobDetail_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsJobDetail_"];
                 };
             };
             /** @description Forbidden */
@@ -12121,7 +12128,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsRunList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunList_"];
                 };
             };
             /** @description Forbidden */
@@ -12163,7 +12170,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsRunDetail_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunDetail_"];
                 };
             };
             /** @description Forbidden */
@@ -12220,7 +12227,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsRunEventList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsRunEventList_"];
                 };
             };
             /** @description Forbidden */
@@ -12270,7 +12277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsScheduleList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsScheduleList_"];
                 };
             };
             /** @description Forbidden */
@@ -12300,7 +12307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsDatasetList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsDatasetList_"];
                 };
             };
             /** @description Forbidden */
@@ -12335,7 +12342,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsFailureList_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsFailureList_"];
                 };
             };
             /** @description Forbidden */
@@ -12377,7 +12384,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsFailureDetail_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsFailureDetail_"];
                 };
             };
             /** @description Forbidden */
@@ -12429,7 +12436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_LivePollData_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsLivePollData_"];
                 };
             };
             /** @description Forbidden */
@@ -12469,7 +12476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_LiveTicket_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsLiveTicket_"];
                 };
             };
             /** @description Forbidden */
@@ -12509,7 +12516,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_OpsOverviewData_"];
+                    "application/json": components["schemas"]["OpsEnvelope_OpsOverviewData_"];
                 };
             };
             /** @description Forbidden */

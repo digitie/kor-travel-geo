@@ -49,7 +49,7 @@ from kortravelcommon.ops.live import (
     build_live_router,
 )
 from kortravelcommon.ops.log_handler import OpsLogHandler, ops_log_writer
-from kortravelcommon.ops.models import Capabilities, Envelope, OpsProblem
+from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsProblem
 from kortravelcommon.ops.purge import purge_older_than
 from kortravelcommon.ops.request_id import RequestIdMiddleware
 from kortravelcommon.ops.request_log import RequestLogMiddleware, request_log_writer
@@ -645,7 +645,7 @@ def install_ops_live(
     principal = _principal_dependency(settings, live_enabled=live_enabled)
     app.add_exception_handler(OpsProblemError, _ops_problem_response)  # type: ignore[arg-type]
     app.include_router(build_live_router(hub, authenticate=principal), prefix=OPS_PREFIX)
-    offered = Capabilities(
+    offered = OpsCapabilities(
         capabilities=sorted({*capabilities, *(("live",) if live_enabled else ())}),
         topics=sorted(t.name for t in topics) if live_enabled else [],
         actions=sorted(actions),
@@ -655,7 +655,7 @@ def install_ops_live(
     @router.get(
         "/capabilities",
         summary="운영 콘솔 제공 화면·topic·동작",
-        response_model=Envelope[Capabilities],
+        response_model=OpsEnvelope[OpsCapabilities],
         responses={403: {"model": OpsProblem, "content": {"application/problem+json": {}}}},
     )
     async def ops_capabilities(

@@ -1,85 +1,6 @@
 {
   "components": {
     "schemas": {
-      "ActionOutcome": {
-        "additionalProperties": false,
-        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "action_id": {
-            "title": "Action Id",
-            "type": "string"
-          },
-          "effect": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effect"
-          },
-          "reason_code": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason Code"
-          },
-          "result": {
-            "enum": [
-              "accepted",
-              "unchanged",
-              "blocked",
-              "unknown",
-              "rejected"
-            ],
-            "title": "Result",
-            "type": "string"
-          },
-          "target": {
-            "$ref": "#/components/schemas/ActionTarget"
-          }
-        },
-        "required": [
-          "action_id",
-          "action",
-          "target",
-          "result"
-        ],
-        "title": "ActionOutcome",
-        "type": "object"
-      },
-      "ActionTarget": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id"
-        ],
-        "title": "ActionTarget",
-        "type": "object"
-      },
       "AddressStructure": {
         "additionalProperties": false,
         "description": "Structured address fields using vworld-compatible names.",
@@ -401,66 +322,6 @@
           "outcome"
         ],
         "title": "AdminAuthEventRequest",
-        "type": "object"
-      },
-      "AllowedAction": {
-        "additionalProperties": false,
-        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.",
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "confirm_phrase": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confirm Phrase"
-          },
-          "disabled_reason": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Disabled Reason"
-          },
-          "label_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label Key"
-          },
-          "tier": {
-            "enum": [
-              0,
-              1,
-              2,
-              3
-            ],
-            "title": "Tier",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "action",
-          "tier"
-        ],
-        "title": "AllowedAction",
         "type": "object"
       },
       "AuditEvent": {
@@ -1808,45 +1669,6 @@
           "match_kind"
         ],
         "title": "CandidateV2",
-        "type": "object"
-      },
-      "Capabilities": {
-        "additionalProperties": false,
-        "properties": {
-          "actions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Actions",
-            "type": "array"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
-          "ops_contract": {
-            "const": 1,
-            "default": 1,
-            "title": "Ops Contract",
-            "type": "integer"
-          },
-          "topics": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Topics",
-            "type": "array"
-          }
-        },
-        "required": [
-          "capabilities",
-          "topics",
-          "actions"
-        ],
-        "title": "Capabilities",
         "type": "object"
       },
       "ConsistencyBulkDecisionRequest": {
@@ -3561,244 +3383,6 @@
         "title": "DbLifecycleCapabilities",
         "type": "object"
       },
-      "Envelope_ActionOutcome_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ActionOutcome"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[ActionOutcome]",
-        "type": "object"
-      },
-      "Envelope_Capabilities_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Capabilities"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[Capabilities]",
-        "type": "object"
-      },
-      "Envelope_LivePollData_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/LivePollData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[LivePollData]",
-        "type": "object"
-      },
-      "Envelope_LiveTicket_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/LiveTicket"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[LiveTicket]",
-        "type": "object"
-      },
-      "Envelope_OpsDagsterCatalog_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsDagsterCatalog"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsDagsterCatalog]",
-        "type": "object"
-      },
-      "Envelope_OpsDatasetList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsDatasetList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsDatasetList]",
-        "type": "object"
-      },
-      "Envelope_OpsFailureDetail_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsFailureDetail"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsFailureDetail]",
-        "type": "object"
-      },
-      "Envelope_OpsFailureList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsFailureList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsFailureList]",
-        "type": "object"
-      },
-      "Envelope_OpsJobDetail_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsJobDetail"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsJobDetail]",
-        "type": "object"
-      },
-      "Envelope_OpsOverviewData_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsOverviewData"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsOverviewData]",
-        "type": "object"
-      },
-      "Envelope_OpsRunDetail_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsRunDetail"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsRunDetail]",
-        "type": "object"
-      },
-      "Envelope_OpsRunEventList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsRunEventList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsRunEventList]",
-        "type": "object"
-      },
-      "Envelope_OpsRunList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsRunList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsRunList]",
-        "type": "object"
-      },
-      "Envelope_OpsScheduleList_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OpsScheduleList"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/OpsMeta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[OpsScheduleList]",
-        "type": "object"
-      },
       "EpostServerFetchRequest": {
         "additionalProperties": false,
         "description": "``POST /v1/admin/source-files/epost-fetch`` body (T-207).\n\nManual operator-triggered server fetch. The server downloads the epost ZIP\nfrom configured OpenAPI settings, extracts the requested postal auxiliary\ntext file, validates it with the T-120 validator, registers it as a\n``single_file`` source archive in RustFS, then optionally enqueues the\ncorresponding loader job. It is not a scheduled downloader and it does not\nparticipate in core ``rebuild-db`` source match sets.",
@@ -5363,174 +4947,6 @@
         ],
         "type": "object"
       },
-      "LiveEvent": {
-        "additionalProperties": false,
-        "description": "이벤트 envelope. 휘발 topic은 `seq`가 null.",
-        "properties": {
-          "data": {
-            "additionalProperties": true,
-            "title": "Data",
-            "type": "object"
-          },
-          "data_ref": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data Ref"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "seq": {
-            "anyOf": [
-              {
-                "pattern": "^(0|[1-9][0-9]{0,18})$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seq"
-          },
-          "sub_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sub Ids",
-            "type": "array"
-          },
-          "topic": {
-            "title": "Topic",
-            "type": "string"
-          },
-          "ts": {
-            "title": "Ts",
-            "type": "string"
-          },
-          "type": {
-            "const": "event",
-            "default": "event",
-            "title": "Type",
-            "type": "string"
-          },
-          "v": {
-            "default": 1,
-            "title": "V",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "sub_ids",
-          "topic",
-          "key",
-          "seq",
-          "ts",
-          "kind",
-          "data"
-        ],
-        "title": "LiveEvent",
-        "type": "object"
-      },
-      "LivePollData": {
-        "additionalProperties": false,
-        "description": "`GET {ops}/live/events` 응답 `data`(§5.10).",
-        "properties": {
-          "delivered_through": {
-            "additionalProperties": {
-              "pattern": "^(0|[1-9][0-9]{0,18})$",
-              "type": "string"
-            },
-            "title": "Delivered Through",
-            "type": "object"
-          },
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/LiveEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "ledger_id": {
-            "title": "Ledger Id",
-            "type": "string"
-          },
-          "resets": {
-            "items": {
-              "$ref": "#/components/schemas/LiveResetItem"
-            },
-            "title": "Resets",
-            "type": "array"
-          }
-        },
-        "required": [
-          "ledger_id",
-          "events",
-          "resets",
-          "delivered_through"
-        ],
-        "title": "LivePollData",
-        "type": "object"
-      },
-      "LiveResetItem": {
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "enum": [
-              "window_exceeded",
-              "backpressure"
-            ],
-            "title": "Reason",
-            "type": "string"
-          },
-          "sub_id": {
-            "title": "Sub Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sub_id",
-          "reason"
-        ],
-        "title": "LiveResetItem",
-        "type": "object"
-      },
-      "LiveTicket": {
-        "additionalProperties": false,
-        "description": "`POST {ops}/live/ticket` 응답 `data`.",
-        "properties": {
-          "expires_at": {
-            "title": "Expires At",
-            "type": "string"
-          },
-          "protocol": {
-            "const": "kt-ops-live.v1",
-            "default": "kt-ops-live.v1",
-            "title": "Protocol",
-            "type": "string"
-          },
-          "ticket": {
-            "title": "Ticket",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ticket",
-          "expires_at"
-        ],
-        "title": "LiveTicket",
-        "type": "object"
-      },
       "LoadJobStatus": {
         "additionalProperties": false,
         "properties": {
@@ -6147,6 +5563,85 @@
         "title": "NormalizeResponse",
         "type": "object"
       },
+      "OpsActionOutcome": {
+        "additionalProperties": false,
+        "description": "동작 응답 `data`. problem+json(409·422·403)은 `OpsProblem`의 `result`·`action_id`.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "result": {
+            "enum": [
+              "accepted",
+              "unchanged",
+              "blocked",
+              "unknown",
+              "rejected"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpsActionTarget"
+          }
+        },
+        "required": [
+          "action_id",
+          "action",
+          "target",
+          "result"
+        ],
+        "title": "OpsActionOutcome",
+        "type": "object"
+      },
+      "OpsActionTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "OpsActionTarget",
+        "type": "object"
+      },
       "OpsAlertDelivery": {
         "additionalProperties": false,
         "properties": {
@@ -6193,6 +5688,71 @@
           "status"
         ],
         "title": "OpsAlertDelivery",
+        "type": "object"
+      },
+      "OpsAllowedAction": {
+        "additionalProperties": false,
+        "description": "서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_phrase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Phrase"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "label_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Key"
+          },
+          "tier": {
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "title": "Tier",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "tier"
+        ],
+        "title": "OpsAllowedAction",
         "type": "object"
       },
       "OpsArtifact": {
@@ -6459,6 +6019,45 @@
         "title": "OpsBackupArtifact",
         "type": "object"
       },
+      "OpsCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "ops_contract": {
+            "const": 1,
+            "default": 1,
+            "title": "Ops Contract",
+            "type": "integer"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "capabilities",
+          "topics",
+          "actions"
+        ],
+        "title": "OpsCapabilities",
+        "type": "object"
+      },
       "OpsCatalogJob": {
         "additionalProperties": false,
         "properties": {
@@ -6639,7 +6238,7 @@
           },
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -6790,6 +6389,244 @@
         "title": "OpsDependencyHealth",
         "type": "object"
       },
+      "OpsEnvelope_OpsActionOutcome_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsActionOutcome"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsActionOutcome]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsCapabilities_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsCapabilities"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsCapabilities]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsDagsterCatalog_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsDagsterCatalog"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsDagsterCatalog]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsDatasetList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsDatasetList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsDatasetList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsFailureDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsFailureDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsFailureDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsFailureList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsFailureList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsFailureList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsJobDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsJobDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsJobDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsLivePollData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsLivePollData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsLivePollData]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsLiveTicket_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsLiveTicket"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsLiveTicket]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsOverviewData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsOverviewData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsOverviewData]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunDetail]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunEventList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunEventList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunEventList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsRunList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsRunList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsRunList]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsScheduleList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsScheduleList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsScheduleList]",
+        "type": "object"
+      },
       "OpsFailureAck": {
         "additionalProperties": false,
         "properties": {
@@ -6897,7 +6734,7 @@
           },
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -7050,7 +6887,7 @@
         "properties": {
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -7229,6 +7066,174 @@
         "title": "OpsJobStats7d",
         "type": "object"
       },
+      "OpsLiveEvent": {
+        "additionalProperties": false,
+        "description": "이벤트 envelope. 휘발 topic은 `seq`가 null.",
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "data_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Ref"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          },
+          "sub_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sub Ids",
+            "type": "array"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "event",
+            "default": "event",
+            "title": "Type",
+            "type": "string"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sub_ids",
+          "topic",
+          "key",
+          "seq",
+          "ts",
+          "kind",
+          "data"
+        ],
+        "title": "OpsLiveEvent",
+        "type": "object"
+      },
+      "OpsLivePollData": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/live/events` 응답 `data`(§5.10).",
+        "properties": {
+          "delivered_through": {
+            "additionalProperties": {
+              "pattern": "^(0|[1-9][0-9]{0,18})$",
+              "type": "string"
+            },
+            "title": "Delivered Through",
+            "type": "object"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OpsLiveEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "ledger_id": {
+            "title": "Ledger Id",
+            "type": "string"
+          },
+          "resets": {
+            "items": {
+              "$ref": "#/components/schemas/OpsLiveResetItem"
+            },
+            "title": "Resets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ledger_id",
+          "events",
+          "resets",
+          "delivered_through"
+        ],
+        "title": "OpsLivePollData",
+        "type": "object"
+      },
+      "OpsLiveResetItem": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "window_exceeded",
+              "backpressure"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sub_id": {
+            "title": "Sub Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub_id",
+          "reason"
+        ],
+        "title": "OpsLiveResetItem",
+        "type": "object"
+      },
+      "OpsLiveTicket": {
+        "additionalProperties": false,
+        "description": "`POST {ops}/live/ticket` 응답 `data`.",
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "protocol": {
+            "const": "kt-ops-live.v1",
+            "default": "kt-ops-live.v1",
+            "title": "Protocol",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_at"
+        ],
+        "title": "OpsLiveTicket",
+        "type": "object"
+      },
       "OpsMeta": {
         "additionalProperties": false,
         "description": "S1 `meta` + 운영 확장(`generated_at`·`live_cursor`·`ledger_id`·`sources`, 모두 additive).\n\n`live_cursor`는 같은 원장의 `ledger_id`와 짝으로 보관한다(§5.3 — 원장 복원·재생성 감지).",
@@ -7275,7 +7280,7 @@
           "page": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PageMeta"
+                "$ref": "#/components/schemas/OpsPageMeta"
               },
               {
                 "type": "null"
@@ -7290,7 +7295,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/SourceStatus"
+                  "$ref": "#/components/schemas/OpsSourceStatus"
                 },
                 "type": "array"
               },
@@ -7339,7 +7344,7 @@
             "type": "string"
           },
           "target": {
-            "$ref": "#/components/schemas/ActionTarget"
+            "$ref": "#/components/schemas/OpsActionTarget"
           }
         },
         "required": [
@@ -7461,6 +7466,44 @@
         "title": "OpsOverviewData",
         "type": "object"
       },
+      "OpsPageMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "page_size": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "page_size"
+        ],
+        "title": "OpsPageMeta",
+        "type": "object"
+      },
       "OpsProblem": {
         "additionalProperties": true,
         "description": "M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).",
@@ -7494,7 +7537,7 @@
           },
           "errors": {
             "items": {
-              "$ref": "#/components/schemas/ProblemFieldError"
+              "$ref": "#/components/schemas/OpsProblemFieldError"
             },
             "title": "Errors",
             "type": "array"
@@ -7542,6 +7585,25 @@
           "request_id"
         ],
         "title": "OpsProblem",
+        "type": "object"
+      },
+      "OpsProblemFieldError": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "OpsProblemFieldError",
         "type": "object"
       },
       "OpsRun": {
@@ -7710,7 +7772,7 @@
         "properties": {
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -8152,7 +8214,7 @@
         "properties": {
           "allowed_actions": {
             "items": {
-              "$ref": "#/components/schemas/AllowedAction"
+              "$ref": "#/components/schemas/OpsAllowedAction"
             },
             "title": "Allowed Actions",
             "type": "array"
@@ -8253,6 +8315,17 @@
             ],
             "title": "Next Tick At"
           },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository"
+          },
           "src_ver": {
             "title": "Src Ver",
             "type": "string"
@@ -8303,6 +8376,48 @@
           "items"
         ],
         "title": "OpsScheduleList",
+        "type": "object"
+      },
+      "OpsSourceStatus": {
+        "additionalProperties": false,
+        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "checked_at"
+        ],
+        "title": "OpsSourceStatus",
         "type": "object"
       },
       "OpsStep": {
@@ -8478,44 +8593,6 @@
           "status"
         ],
         "title": "OpsTickSummary",
-        "type": "object"
-      },
-      "PageMeta": {
-        "additionalProperties": false,
-        "properties": {
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "page_size": {
-            "maximum": 200.0,
-            "minimum": 1.0,
-            "title": "Page Size",
-            "type": "integer"
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total"
-          }
-        },
-        "required": [
-          "page_size"
-        ],
-        "title": "PageMeta",
         "type": "object"
       },
       "PgStatStatementSnapshot": {
@@ -8935,25 +9012,6 @@
           "lat"
         ],
         "title": "PointV2",
-        "type": "object"
-      },
-      "ProblemFieldError": {
-        "additionalProperties": false,
-        "properties": {
-          "field": {
-            "title": "Field",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "message"
-        ],
-        "title": "ProblemFieldError",
         "type": "object"
       },
       "PublicApiKeyCreateRequest": {
@@ -14257,48 +14315,6 @@
           }
         },
         "title": "SourceRetentionRecommendation",
-        "type": "object"
-      },
-      "SourceStatus": {
-        "additionalProperties": false,
-        "description": "응답에 섞인 원천 하나의 상태(§2.1-3). `reason`은 분류 코드뿐, 예외 원문 없음.",
-        "properties": {
-          "checked_at": {
-            "title": "Checked At",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "stale",
-              "unavailable"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "status",
-          "checked_at"
-        ],
-        "title": "SourceStatus",
         "type": "object"
       },
       "SppnMakareaContext": {
@@ -22206,7 +22222,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -22216,7 +22232,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -22289,7 +22305,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -22350,7 +22366,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActionOutcome_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsActionOutcome_"
                 }
               }
             },
@@ -22411,7 +22427,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Capabilities_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsCapabilities_"
                 }
               }
             },
@@ -22440,7 +22456,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsDagsterCatalog_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsDagsterCatalog_"
                 }
               }
             },
@@ -22480,7 +22496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsJobDetail_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsJobDetail_"
                 }
               }
             },
@@ -22592,7 +22608,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunList_"
                 }
               }
             },
@@ -22643,7 +22659,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunDetail_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunDetail_"
                 }
               }
             },
@@ -22774,7 +22790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsRunEventList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsRunEventList_"
                 }
               }
             },
@@ -22825,7 +22841,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsScheduleList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsScheduleList_"
                 }
               }
             },
@@ -22854,7 +22870,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsDatasetList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsDatasetList_"
                 }
               }
             },
@@ -22940,7 +22956,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsFailureList_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsFailureList_"
                 }
               }
             },
@@ -22991,7 +23007,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsFailureDetail_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsFailureDetail_"
                 }
               }
             },
@@ -23069,7 +23085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_LivePollData_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsLivePollData_"
                 }
               }
             },
@@ -23109,7 +23125,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_LiveTicket_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsLiveTicket_"
                 }
               }
             },
@@ -23149,7 +23165,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_OpsOverviewData_"
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsOverviewData_"
                 }
               }
             },

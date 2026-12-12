@@ -1,6 +1,14 @@
+## 2026-12-13 — Common dev10·UI 0.2.12 운영 콘솔 적용
+
+정상 취소를 추가하고 조작 재조회 확정을 Common 감사 계약에 맞췄다. 기존 DB에는 Alembic 0036을 적용한다.
+
 # CHANGELOG
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.
+
+## 2026-12-12 — Geo 관리 UI Common 0.2.10 적용
+
+관리 UI에 Common UI 0.2.10, tokens 0.1.11, toast 0.1.10 정본을 적용했다(운영 콘솔 P0 부품 `@kor-travel/ui/ops` 추가, 기존 화면 동작은 같다). 프론트엔드 정책 검사 기준도 이 카탈로그를 동결한 Common `02d08af`로 옮겼다.
 
 ## 2026-12-04 — Geo 관리 UI Common 0.2.9 적용
 

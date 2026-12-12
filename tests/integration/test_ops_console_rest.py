@@ -208,10 +208,12 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     assert data["run"]["trigger"]["kind"] == "schedule" and data["stall"]["suspected"] is False
     assert data["run"]["started_at"].endswith("+09:00")  # KST
     reasons = {a["action"]: a["disabled_reason"] for a in data["allowed_actions"]}
-    assert reasons == {"run.force_terminate": "FORBIDDEN", "run.reexecute": "FORBIDDEN"}
+    assert reasons == {
+        "run.cancel": "FORBIDDEN", "run.force_terminate": "FORBIDDEN", "run.reexecute": "FORBIDDEN",
+    }
     admin = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=ADMIN).json()["data"]
     reasons = {a["action"]: a["disabled_reason"] for a in admin["allowed_actions"]}
-    assert reasons["run.force_terminate"] == "RUN_NOT_ACTIVE" and reasons["run.reexecute"] is None
+    assert reasons["run.force_terminate"] == "NOT_RUNNING" and reasons["run.reexecute"] is None
     phrase = next(a for a in admin["allowed_actions"] if a["action"] == "run.force_terminate")
     assert phrase["confirm_phrase"] == run_id[:8]
     # 막힘 이유는 disabled_reason과 같은 코드(§4.9) — 끝난 run은 강제 종료할 수 없다.
@@ -220,7 +222,7 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                           "target": {"kind": "run", "id": run_id},
                           "reason": "멈춘 실행 정리", "confirm_text": run_id[:8]},
                     headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
-    assert blocked.status_code == 409 and blocked.json()["code"] == "RUN_NOT_ACTIVE"
+    assert blocked.status_code == 409 and blocked.json()["code"] == "NOT_RUNNING"
     assert blocked.json()["result"] == "blocked"
     no_phrase = _call(app, "POST", "/v1/ops/actions",
                       json={"action": "run.force_terminate",

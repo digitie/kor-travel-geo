@@ -216,7 +216,7 @@ def test_t329_drop_run_failure_alerts_migration() -> None:
     assert 'revision = "0035_drop_run_failure_alerts"' in migration
     assert 'down_revision = "0034_ops_console_bridge"' in migration
     assert "SET LOCAL lock_timeout = '5s'" in migration
-    assert "DROP TABLE IF EXISTS ops.run_failure_alerts" in migration
+    assert "DROP TABLE ops.run_failure_alerts" in migration
     # downgrade는 0025와 같은 문장으로 표·인덱스를 다시 만든다.
     for stmt in (
         "CREATE TABLE IF NOT EXISTS ops.run_failure_alerts (",

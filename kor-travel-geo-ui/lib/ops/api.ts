@@ -5,10 +5,10 @@
  * `/api/proxy`를 거친다. 실시간 WebSocket만 API 공개 origin에 직접 붙는다(`useOpsScreenLive`).
  */
 import type {
-  ActionOutcome,
-  ActionRequest,
-  LivePollData,
-  LiveTicket,
+  OpsActionOutcome,
+  OpsActionRequest,
+  OpsLivePollData,
+  OpsLiveTicket,
   OpsActionHandlers,
   OpsActionRunResponse,
   OpsEnvelope,
@@ -128,18 +128,18 @@ export async function opsGet<T>(
 
 const ACTION_RESULTS: ReadonlySet<string> = new Set(["accepted", "unchanged", "blocked", "unknown", "rejected"]);
 
-function isResult(value: unknown): value is ActionOutcome["result"] {
+function isResult(value: unknown): value is OpsActionOutcome["result"] {
   return typeof value === "string" && ACTION_RESULTS.has(value);
 }
 
 /**
- * 동작 응답 → 버튼 결과. 성공(200·202)은 `data`(`ActionOutcome`), 409·422·403 problem+json은 확장 멤버
+ * 동작 응답 → 버튼 결과. 성공(200·202)은 `data`(`OpsActionOutcome`), 409·422·403 problem+json은 확장 멤버
  * `result`와 `code`(이유 코드)를 쓴다. `result`가 없는 실패(5xx·404·BFF 오류)는 throw — 버튼은 같은 멱등 키로
  * 다시 보낼 수 있다.
  */
 export async function actionResponse(response: Response): Promise<OpsActionRunResponse> {
   if (response.ok) {
-    const body = (await readJson(response)) as { data?: Partial<ActionOutcome> } | null;
+    const body = (await readJson(response)) as { data?: Partial<OpsActionOutcome> } | null;
     const data = body?.data;
     if (!data || !isResult(data.result)) throw new OpsRequestError(response.status, "BAD_RESPONSE", null);
     return {
@@ -159,8 +159,8 @@ export async function actionResponse(response: Response): Promise<OpsActionRunRe
 }
 
 /** 버튼 요청 → `POST {ops}/actions` 본문. 멱등 키는 헤더로만 보낸다. */
-export function actionRequestBody(request: OpsScreenActionRequest): ActionRequest {
-  const body: ActionRequest = { action: request.action, target: request.target };
+export function actionRequestBody(request: OpsScreenActionRequest): OpsActionRequest {
+  const body: OpsActionRequest = { action: request.action, target: request.target };
   if (request.params !== undefined) body.params = request.params;
   if (request.reason !== undefined) body.reason = request.reason;
   if (request.confirm_text !== undefined) body.confirm_text = request.confirm_text;
@@ -214,7 +214,7 @@ export async function fetchOpsLiveTicket(): Promise<string> {
     cache: "no-store"
   });
   if (!response.ok) throw await failure(response);
-  const body = (await response.json()) as OpsEnvelope<LiveTicket>;
+  const body = (await response.json()) as OpsEnvelope<OpsLiveTicket>;
   if (typeof body.data?.ticket !== "string" || !body.data.ticket) {
     throw new OpsRequestError(response.status, "BAD_RESPONSE", null);
   }
@@ -222,7 +222,7 @@ export async function fetchOpsLiveTicket(): Promise<string> {
 }
 
 /** polling 대체(`GET {ops}/live/events?subs=…&max_events=500`). */
-export async function pollOpsLive(subsParam: string): Promise<LivePollData> {
-  const envelope = await opsGet<LivePollData>("/live/events", { subs: subsParam, max_events: 500 });
+export async function pollOpsLive(subsParam: string): Promise<OpsLivePollData> {
+  const envelope = await opsGet<OpsLivePollData>("/live/events", { subs: subsParam, max_events: 500 });
   return envelope.data;
 }

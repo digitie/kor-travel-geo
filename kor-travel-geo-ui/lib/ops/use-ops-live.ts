@@ -33,8 +33,7 @@ export const OPS_LIVE_REFETCH_THROTTLE_MS = 1_000;
 
 /**
  * 운영 화면 실시간 갱신. ticket은 BFF(`POST /api/proxy/v1/ops/live/ticket`)에서 받고 WebSocket은 API 공개
- * origin(`KTG_PUBLIC_API_URL` → `opsLiveUrl`)에 직접 붙는다. 공개 URL이 없으면 ticket을 받지 않고 실패로 알려
- * 클라이언트가 polling(`GET /api/proxy/v1/ops/live/events`)으로 내려가게 한다.
+ * origin(`KTG_PUBLIC_API_URL` → `opsLiveUrl`)에 직접 붙는다. 공개 URL이 없으면 polling(`GET /api/proxy/v1/ops/live/events`)으로 내려가게 한다.
  */
 export function useOpsScreenLive({ topics, meta, refetch, enabled = true }: OpsScreenLiveOptions): OpsScreenLiveResult {
   const { opsLiveUrl } = useAdminRuntime();
@@ -68,9 +67,9 @@ export function useOpsScreenLive({ topics, meta, refetch, enabled = true }: OpsS
   };
 
   const { state, lastEventAt } = useOpsLive({
-    url: opsLiveUrl,
-    getTicket: () =>
-      opsLiveUrl ? fetchOpsLiveTicket() : Promise.reject(new Error("KTG_PUBLIC_API_URL 미설정 — polling으로 대체")),
+    ...(opsLiveUrl
+      ? { transport: "websocket", url: opsLiveUrl, getTicket: fetchOpsLiveTicket } as const
+      : { transport: "polling" } as const),
     poll: pollOpsLive,
     subs,
     enabled,
