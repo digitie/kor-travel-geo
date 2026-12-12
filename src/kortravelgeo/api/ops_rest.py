@@ -214,7 +214,7 @@ query KtOpsGeoRunDetail($runId: ID!) {
       mode solidSelection stepKeysToExecute assetSelectionCount assetCheckSelectionCount
       tags { key value }
       repositoryOrigin { repositoryLocationName repositoryName }
-      stepStats { stepKey status startTime endTime attempts { startTime } }
+      stepStats { stepKey status startTime endTime attempts { startTime endTime } }
     }
     ... on RunNotFoundError { message }
     ... on PythonError { message }
@@ -283,7 +283,7 @@ _FAILURE_ROLES = frozenset(
 _DESTRUCTIVE = frozenset({ROLE_DESTRUCTIVE_ADMIN})
 _MUTE_MAX_HOURS = 168
 _ACTION_DEADLINE_SECONDS = 40.0
-_RUN_STATUSES = frozenset({*_ACTIVE, "SUCCESS", "FAILURE", "CANCELED", "MANAGED"})
+_RUN_STATUSES = frozenset({*_ACTIVE, "SUCCESS", "FAILURE", "CANCELED"})
 _INSTIGATION_SUCCESS = frozenset({"ScheduleStateResult", "Sensor", "StopSensorMutationResult"})
 _MEMO_LIMIT = 500
 
@@ -304,9 +304,10 @@ GEO_ACTIONS: Mapping[str, ActionSpec] = {
     "schedule.stop": ActionSpec(1, _DESTRUCTIVE, "schedule"),
     "sensor.start": ActionSpec(1, _DESTRUCTIVE, "sensor"),
     "sensor.stop": ActionSpec(1, _DESTRUCTIVE, "sensor"),
-    "failure.ack": ActionSpec(0, _FAILURE_ROLES, "signature"),
-    "failure.mute": ActionSpec(2, _FAILURE_ROLES, "signature"),
-    "failure.unmute": ActionSpec(0, _FAILURE_ROLES, "signature"),
+    # 대상 종류는 common 실패 알림 부품이 보내는 값(`failure_signature`)과 같다.
+    "failure.ack": ActionSpec(0, _FAILURE_ROLES, "failure_signature"),
+    "failure.mute": ActionSpec(2, _FAILURE_ROLES, "failure_signature"),
+    "failure.unmute": ActionSpec(0, _FAILURE_ROLES, "failure_signature"),
 }
 
 
@@ -497,7 +498,7 @@ def _run_list_item(node: Mapping[str, Any], location: str, signature: str | None
     return OpsRunListItem(
         run_id=str(node["runId"]),
         job_key=f"{location}:{node.get('jobName')}",
-        status=cast("Any", str(node.get("status"))),
+        status=_status(node.get("status")),
         started_at=started,
         ended_at=ended,
         duration_ms=duration,
@@ -511,9 +512,30 @@ _STEP_STATUS = {"SUCCESS": "SUCCEEDED", "FAILURE": "FAILED", "SKIPPED": "SKIPPED
                 "IN_PROGRESS": "RUNNING"}
 
 
+def _status(value: Any) -> Any:
+    """계약 run 상태 8종 밖(`MANAGED` 등)은 `NOT_STARTED`로 — 한 행이 목록 전체를 깨지 않게."""
+    text_value = str(value or "")
+    return text_value if text_value in _RUN_STATUSES else "NOT_STARTED"
+
+
+def _stall(status: Any, started: datetime | None, tags: Mapping[str, str], now: datetime
+           ) -> OpsRunStallSummary:
+    """정체 요약(§7.3) — 개요·실행 상세가 같은 판정을 쓴다. STARTED이고 경과가 job `max_runtime`
+    (없으면 600초)을 넘을 때만. 활동 증거 기반 판정(무이벤트 10분)은 지표 원천이 생기면 더한다."""
+    max_runtime_ms = _seconds_ms(tags.get("dagster/max_runtime"))
+    threshold = max_runtime_ms or _STALL_SECONDS * 1000
+    elapsed = int((now - started).total_seconds() * 1000) if started else None
+    return OpsRunStallSummary(
+        suspected=bool(status == "STARTED" and elapsed is not None and elapsed > threshold),
+        basis="max_runtime" if max_runtime_ms else "default_threshold",
+        threshold_ms=threshold)
+
+
 def _step(stat: Mapping[str, Any]) -> OpsStep:
     status = _STEP_STATUS.get(str(stat.get("status") or ""), "PENDING")
     attempts = stat.get("attempts") or []
+    if status == "RUNNING" and attempts and attempts[-1].get("endTime") is not None:
+        status = "RETRYING"  # 마지막 시도가 끝났는데 step이 진행 중 — 재시도 대기(§2.3)
     rows = [
         OpsStepAttempt(
             n=i + 1, started_at=_ts(a.get("startTime")), ended_at=_ts(a.get("endTime")),
@@ -816,10 +838,11 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 begin = node.get("startTime")
                 item = OpsOverviewRun(
                     run_id=str(node["runId"]), job_key=rest.job_key(str(node.get("jobName"))),
-                    status=cast("Any", str(node.get("status"))), started_at=_ts(begin),
+                    status=_status(node.get("status")), started_at=_ts(begin),
                     elapsed_ms=int((now - float(begin)) * 1000) if begin else None)
                 running.append(item)
-                if now - float(node.get("updateTime") or now) > _STALL_SECONDS:
+                if _stall(item.status, _ts(begin), _tags(node),
+                          datetime.fromtimestamp(now, UTC)).suspected:
                     stalled.append(item)
             sources.append(_source("dagster", True))
         except DagsterUnavailable:
@@ -828,17 +851,17 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             open_rows = [dict(r._mapping) for r in await conn.execute(text(
                 "SELECT signature, job_keys, last_seen_at, state FROM ops.ops_failure_signature "
                 "WHERE state = 'open' AND (mute_until IS NULL OR mute_until < now()) "
-                "ORDER BY last_seen_at DESC"))]
+                "AND signature NOT LIKE 'CANCELED:manual:%' ORDER BY last_seen_at DESC"))]
             counts, _ = await _signature_extras(conn, [r["signature"] for r in open_rows[:5]])
             actions = [
                 OpsOverviewAction(
                     # 다른 actor의 action_id는 보이지 않는다(§4.9) — 화면 key용 대체 id만 준다.
                     action_id=str(r[0]) if r[5] == caller.actor else _masked_id(rest, str(r[0])),
                     action=r[1], target=ActionTarget(kind=r[2], id=r[3]),
-                    result=cast("Any", r[4] or "unknown"), actor=r[5], at=r[6])
+                    result=cast("Any", r[4]), actor=r[5], at=r[6])
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
-                    "FROM ops.ops_action ORDER BY created_at DESC LIMIT 10"))
+                    "FROM ops.ops_action WHERE state = 'done' ORDER BY created_at DESC LIMIT 10"))
             ]
         datasets = await _datasets(rest)
         late = [d for d in datasets if d.state in ("stale", "failing")]
@@ -907,7 +930,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         async with engine.connect() as conn:
             triggers = [{"kind": r[0], "count": int(r[1])} for r in await conn.execute(text(
                 "SELECT trigger_kind, count(*) FROM ops.ops_run_summary WHERE job_key = :j "
-                "AND recorded_at > now() - interval '30 days' GROUP BY trigger_kind "
+                "AND ended_at > now() - interval '30 days' GROUP BY trigger_kind "
                 "ORDER BY count(*) DESC"), {"j": job_key})]
             causes = [
                 {"signature": r[0], "count": int(r[1]), "state": r[2], "error_class": r[3],
@@ -917,12 +940,14 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                     "s.components ->> 'step_key_normalized', max(o.at) "
                     "FROM ops.ops_failure_occurrence o JOIN ops.ops_failure_signature s "
                     "USING (signature) WHERE o.job_key = :j AND o.at > now() - interval '30 days' "
+                    "AND o.signature NOT LIKE 'CANCELED:manual:%' "
                     "GROUP BY o.signature, s.state, s.components ORDER BY count(*) DESC LIMIT 10"),
                     {"j": job_key})
             ]
             total = int(await conn.scalar(text(
                 "SELECT count(*) FROM ops.ops_failure_occurrence WHERE job_key = :j "
-                "AND at > now() - interval '30 days'"), {"j": job_key}) or 0)
+                "AND at > now() - interval '30 days' AND signature NOT LIKE 'CANCELED:manual:%'"),
+                {"j": job_key}) or 0)
             trend = [
                 {"run_id": r[0], "started_at": _iso(r[1]), "duration_ms": r[2], "status": r[3]}
                 for r in await conn.execute(text(
@@ -1029,7 +1054,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         failure = None
         async with engine.connect() as conn:
             row = (await conn.execute(text(
-                "SELECT o.signature, s.sample_message, s.components, o.at "
+                "SELECT o.signature, s.sample_message, s.components, o.at, s.last_run_id "
                 "FROM ops.ops_failure_occurrence o JOIN ops.ops_failure_signature s "
                 "USING (signature) WHERE o.run_id = :r"), {"r": run_id})).first()
             if row is not None:
@@ -1037,23 +1062,21 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 same_30d = int(await conn.scalar(text(
                     "SELECT count(*) FROM ops.ops_failure_occurrence WHERE signature = :s "
                     "AND at > now() - interval '30 days'"), {"s": signature}) or 0)
+                # 표본 message는 서명의 마지막 발생 것이다 — 이 run이 그 발생일 때만 싣는다.
+                own_message = row[1] if caller.logs and row[4] == run_id else None
                 failure = _failure_chain(row[2] if isinstance(row[2], Mapping) else {},
-                                         row[1] if caller.logs else None, row[3])
+                                         own_message, row[3])
         started_at, ended_at = _ts(node.get("startTime")), _ts(node.get("endTime"))
         end = ended_at or datetime.now(UTC)
         elapsed = int((end - started_at).total_seconds() * 1000) if started_at else None
         max_runtime_ms = _seconds_ms(tags.get("dagster/max_runtime"))
-        threshold = max_runtime_ms or _STALL_SECONDS * 1000
-        stall = OpsRunStallSummary(
-            suspected=bool(node.get("status") == "STARTED" and elapsed and elapsed > threshold),
-            basis="max_runtime" if max_runtime_ms else "default_threshold",
-            threshold_ms=threshold)
+        stall = _stall(_status(node.get("status")), started_at, tags, end)
         artifact = await _backup_artifact(rest, tags.get(_JOB_ID_TAG))
         public = rest.public_url()
         payload = OpsRunDetail(
             run=OpsRun(
                 run_id=run_id, job_key=rest.job_key(str(node.get("jobName"))),
-                status=cast("Any", str(node.get("status"))), started_at=started_at,
+                status=_status(node.get("status")), started_at=started_at,
                 ended_at=ended_at, elapsed_ms=elapsed, max_runtime_ms=max_runtime_ms,
                 trigger=_trigger(tags), parent_run_id=node.get("parentRunId"),
                 root_run_id=tags.get("dagster/root_run_id"), tags=redact_value(tags),
@@ -1114,9 +1137,11 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 errors[group] += 1
             ts = event.get("timestamp")
             at = _ts(int(ts) / 1000) if ts else None
+            if at is None:
+                continue  # 시각 없는 이벤트는 시각을 지어내지 않고 뺀다
             items.append(OpsRunEvent(
-                log_id=f"{run_id}:{ts or 0}:{after or ''}:{index}",
-                at=at or datetime.now(UTC), level=cast("Any", level), step_key=key,
+                log_id=f"{run_id}:{ts}:{after or ''}:{index}",
+                at=at, level=cast("Any", level), step_key=key,
                 event=str(event.get("eventType") or "LOG_MESSAGE"),
                 message=redact_text(str(event.get("message") or ""))[:2048]))
         next_cursor = (rest.cursor.encode(kind="ops.run_events", fingerprint=fp,
@@ -1147,7 +1172,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
     async def ops_failures(
         request: Request,
         caller: Caller = Depends(caller_dep),
-        state: str | None = Query(default=None, pattern="^(open|acked|resolved)$"),
+        state: str | None = Query(default=None, pattern="^(open|acked|muted|resolved)$"),
         include_canceled: bool = False,
         cursor: str | None = None,
         page_size: int = Query(default=50, ge=1, le=200),
@@ -1163,8 +1188,12 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
         clauses = ["TRUE"]
         params: dict[str, Any] = {"n": page_size}
-        if state:
-            clauses.append("state = :state")
+        if state == "muted":  # 표시 상태(§2.3 alert) — 음소거 중이고 해소되지 않음
+            clauses.append("mute_until > now() AND state <> 'resolved'")
+        elif state == "resolved":
+            clauses.append("state = 'resolved'")
+        elif state:
+            clauses.append("state = :state AND (mute_until IS NULL OR mute_until <= now())")
             params["state"] = state
         if not include_canceled:
             clauses.append("signature NOT LIKE 'CANCELED:manual:%'")
@@ -1374,10 +1403,12 @@ async def _catalog_location(rest: OpsRest, data: Mapping[str, Any]) -> OpsCodeLo
                      "SELECT job_key, count(*), avg((status = 'SUCCESS')::int)::float, "
                      "avg(duration_ms), percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) "
                      "FROM ops.ops_run_summary WHERE job_key = ANY(:k) "
-                     "AND recorded_at > now() - interval '7 days' GROUP BY job_key"), {"k": keys})}
+                     "AND ended_at > now() - interval '7 days' GROUP BY job_key"), {"k": keys})}
         open_sigs: Counter[str] = Counter()
         for r in await conn.execute(text(
-            "SELECT unnest(job_keys) FROM ops.ops_failure_signature WHERE state = 'open'")):
+            "SELECT unnest(job_keys) FROM ops.ops_failure_signature WHERE state = 'open' "
+            "AND (mute_until IS NULL OR mute_until <= now()) "
+            "AND signature NOT LIKE 'CANCELED:manual:%'")):
             open_sigs[r[0]] += 1
     catalog_jobs = []
     for name, key in zip(jobs, keys, strict=True):

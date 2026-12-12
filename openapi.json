@@ -22886,7 +22886,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^(open|acked|resolved)$",
+                  "pattern": "^(open|acked|muted|resolved)$",
                   "type": "string"
                 },
                 {
