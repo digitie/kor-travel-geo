@@ -1,3 +1,33 @@
+## 2026-12-12 — T-329 PR⑥a `{ops}` 응답을 common UI 파이프라인 계약에 맞춤 (by claude)
+
+- common #122(파이프라인 화면)·#120(로그·호출·타임라인)이 머지됐다. 화면 payload 정본은 common
+  `packages/ui/src/ops-contract-pipeline.ts`(설계 §4.4~§4.8a의 snake_case 타입)라, PR⑤에서 설계 문서로만 맞춘 geo 응답을 그
+  타입과 키·값 어휘까지 같게 바꿨다(공용 부품이 변환 없이 받게). `api/ops_models.py`가 TS 타입을 그대로 옮긴다.
+  - 개요: `provided` 카드 목록(지표 원천 없는 `host_pressure`는 빼서 그리지 않게), 카드마다 `{count, items}`, `dependencies`
+    (Dagster 상태), 최근 동작 `target{kind,id}` — 남의 `action_id`는 되돌릴 수 없는 대체 id.
+  - 카탈로그: 최근 실행 띠 `OpsRunStripItem`, 위치 `error_code`·`updated_at`·`assets_stale`.
+  - job 상세: `policy`(max_runtime·concurrency key·tag(가림)·schedules)·`duration_trend`·`failure_causes`+`failure_total`·
+    `trigger_distribution`·`assets`(job에 걸린 asset).
+  - 실행 목록: `trigger{kind,name}`·`signature`. 실행 상세: `run`(경과·max_runtime·트리거·`src_ver`) / step 상태 어휘
+    (`SUCCESS`→`SUCCEEDED` 등)·시도 목록 / `stall` 요약 / `failure.chain`(run → step → exception, message는 `ops:logs`).
+  - 이벤트: `log_id`·`event`. 스케줄: `code_location`·`holds`·`src_ver`, 상태는 RUNNING|STOPPED로(`DECLARED_IN_CODE` 등은 STOPPED).
+    데이터셋: `flags{quarantined,cooldown,quota_exhausted}`·`policy.revision`·`actual.last_attempt_at`.
+- 관리 UI 전환과 옛 경로 제거(PR⑥b)는 공용 화면 release catalog를 핀한 뒤에 머지한다.
+- 적대 리뷰 2인 반영(소비자 계약·데이터 정확성 렌즈):
+  - **실패 알림의 ack·mute가 늘 422였다** — common 부품은 대상 종류 `failure_signature`를 보내는데 geo는 `signature`를 받았다(재현).
+    geo를 `failure_signature`로 맞췄다.
+  - step 시도 `ended_at`이 늘 비어 끝난 run의 간트가 "경과 중"으로 그려졌다 → `attempts { startTime endTime }`, 마지막 시도가
+    끝났는데 step이 진행 중이면 `RETRYING`.
+  - `MANAGED` 상태 run 하나가 목록·상세를 400으로 깨던 것 → 계약 8종 밖은 `NOT_STARTED`, 필터에서 제외.
+  - 실패 상태 필터에 `muted`(표시 상태)를 더하고 `open`·`acked`는 음소거 중인 서명을 뺀다.
+  - 개요 "정체 의심"(updateTime 10분 — 상태가 바뀔 때만 움직여 정상 run도 걸림)과 실행 상세(`max_runtime`)가 반대였다 →
+    한 함수(§7.3: STARTED이고 경과 > `max_runtime`, 없으면 600초).
+  - 원인 사슬 message는 그 run이 서명의 마지막 발생일 때만(다른 run의 message를 이 run 것처럼 보이지 않게). 사람 취소는 개요·
+    job 원인 분포·카탈로그 열린 서명에서도 뺀다. 최근 동작은 끝난 것만. 시각 없는 이벤트는 시각을 지어내지 않고 뺀다.
+    트리거 `action`의 이름에 actor를 싣지 않는다. 7일 통계·트리거 분포 창은 `ended_at` 기준(재처리 upsert가 `recorded_at`을 갱신).
+  - 남긴 것: `ops_failure_occurrence(job_key, at)` 색인(작은 표 — 다음 migration에), `policy.retry`(job tag에서), 서빙 데이터셋의
+    정책 없는 `fresh`, geo 비활성 이유 코드의 common 라벨(`RUN_NOT_ACTIVE` 등)·`default_threshold` 라벨 — common에 알린다.
+
 ## 2026-12-12 — T-329 PR⑤ `{ops}` REST·`POST {ops}/actions` (by claude)
 
 - `api/ops_rest.py`: `/v1/ops` 아래 `overview`·`dagster/catalog`·`dagster/jobs/{job_key}`·`dagster/runs`(서명 cursor)·
