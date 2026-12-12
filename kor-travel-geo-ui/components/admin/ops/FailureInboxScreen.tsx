@@ -84,6 +84,10 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
       }),
     [refetchList, refetchDetail, signature]
   );
+  const meta = list.data?.meta;
+  const visibleMeta = list.isPlaceholderData && meta?.page
+    ? { ...meta, page: { ...meta.page, next_cursor: null } }
+    : meta;
   return (
     <OpsScreenFrame title={ADMIN_PAGES.opsFailures.title} description={ADMIN_PAGES.opsFailures.description} live={live}>
       {signature !== null ? (
@@ -97,7 +101,7 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
       ) : null}
       <FailureInbox
         items={list.data?.data.items ?? null}
-        meta={list.data?.meta}
+        meta={visibleMeta}
         filters={filters}
         onFiltersChange={(next) => {
           setFilters(next);

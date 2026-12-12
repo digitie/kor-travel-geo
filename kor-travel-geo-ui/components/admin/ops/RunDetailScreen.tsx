@@ -80,7 +80,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
   const resetPage = () => setCursor(null);
   const eventLog: RunEventLog = {
     items: events.data?.data.items ?? [],
-    nextCursor: events.data?.meta.page?.next_cursor,
+    nextCursor: events.isPlaceholderData ? undefined : events.data?.meta.page?.next_cursor,
     hasPrev: cursor !== null,
     onFirst: resetPage,
     onNext: setCursor,
