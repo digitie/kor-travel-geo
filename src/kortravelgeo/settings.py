@@ -225,6 +225,13 @@ class Settings(BaseSettings):
     # T-228: disk-space fail-fast preflight before a backup dump starts.
     backup_space_safety_factor: float = Field(default=1.3, ge=1.0)
     backup_require_free_space_check: bool = True
+    # T-328: the expected archive is never below db_size x this ratio (observed serving-ready
+    # archives 0.096~0.134 of pg_database_size), whatever the previous-backup reference says.
+    backup_space_min_archive_ratio: float = Field(default=0.2, ge=0.0, le=1.0)
+    # T-328: free space that must REMAIN after dump + archive — the backup disk is shared
+    # with the PostgreSQL data directory. Reserve = max(bytes, ratio x filesystem total).
+    backup_space_min_free_reserve_bytes: int = Field(default=20 * 1024**3, ge=0)
+    backup_space_min_free_reserve_ratio: float = Field(default=0.02, ge=0.0, le=0.5)
     # T-230: retention janitor keeps at least this many newest backups even if expired.
     backup_retention_keep_min: int = Field(default=3, ge=0)
     # T-239: opt-in scheduled backup. An external cron hits POST /backups/scheduled/run-due;

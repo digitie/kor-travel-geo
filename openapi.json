@@ -9687,6 +9687,11 @@
         "additionalProperties": false,
         "description": "T-239 scheduled-backup due-check status (read-only).\n\n``due`` reflects the decision at ``now``: ``True`` iff scheduling is enabled, no\nscheduled backup is in progress, and ``interval_hours`` has elapsed since the last\nscheduled run (or none has ever run).",
         "properties": {
+          "consecutive_failures": {
+            "default": 0,
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
           "due": {
             "title": "Due",
             "type": "boolean"
@@ -9738,7 +9743,8 @@
               "in_progress",
               "due_initial",
               "due",
-              "not_due"
+              "not_due",
+              "backoff"
             ],
             "title": "Reason",
             "type": "string"

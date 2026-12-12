@@ -351,7 +351,8 @@ async def test_cancelled_backup_marks_failed_and_removes_partials(tmp_path: Path
                 if artifact.display_name == display_name
             ]
             assert len(failed) == 1
-            assert failed[0].manifest == {"error": "cancelled"}
+            # Cancelled before the disk preflight finished → failure_stage "preflight" (T-328).
+            assert failed[0].manifest == {"error": "cancelled", "failure_stage": "preflight"}
 
             archive_path = tmp_path / "backups" / display_name
             assert not archive_path.exists()

@@ -5745,6 +5745,11 @@ export interface components {
          *     scheduled run (or none has ever run).
          */
         ScheduledBackupStatus: {
+            /**
+             * Consecutive Failures
+             * @default 0
+             */
+            consecutive_failures: number;
             /** Due */
             due: boolean;
             /** Enabled */
@@ -5766,7 +5771,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "disabled" | "in_progress" | "due_initial" | "due" | "not_due";
+            reason: "disabled" | "in_progress" | "due_initial" | "due" | "not_due" | "backoff";
             /**
              * Retention Class
              * @default scheduled

@@ -1,3 +1,21 @@
+## 2026-12-12 — T-328 db_backup 디스크 preflight 과대 추정으로 하루 63회 실패 (by claude)
+
+- 계기: 운영 Dagster(127.0.0.1:11002) 최근 14일 `db_backup` 실패 63·성공 13.
+- 사실(읽기 전용): 실패 63건은 **모두 2026-12-03 하루(run 시작 04:07~22:17 UTC)**에 몰려 있고 전부 같은 오류다 — `insufficient disk space for backup (db=48,957,126,335B x factor 1.3; free temp=56.7GB dest=56.7GB; same_fs=False)`(여유는 시점마다 52.4~62.0GB). 15분 onramp가 실패 artifact를 due-check에서 빼므로 매 회 다시 enqueue해 1건의 공백이 63건이 됐다. 22:45 시도부터 성공했고 그 뒤 매일 성공이다. 실패 run의 op 본문은 1초 이내(실행 p50 42초는 Dagster 프로세스 기동), pg_dump까지 가지 않았다. 호스트 부하·OOM·잠금·RustFS·pg_dump 버전과 무관하다.
+- 원인 1(추정식): preflight가 dump·archive를 각각 `pg_database_size × 1.3` = 63.6GB로 잡았다. 실제 `serving-ready` 아카이브는 4.76GB(db 크기의 0.0973; 7~12월 40건 0.096~0.134) — 인덱스·MV 저장공간은 dump에 없고 `--format=directory`가 테이블 데이터를 gzip한다. 13배 과대 추정이라 NVMe 여유가 52~62GB이던 12-03에 정상 백업을 막았다(2026-12-12 여유 198.9GB = 185 GiB).
+- 원인 2(같은 FS 판정): 코드 서버의 temp(`/tmp/kor-travel-geo-backup`, overlay 루트)와 destination(bind mount)은 같은 NVMe인데 `st_dev`가 달라 `same_fs=False`였다. 그래서 dump+archive 합산 대신 각각 비교했다(설계보다 느슨).
+- 수정(적대 리뷰 2인 반영 후):
+  - 예상 아카이브 = max(같은 profile·MV 선택의 최근 완료 백업 `size_bytes` × db 증가율(≥1), `db 크기 × backup_space_min_archive_ratio`(기본 0.2)). 바닥 0.2는 관측 최대 0.134의 1.5배로, 기준이 없을 때(첫 백업)와 기준이 데이터를 대표하지 못할 때(빈 bootstrap DB의 기준, bloat·VACUUM FULL 전후)를 덮는다. 리뷰 재현: 9MB DB의 60KB 기준을 48.9GB로 키우면 0.33GB(실제 4.76GB)였다.
+  - 직전 정착 백업이 preflight를 지나 실패했으면(ENOSPC일 수 있음) 성공할 때까지 `pg_database_size` 전체를 예상치로 쓴다. 실패 artifact의 manifest에 `failure_stage`(`preflight`/`execution`)를 남긴다. 운영자 취소는 신호로 보지 않는다.
+  - dump·archive 뒤에도 남아야 할 여유 `max(backup_space_min_free_reserve_bytes=20GiB, total × backup_space_min_free_reserve_ratio=0.02)` — 백업 디스크가 공용 PostgreSQL 데이터 디렉터리와 같다.
+  - `disk_usage` total이 같고 free 차이 ≤1GiB면 `st_dev`가 달라도 같은 FS로 합산한다(같은 크기 디스크 둘도 하나로 보지만 더 엄격해질 뿐이다).
+  - scheduled 재시도 backoff: 연속 실패 1·2·3회 이상 뒤 15분·1시간·4시간(`reason="backoff"`, `consecutive_failures` 노출). 12-03 같은 하루면 시도가 63회 → 7회 이하. **이전 판단 정정**: 첫 판에서는 "15분 재시도는 일시 오류 회복용이라 그대로 둔다"고 했으나, preflight를 지난 실패(ENOSPC)라면 15분마다 전체 dump를 반복하게 되므로 backoff를 넣었다.
+  - 기준 조회·실패 조회 오류는 백업을 실패시키지 않는다(경고 로그 뒤 바닥 비율/“실패 없음”).
+- 12-03 수치 적용: 필요 = 2 × (48.96GB × 0.2 × 1.3) ≈ 25.5GB + 남길 여유 21.5GB ≈ 47.0GB ≤ 그날 최소 여유 52.4GB → 통과. 종전 63.6GB(각각, 실제로는 합산 안 됨) 대비.
+- 기준 없는 첫 백업: 종전 db × 1.3 = 63.6GB(오판으로 각각) → db × 0.2 × 1.3 × 2 + 여유 ≈ 47GB. 첫 백업이 실제로 0.2를 넘어 디스크가 차면 dump가 실패하고, 다음 시도는 db 전체 기준 + backoff로 막힌다.
+- 측정(운영, 읽기 전용, 9회): 기준 조회 p50 3.6ms·p95 15ms(Seq Scan 127행), 기존 `pg_database_size` p50 9.8ms. 실패 조회·실패 횟수 조회도 같은 작은 표 1회씩. 백업/run-due 1회당 실행.
+- 시험: 단위 — 12-03 실측값(옛 식 실패, 기본값 통과·최소 여유일에도 통과), 여유 부족 차단, 비율 여유, 다른 FS 각자 여유, 실패 후 db 전체, 기준 비율이 바닥보다 클 때, 증가율, 빈 기준+큰 증가, 줄었다 다시 큰 경우, 기준 없음/0, 허용오차 안 두 free 중 작은 값, FS 판정 5경우, 조회 오류 폴백, dump 압축 유지, backoff 단계·12-03 폭주 상한. 통합(postgis 18) — 기준 선택, 실패 단계 판정(creating·preflight·취소 무시, 성공이 해제), 실패 횟수 집계.
+- 남은 것: 실제 디스크 부족은 여전히 실패한다 — NVMe 여유 감시는 운영 몫.
 ## 2026-12-12 — 상태 점검을 interpreter 대신 curl로 (H1, by claude)
 
 - 계기: Docker 상태 점검이 매번 새 Python/Node interpreter를 띄운다. odroid(ARM 4코어)·n150이 바쁠 때 점검 자체가 시간 초과해 건강한 서비스를 unhealthy로 표시했다. 로컬 x86 점검 1회 CPU(30회 평균): `python -I -m kortravelcommon.http_health` 25.8 ms, `node -e` 29.5 ms, curl 5.9 ms.
