@@ -133,6 +133,10 @@ PURGE_BUDGET_SECONDS = 30.0
 PURGE_BATCH = 5000
 #: OpsLogHandler를 붙이는 logger. uvicorn.error는 root로 전파되지 않는다(uvicorn 기본 설정).
 _LOG_HANDLER_LOGGERS = ("", "uvicorn.error")
+#: 기록 전용 작은 pool(telemetry writer·보존 정리·Dagster 브리지) — 조회 pool과 따로 둬 관리 화면
+#: 폭주가 브리지·기록을 굶기지 않게 한다. 대기는 서빙과 같은 1초(막히면 기록은 버린다 — 손실 허용).
+_OPS_WRITER_POOL_SIZE = 2
+_OPS_WRITER_MAX_OVERFLOW = 1
 #: 종료 때 남은 기록을 비우는 상한(싱크마다). DB가 멈췄으면 버리고 끝낸다.
 _STOP_TIMEOUT_SECONDS = 10.0
 
@@ -151,12 +155,23 @@ def derive_ops_key(settings: Settings, label: str) -> bytes:
     return hmac.new(raw, f"kor-travel-geo/ops/{label}".encode(), hashlib.sha256).digest()
 
 
-def ops_engine(settings: Settings) -> AsyncEngine:
-    """운영 콘솔 공용 작은 엔진 — 요청(서빙) pool과 분리하고, 운영 쪽은 이것 하나만 쓴다.
+def ops_writer_engine(settings: Settings) -> AsyncEngine:
+    """운영 기록 전용 작은 엔진(2+1) — telemetry writer·보존 정리·Dagster 브리지."""
+    return make_async_engine(
+        settings.model_copy(
+            update={
+                "pg_pool_size": _OPS_WRITER_POOL_SIZE,
+                "pg_max_overflow": _OPS_WRITER_MAX_OVERFLOW,
+            }
+        )
+    )
 
-    telemetry 기록·보존 정리·Dagster 브리지·실시간 채널·`{ops}` REST가 함께 쓴다(프로세스당
-    `ops_pg_pool_size + ops_pg_max_overflow`, 연결은 처음 쓸 때 연다). 예산은
-    `docs/architecture/architecture.md "DB 연결 예산"`.
+
+def ops_engine(settings: Settings) -> AsyncEngine:
+    """운영 콘솔 조회 엔진 — `{ops}` REST·동작과 실시간 채널이 함께 쓴다(서빙 pool과 분리).
+
+    크기는 `KTG_OPS_PG_POOL_SIZE + KTG_OPS_PG_MAX_OVERFLOW`(기본 3+2), 연결은 처음 쓸 때 연다.
+    예산은 `docs/architecture/architecture.md` "DB 연결 예산".
     """
     return make_async_engine(
         settings.model_copy(
@@ -291,14 +306,12 @@ class OpsTelemetry:
     call_sink: QueueCallSink
     log_handler: GeoOpsLogHandler | None = None
     engine: AsyncEngine | None = None
-    #: 앱이 넘긴 공용 운영 엔진. 없으면(단독 시험) start()마다 자기 엔진을 만든다.
-    shared_engine: AsyncEngine | None = None
     purge_task: asyncio.Task[None] | None = None
     _attached: list[tuple[logging.Logger, logging.Handler]] = field(default_factory=list)
 
     async def start(self) -> None:
         """두 번째 lifespan에서도 다시 시작할 수 있다(handler·엔진을 매번 새로 만든다)."""
-        engine = self.engine = self.shared_engine or ops_engine(self.settings)
+        engine = self.engine = ops_writer_engine(self.settings)
         self.request_writer.bind(engine)
         self.call_writer.bind(engine)
         self.request_sink.start()
@@ -341,7 +354,6 @@ class OpsTelemetry:
                 _LOGGER.warning("ops sink flush timed out; remaining records dropped")
         self.log_handler = None
         if self.engine is not None:
-            # 공용 엔진이어도 dispose는 안전하다(쉬는 연결만 닫고, 다음 사용 때 pool을 다시 연다).
             await self.engine.dispose()
             self.engine = None
 
@@ -361,9 +373,7 @@ def _trusted_peer(settings: Settings) -> Callable[[MutableMapping[str, Any]], bo
     return trusted
 
 
-def install_ops_telemetry(
-    app: FastAPI, settings: Settings, *, engine: AsyncEngine | None = None
-) -> OpsTelemetry:
+def install_ops_telemetry(app: FastAPI, settings: Settings) -> OpsTelemetry:
     """요청 로그 미들웨어를 붙이고 요청 ID 미들웨어로 **전체 스택**(ServerErrorMiddleware 포함)을
     감싼다 — 처리되지 않은 예외의 500에도 `X-Request-ID`가 붙는다. 다른 미들웨어보다 마지막에
     부른다.
@@ -376,7 +386,6 @@ def install_ops_telemetry(
         call_writer=call_writer,
         request_sink=QueueCallSink(request_writer),
         call_sink=QueueCallSink(call_writer),
-        shared_engine=engine,
     )
     app.add_middleware(
         GeoRequestLogMiddleware,
@@ -480,7 +489,7 @@ GEO_TOPIC_NAMES: tuple[str, ...] = (
     "failure.signature",
     "log.tail",
 )
-#: 재전송 동시 실행 2 — 공용 운영 pool(기본 4+4)을 재전송이 다 잡지 않게 한다.
+#: 재전송 동시 실행 2 — 조회 pool(기본 3+2)을 재전송이 다 잡지 않게 한다.
 _LIVE_LIMITS = LiveLimits(replay_concurrency=2)
 #: 복원·hot-swap으로 원장이 바뀌었는지(ledger_id) 보는 주기 — 연결이 있을 때만 읽는다.
 _LEDGER_WATCH_SECONDS = 5.0
@@ -555,6 +564,8 @@ def _principal_dependency(
 class OpsLive:
     hub: LiveHub
     engine: AsyncEngine
+    #: 엔진을 직접 만들었을 때만(단독 시험) 정지 때 닫는다 — 앱은 조회 엔진을 REST와 나눠 쓴다.
+    owns_engine: bool = False
     _watch: asyncio.Task[None] | None = None
 
     def start(self) -> None:
@@ -596,7 +607,8 @@ class OpsLive:
                 await self._watch
             self._watch = None
         await self.hub.shutdown()
-        await self.engine.dispose()
+        if self.owns_engine:
+            await self.engine.dispose()
 
 
 def install_ops_live(
@@ -617,7 +629,8 @@ def install_ops_live(
       늘리면 비밀이 필수다.
     """
     live_enabled = bool(settings.ops_live_allowed_origins)
-    if engine is None:  # 단독 시험 — 앱은 공용 운영 엔진을 넘긴다
+    owns_engine = engine is None
+    if engine is None:  # 단독 시험 — 앱은 조회 엔진을 넘긴다
         engine = ops_engine(settings)
     topics = [spec for spec in DEFAULT_TOPICS if spec.name in GEO_TOPIC_NAMES]
     hub = LiveHub(
@@ -654,4 +667,4 @@ def install_ops_live(
         }
 
     app.include_router(router, prefix=OPS_PREFIX)
-    return OpsLive(hub=hub, engine=engine)
+    return OpsLive(hub=hub, engine=engine, owns_engine=owns_engine)

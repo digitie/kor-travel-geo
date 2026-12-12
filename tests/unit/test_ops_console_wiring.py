@@ -177,17 +177,23 @@ def test_disabled_live_paths_are_404_problems() -> None:
     assert response.status_code in (403, 404)  # GeoIP gate가 먼저 거절할 수 있다
 
 
-def test_ops_console_shares_one_small_db_pool() -> None:
-    # 연결 예산(docs/architecture/architecture.md "DB 연결 예산"): REST·실시간 채널·telemetry·브리지가
-    # 공용 운영 엔진 하나를 쓴다 — 프로세스당 운영 몫 = pool + overflow + 1(브리지 leader).
+def test_ops_console_db_pools_stay_inside_the_budget() -> None:
+    # 연결 예산(architecture.md "DB 연결 예산"): REST·실시간 채널은 조회 엔진 하나를 나눠 쓰고,
+    # 기록·브리지는 telemetry의 작은 엔진(2+1), 브리지 leader 전용 세션 1.
+    from kortravelgeo.api.ops_console import ops_writer_engine
+    from kortravelgeo.settings import get_settings
+
     app = create_app()
+    settings = get_settings()
     shared = app.state.ops_engine
-    assert app.state.ops_rest.engine is shared
-    assert app.state.ops_live.engine is shared
-    assert app.state.ops_telemetry.shared_engine is shared
-    settings = Settings()
-    assert shared.pool.size() == settings.ops_pg_pool_size == 4
-    assert shared.pool._max_overflow == settings.ops_pg_max_overflow == 4  # type: ignore[attr-defined]
-    assert shared.pool._timeout == settings.ops_pg_pool_timeout_ms / 1000  # type: ignore[attr-defined]
-    ops_budget = settings.ops_pg_pool_size + settings.ops_pg_max_overflow + 1
-    assert ops_budget == 9  # 예전 엔진 셋(2+1·3+2·4+2)+leader의 15에서 줄였다
+    assert app.state.ops_rest.engine is shared and app.state.ops_live.engine is shared
+    assert app.state.ops_live.owns_engine is False  # 나눠 쓰는 엔진은 lifespan이 닫는다
+    assert shared.pool.size() == settings.ops_pg_pool_size
+    assert shared.pool._max_overflow == settings.ops_pg_max_overflow  # type: ignore[attr-defined]
+    writer = ops_writer_engine(settings)
+    assert (writer.pool.size(), writer.pool._max_overflow) == (2, 1)  # type: ignore[attr-defined]
+    defaults = Settings.model_fields
+    read = defaults["ops_pg_pool_size"].default + defaults["ops_pg_max_overflow"].default
+    assert read + 3 + 1 == 9  # 조회 + 기록(2+1) + leader
+    with pytest.raises(ValueError, match="at least 3"):
+        Settings(ops_pg_pool_size=1, ops_pg_max_overflow=1)

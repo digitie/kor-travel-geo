@@ -181,7 +181,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await ops_telemetry.stop()
         ops_db = getattr(app.state, "ops_engine", None)
         if ops_db is not None:
-            await ops_db.dispose()  # 공용 운영 엔진 — 위 정지가 모두 끝난 뒤 마지막에 닫는다
+            await ops_db.dispose()  # REST·실시간 채널 공용 조회 엔진 — 둘 다 멈춘 뒤 닫는다
         for task in (
             reconciler_task,
             table_stats_task,
@@ -229,8 +229,8 @@ def create_app() -> FastAPI:
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)
-    # 운영 콘솔(T-329) — REST·실시간 채널·telemetry·브리지가 공용 작은 엔진 하나를 쓴다(서빙
-    # pool과 분리, 예산은 docs/architecture/architecture.md "DB 연결 예산"). 연결은 처음 쓸 때 연다.
+    # 운영 콘솔(T-329) — REST·실시간 채널은 조회 엔진 하나를 나눠 쓰고, 기록·브리지는 telemetry의
+    # 작은 엔진을 쓴다(둘 다 서빙 pool과 분리, 예산은 architecture.md "DB 연결 예산").
     ops_db = app.state.ops_engine = ops_engine(settings)
     app.state.ops_rest = install_ops_rest(app, settings, ops_db)
     app.state.ops_live = install_ops_live(
@@ -238,7 +238,7 @@ def create_app() -> FastAPI:
         actions=tuple(GEO_ACTIONS),
     )
     # 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
-    app.state.ops_telemetry = install_ops_telemetry(app, settings, engine=ops_db)
+    app.state.ops_telemetry = install_ops_telemetry(app, settings)
 
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics(request: Request) -> Response:

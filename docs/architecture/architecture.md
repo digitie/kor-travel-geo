@@ -330,13 +330,14 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
 - **Dagster 브리지**: API 프로세스 중 leader 하나(전용 세션 advisory lock + epoch fencing)가 공용 Dagster webserver를 geo code location으로
   한정해 2~5초 적응형 polling하고 run·step·schedule·sensor 변화를 원장에 낸다.
 - **DB 연결 예산(API 프로세스 하나, 2026-12-12)**: 서빙 pool `KTG_PG_POOL_SIZE + KTG_PG_MAX_OVERFLOW`(기본 10+5=15, 대기 1초) +
-  **운영 콘솔 공용 pool** `KTG_OPS_PG_POOL_SIZE + KTG_OPS_PG_MAX_OVERFLOW`(기본 4+4=8, 대기 `KTG_OPS_PG_POOL_TIMEOUT_MS` 5초) +
-  브리지 leader 전용 세션 1(NullPool, advisory lock 보유) = **최대 24**. 운영 콘솔 몫은 telemetry 기록(요청·호출·로그 writer)·보존 정리·
-  Dagster 브리지·실시간 채널(tailer·재전송 동시 2·ticket)·`{ops}` REST가 **엔진 하나**를 함께 쓴다(처음엔 엔진 셋 2+1·3+2·4+2 + leader =
-  15였다). 연결은 처음 쓸 때만 열고, 평소 상주는 leader 1 + 쉬는 pool 연결이다. 운영 pool이 막히면 기록은 버리고(손실 허용) 조회는
-  실패한다 — 서빙 pool과 admission은 건드리지 않는다. hot-swap 지문 계산은 잠깐 서빙 설정 크기의 엔진을 하나 더 연다(교체 중에만).
+  운영 콘솔 **조회 pool** `KTG_OPS_PG_POOL_SIZE + KTG_OPS_PG_MAX_OVERFLOW`(기본 3+2=5, 대기 `KTG_OPS_PG_POOL_TIMEOUT_MS` 3초 — 넘으면
+  `{ops}` 조회는 503 `OPS_DB_BUSY`; 합은 3 이상) + **기록 pool** 2+1=3(고정, 대기 1초 — 막히면 기록은 버린다) + 브리지 leader 전용 세션 1
+  (NullPool, advisory lock 보유) = **평시 최대 24**(운영 몫 9). 조회 pool은 `{ops}` REST·동작과 실시간 채널(tailer·재전송 동시 2·ticket)이
+  나눠 쓰고, 기록 pool은 telemetry writer(요청·호출·로그)·보존 정리·Dagster 브리지가 쓴다 — 관리 화면 폭주가 브리지·기록을 굶기지
+  않게 둘을 나눴다(처음엔 엔진 셋 2+1·3+2·4+2 + leader = 15였다). 연결은 처음 쓸 때만 열고, 평소 상주는 leader 1 + 쉬는 pool 연결이다.
+  **일시 추가**: hot-swap·blue-green·복원 같은 관리 작업 중에는 짧게 쓰는 엔진이 연결 1~3개를 더 연다(교체·복원 중에만).
   geo API는 uvicorn 단일 프로세스다 — 프로세스를 늘리면 위 합이 프로세스 수만큼 곱해지므로 공용 instance의 `max_connections` 예산
-  (Manager 정본)과 함께 늘린다. 단위 시험 `test_ops_console_shares_one_small_db_pool`이 배선을 고정한다.
+  (Manager 정본)과 함께 늘린다. 단위 시험 `test_ops_console_db_pools_stay_inside_the_budget`이 배선을 고정한다.
 - **지표**: 호스트·컨테이너는 Prometheus — geo는 odroid라 Manager가 마련할 n150 Prometheus 질의 경로가 선행이다. DB 활동은 Manager가 geo DB에 만든
   `ops_monitor` `SECURITY DEFINER` 함수(앱 역할에 `pg_read_all_stats` 없음).
 - **경보**: 다섯 앱 공용 Telegram 운영 bot·그룹 하나(메시지에 앱 이름, 비밀은 Manager 주입).
