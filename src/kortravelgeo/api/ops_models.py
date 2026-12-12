@@ -210,7 +210,7 @@ class OpsDatasets(_Model):
 
 
 class OpsAction(_Model):
-    action_id: str
+    action_id: str | None = Field(default=None, description="자기 동작일 때만(남의 키는 숨김)")
     action: str
     target_kind: str
     target_id: str

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -36,6 +37,7 @@ from kortravelcommon.dagster_ops import (
     execute_run_action,
     supports_full_reexecution,
 )
+from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
     ActionRecord,
@@ -46,8 +48,10 @@ from kortravelcommon.ops.actions import (
     IDEMPOTENCY_IN_PROGRESS,
     IDEMPOTENCY_KEY_MISMATCH,
     check_confirmation,
+    force_terminate_phrase,
     parse_idempotency_key,
 )
+from kortravelcommon.ops.context import actor_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.events import emit_event, read_live_cursor, read_watermark
@@ -60,7 +64,7 @@ from kortravelcommon.ops.models import (
     OpsProblem,
     to_kst_iso,
 )
-from kortravelcommon.ops.redaction import redact_text
+from kortravelcommon.ops.redaction import redact_text, redact_value
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -106,6 +110,7 @@ from kortravelgeo.api.security import (
     resolve_request_context,
 )
 from kortravelgeo.infra.engine import make_async_engine
+from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
 __all__ = [
@@ -267,6 +272,9 @@ _FAILURE_ROLES = frozenset(
 )
 _DESTRUCTIVE = frozenset({ROLE_DESTRUCTIVE_ADMIN})
 _MUTE_MAX_HOURS = 168
+_ACTION_DEADLINE_SECONDS = 40.0
+_RUN_STATUSES = frozenset({*_ACTIVE, "SUCCESS", "FAILURE", "CANCELED", "MANAGED"})
+_INSTIGATION_SUCCESS = frozenset({"ScheduleStateResult", "Sensor", "StopSensorMutationResult"})
 _MEMO_LIMIT = 500
 
 
@@ -278,7 +286,9 @@ class ActionSpec:
 
 
 GEO_ACTIONS: Mapping[str, ActionSpec] = {
-    "run.cancel": ActionSpec(2, _DESTRUCTIVE, "run"),
+    # geo에는 정상 취소(terminateRun 기본 정책) 프리미티브가 없다 — common FORCE_CANCEL은
+    # `MARK_AS_CANCELED_IMMEDIATELY`라 설계 §4.9의 `run.force_terminate`(tier 3·확인 문구)로 둔다.
+    "run.force_terminate": ActionSpec(3, _DESTRUCTIVE, "run"),
     "run.reexecute": ActionSpec(1, _DESTRUCTIVE, "run"),
     "schedule.start": ActionSpec(1, _DESTRUCTIVE, "schedule"),
     "schedule.stop": ActionSpec(1, _DESTRUCTIVE, "schedule"),
@@ -371,14 +381,42 @@ class OpsRest:
         self.actions = ActionStore(
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
+        self._http: httpx.AsyncClient | None = None
 
     # Dagster -------------------------------------------------------------------
+    def _client(self) -> httpx.AsyncClient:
+        # 프로세스 수명 client(§4.10). 호출 로그 싱크는 lifespan에서 걸리므로 처음 쓸 때 만든다.
+        if self._http is None:
+            self._http = httpx.AsyncClient(
+                follow_redirects=False, **call_log_client_kwargs("dagster")
+            )
+        return self._http
+
     async def gql(self, operation: str, variables: Mapping[str, Any]) -> dict[str, Any]:
-        urls = _dagster_urls(self.settings)
-        async with httpx.AsyncClient(follow_redirects=False) as client:
-            graphql = GeoDagsterGraphQL(client, urls.graphql_url)
-            graphql._documents.update(GEO_REST_OPERATIONS)
-            return await graphql.execute(operation, variables)
+        graphql = GeoDagsterGraphQL(self._client(), _dagster_urls(self.settings).graphql_url)
+        graphql._documents.update(GEO_REST_OPERATIONS)
+        return await graphql.execute(operation, variables)
+
+    async def raw_gql(self, query: str, variables: Mapping[str, Any]) -> dict[str, Any]:
+        """common `execute_run_action`이 보내는 문서용 — 같은 상한(4 MiB·10초, redirect 금지)."""
+        response = await bounded_request(
+            self._client(), "POST", _dagster_urls(self.settings).graphql_url,
+            json={"query": query, "variables": dict(variables)},
+            max_response_bytes=4 * 1024 * 1024, total_timeout_seconds=10.0,
+        )
+        response.raise_for_status()
+        return cast("dict[str, Any]", response.json())
+
+    async def aclose(self) -> None:
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
+        await self.engine.dispose()
+
+    @property
+    def repository_tag(self) -> dict[str, str]:
+        # Dagster가 모든 run에 붙이는 저장소 tag — coordinator 밖 run(CLI 복구 등)도 잡힌다.
+        return {"key": ".dagster/repository", "value": f"{self.repository}@{self.location}"}
 
     def public_url(self) -> str | None:
         try:
@@ -469,6 +507,7 @@ def _run_actions(node: Mapping[str, Any], caller: Caller) -> list[AllowedAction]
     cancel = None if status in ("QUEUED", "STARTED") and node.get("canTerminate") else (
         "RUN_NOT_ACTIVE"
     )
+    phrase = force_terminate_phrase(str(node.get("runId")))
     if status != "FAILURE":
         reexecute: str | None = "RUN_NOT_FAILED"
     elif _JOB_ID_TAG in tags:
@@ -477,7 +516,10 @@ def _run_actions(node: Mapping[str, Any], caller: Caller) -> list[AllowedAction]
         reexecute = "PARTIAL_SELECTION"  # 선택 범위·파티션을 잃을 수 있어 전체 재실행 대상이 아니다
     else:
         reexecute = None
-    return [_allowed("run.cancel", caller, cancel), _allowed("run.reexecute", caller, reexecute)]
+    return [
+        _allowed("run.force_terminate", caller, cancel, confirm_phrase=phrase),
+        _allowed("run.reexecute", caller, reexecute),
+    ]
 
 
 def _signature(row: Mapping[str, Any], caller: Caller, count_24h: int,
@@ -552,33 +594,37 @@ async def _signature_extras(conn: Any, signatures: list[str]
 # 동작 처리기 ----------------------------------------------------------------------
 
 
-async def _run_action(rest: OpsRest, req: ActionRequest, action: RunAction
+async def _run_action(rest: OpsRest, caller: Caller, req: ActionRequest, action: RunAction
                       ) -> tuple[str, int, dict[str, Any] | None, str | None]:
     try:
         run_id = UUID(req.target.id)
     except ValueError as exc:
         raise OpsHttpError(422, "BAD_TARGET", "Unprocessable Entity", result="rejected") from exc
-
-    async def graphql(query: str, variables: dict[str, object]) -> dict[str, Any]:
-        urls = _dagster_urls(rest.settings)
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-            response = await client.post(urls.graphql_url,
-                                         json={"query": query, "variables": variables})
-            response.raise_for_status()
-            return cast("dict[str, Any]", response.json())
-
+    # 막힘 이유는 `allowed_actions.disabled_reason`과 같은 코드로 돌려준다(§4.9).
     try:
-        controlled = await execute_run_action(
-            graphql, run_id=run_id, action=action, location_name=rest.location,
-            repository_name=rest.repository, app_state_tags={_JOB_ID_TAG},
-        )
+        node = (await rest.gql("KtOpsGeoRunDetail", {"runId": str(run_id)})).get("runOrError") or {}
+    except DagsterUnavailable:
+        return "unknown", 202, None, "DAGSTER_UNAVAILABLE"
+    if node.get("__typename") != "Run" or (
+        (node.get("repositoryOrigin") or {}).get("repositoryLocationName") != rest.location
+    ):
+        raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found", result="rejected")
+    reason = next(a.disabled_reason for a in _run_actions(node, caller) if a.action == req.action)
+    if reason is not None:
+        return "blocked", 409, None, reason
+    try:
+        async with asyncio.timeout(_ACTION_DEADLINE_SECONDS):  # lease(60초) 안에 끝나게
+            controlled = await execute_run_action(
+                rest.raw_gql, run_id=run_id, action=action, location_name=rest.location,
+                repository_name=rest.repository, app_state_tags={_JOB_ID_TAG},
+            )
     except RunControlError as exc:
         if exc.code == "run_not_found":
             raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found", result="rejected") from exc
         if exc.code == "action_unavailable":
             return "blocked", 409, None, "ACTION_UNAVAILABLE"
         return "unknown", 202, None, "DAGSTER_UNKNOWN"
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError, TimeoutError):
         return "unknown", 202, None, "DAGSTER_UNAVAILABLE"
     effect = {"run_id": str(controlled)} if action is RunAction.REEXECUTE else None
     return "accepted", 202, effect, None
@@ -608,7 +654,9 @@ async def _instigation(rest: OpsRest, req: ActionRequest, start: bool
         variables = {"id": state.get("id")}
     result = await rest.gql(op, variables)
     payload: Any = next(iter(result.values()), {}) if result else {}
-    if isinstance(payload, Mapping) and payload.get("__typename") == "PythonError":
+    typename = payload.get("__typename") if isinstance(payload, Mapping) else None
+    if typename not in _INSTIGATION_SUCCESS:
+        # UnauthorizedError·*NotFoundError·PythonError·null — Dagster가 바꾸지 않았다.
         return "blocked", 409, None, "DAGSTER_REJECTED"
     return "accepted", 200, None, None
 
@@ -657,10 +705,10 @@ async def _failure(rest: OpsRest, caller: Caller, req: ActionRequest
 
 async def _execute(rest: OpsRest, caller: Caller, req: ActionRequest
                    ) -> tuple[str, int, dict[str, Any] | None, str | None]:
-    if req.action == "run.cancel":
-        return await _run_action(rest, req, RunAction.FORCE_CANCEL)
+    if req.action == "run.force_terminate":
+        return await _run_action(rest, caller, req, RunAction.FORCE_CANCEL)
     if req.action == "run.reexecute":
-        return await _run_action(rest, req, RunAction.REEXECUTE)
+        return await _run_action(rest, caller, req, RunAction.REEXECUTE)
     if req.action.startswith(("schedule.", "sensor.")):
         try:
             return await _instigation(rest, req, req.action.endswith(".start"))
@@ -709,6 +757,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if context is None or SCOPE_READ not in scopes:
             raise OpsHttpError(403, "FORBIDDEN", "Forbidden")
         request.state.actor = context.actor
+        actor_var.set(context.actor)
         return Caller(actor=context.actor, roles=context.roles, scopes=scopes)
 
     @router.get("/overview", response_model=Envelope[OpsOverview], responses={403: problem})
@@ -720,7 +769,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         try:
             data = await rest.gql("KtOpsGeoRuns", {
                 "filter": {"statuses": sorted(_ACTIVE),
-                           "tags": [{"key": "dagster/code_location", "value": rest.location}]},
+                           "tags": [rest.repository_tag]},
                 "limit": 500})
             now = time.time()
             for node in (data.get("runsOrError") or {}).get("results") or []:
@@ -728,14 +777,16 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 if now - float(node.get("updateTime") or now) > _STALL_SECONDS:
                     stalled += 1
             sources.append(_source("dagster", True))
-        except DagsterUnavailable as exc:
-            sources.append(_source("dagster", False, str(exc)))
+        except DagsterUnavailable:
+            sources.append(_source("dagster", False, "DAGSTER_UNAVAILABLE"))
         async with engine.connect() as conn:
             open_sigs = int(await conn.scalar(text(
                 "SELECT count(*) FROM ops.ops_failure_signature WHERE state = 'open' "
                 "AND (mute_until IS NULL OR mute_until < now())")) or 0)
             actions = [
-                OpsAction(action_id=str(r[0]), action=r[1], target_kind=r[2], target_id=r[3],
+                # 다른 actor의 action_id는 보이지 않는다(§4.9).
+                OpsAction(action_id=str(r[0]) if r[5] == caller.actor else None,
+                          action=r[1], target_kind=r[2], target_id=r[3],
                           result=r[4], actor=r[5], at=r[6])
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
@@ -817,7 +868,9 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 after = rest.cursor.decode(cursor, kind="ops.runs", fingerprint=fp)
             except CursorTampered as exc:
                 raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
-        flt: dict[str, Any] = {"tags": [{"key": "dagster/code_location", "value": rest.location}]}
+        if status is not None and status.upper() not in _RUN_STATUSES:
+            raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
+        flt: dict[str, Any] = {"tags": [rest.repository_tag]}
         if job_key:
             flt["pipelineName"] = rest.job_name(job_key)
         if status:
@@ -887,7 +940,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         artifact = await _backup_artifact(rest, tags.get(_JOB_ID_TAG))
         public = rest.public_url()
         payload = OpsRunDetail(
-            run=_run_item(node, rest.location), tags=tags, parent_run_id=node.get("parentRunId"),
+            run=_run_item(node, rest.location), tags=redact_value(tags),
+            parent_run_id=node.get("parentRunId"),
             steps=steps, signature=signature, failure_reason=reason or tags.get(
                 "dagster/failure_reason"),
             failure_message=message if caller.logs else None,
@@ -908,7 +962,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         step_key: str | None = None,
         errors_only: bool = False,
         cursor: str | None = None,
-        page_size: int = Query(default=200, ge=1, le=1000),
+        page_size: int = Query(default=200, ge=1, le=200),
     ) -> Any:
         started = time.monotonic()
         if not caller.logs:
@@ -1083,8 +1137,10 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if not caller.roles & spec.roles:
             raise OpsHttpError(403, "FORBIDDEN", "Forbidden", result="rejected",
                                action_id=action_id)
-        code = check_confirmation(spec.tier, reason=req.reason, confirm_text=req.confirm_text,
-                                  dry_run=req.dry_run)
+        code = check_confirmation(
+            spec.tier, reason=req.reason, confirm_text=req.confirm_text, dry_run=req.dry_run,
+            confirm_phrase=force_terminate_phrase(req.target.id) if spec.tier == 3 else None,
+        )
         if code is not None:
             raise OpsHttpError(422, code, "Unprocessable Entity", result="rejected",
                                action_id=action_id)
@@ -1092,7 +1148,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             token = await rest.actions.reopen_for_recover(
                 caller.actor, action_id, request_id=getattr(request.state, "request_id", None))
             if token is None:
-                raise OpsHttpError(409, "NOT_UNKNOWN", "Conflict", result="unchanged",
+                raise OpsHttpError(409, "NOT_UNKNOWN", "Conflict", result="blocked",
                                    action_id=action_id)
         else:
             begun = await rest.actions.begin(
@@ -1102,9 +1158,11 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 assert begun.record is not None
                 return _record_response(request, started, begun.record, REPLAY_HEADERS)
             if begun.kind == "in_progress":
-                raise OpsHttpError(409, IDEMPOTENCY_IN_PROGRESS, "Conflict", action_id=action_id)
+                raise OpsHttpError(409, IDEMPOTENCY_IN_PROGRESS, "Conflict", result="blocked",
+                                   action_id=action_id)
             if begun.kind == "mismatch":
-                raise OpsHttpError(409, IDEMPOTENCY_KEY_MISMATCH, "Conflict", action_id=action_id)
+                raise OpsHttpError(409, IDEMPOTENCY_KEY_MISMATCH, "Conflict", result="blocked",
+                                   action_id=action_id)
             assert begun.token is not None
             token = begun.token
         try:

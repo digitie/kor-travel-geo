@@ -176,7 +176,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await ops_live.stop()  # 모든 WS에 bye{1001} 뒤 닫고 tailer를 멈춘다
         ops_rest = getattr(app.state, "ops_rest", None)
         if ops_rest is not None:
-            await ops_rest.engine.dispose()
+            await ops_rest.aclose()
         if ops_telemetry is not None:
             await ops_telemetry.stop()
         for task in (

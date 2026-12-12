@@ -156,7 +156,8 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                "canTerminate": False, "parentRunId": None, "mode": "default",
                "solidSelection": None, "stepKeysToExecute": None, "assetSelectionCount": 0,
                "assetCheckSelectionCount": 0,
-               "tags": [{"key": "dagster/schedule_name", "value": "nightly"}],
+               "tags": [{"key": "dagster/schedule_name", "value": "nightly"},
+                        {"key": "note", "value": "postgresql://u:pw@h/db"}],
                "repositoryOrigin": {"repositoryLocationName": LOCATION,
                                     "repositoryName": "__repository__"},
                "stepStats": [{"stepKey": "dump", "status": "FAILURE", "startTime": 1765500000.0,
@@ -178,10 +179,27 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     assert data["steps"][0]["attempts"] == 2
     assert data["run"]["started_at"].endswith("+09:00")  # KST
     reasons = {a["action"]: a["disabled_reason"] for a in data["allowed_actions"]}
-    assert reasons == {"run.cancel": "FORBIDDEN", "run.reexecute": "FORBIDDEN"}
+    assert reasons == {"run.force_terminate": "FORBIDDEN", "run.reexecute": "FORBIDDEN"}
     admin = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=ADMIN).json()["data"]
     reasons = {a["action"]: a["disabled_reason"] for a in admin["allowed_actions"]}
-    assert reasons["run.cancel"] == "RUN_NOT_ACTIVE" and reasons["run.reexecute"] is None
+    assert reasons["run.force_terminate"] == "RUN_NOT_ACTIVE" and reasons["run.reexecute"] is None
+    phrase = next(a for a in admin["allowed_actions"] if a["action"] == "run.force_terminate")
+    assert phrase["confirm_phrase"] == run_id[:8]
+    # 막힘 이유는 disabled_reason과 같은 코드(§4.9) — 끝난 run은 강제 종료할 수 없다.
+    blocked = _call(app, "POST", "/v1/ops/actions",
+                    json={"action": "run.force_terminate",
+                          "target": {"kind": "run", "id": run_id},
+                          "reason": "멈춘 실행 정리", "confirm_text": run_id[:8]},
+                    headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
+    assert blocked.status_code == 409 and blocked.json()["code"] == "RUN_NOT_ACTIVE"
+    assert blocked.json()["result"] == "blocked"
+    no_phrase = _call(app, "POST", "/v1/ops/actions",
+                      json={"action": "run.force_terminate",
+                            "target": {"kind": "run", "id": run_id}, "reason": "멈춘 실행 정리"},
+                      headers={**ADMIN, "Idempotency-Key": str(uuid.uuid4())})
+    assert no_phrase.status_code == 422 and no_phrase.json()["code"] == "CONFIRM_TEXT_MISMATCH"
+    tagged = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER).json()["data"]
+    assert tagged["tags"]["note"] == "postgresql://[REDACTED]@h/db"
     events = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}/events", headers=VIEWER)
     assert events.status_code == 403  # 로그는 ops:logs
 

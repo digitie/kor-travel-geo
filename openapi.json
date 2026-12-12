@@ -7205,8 +7205,16 @@
             "type": "string"
           },
           "action_id": {
-            "title": "Action Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "자기 동작일 때만(남의 키는 숨김)",
+            "title": "Action Id"
           },
           "actor": {
             "title": "Actor",
@@ -7237,7 +7245,6 @@
           }
         },
         "required": [
-          "action_id",
           "action",
           "target_kind",
           "target_id",
@@ -22971,7 +22978,7 @@
             "required": false,
             "schema": {
               "default": 200,
-              "maximum": 1000,
+              "maximum": 200,
               "minimum": 1,
               "title": "Page Size",
               "type": "integer"

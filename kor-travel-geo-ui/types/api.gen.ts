@@ -5025,8 +5025,11 @@ export interface components {
         OpsAction: {
             /** Action */
             action: string;
-            /** Action Id */
-            action_id: string;
+            /**
+             * Action Id
+             * @description 자기 동작일 때만(남의 키는 숨김)
+             */
+            action_id?: string | null;
             /** Actor */
             actor: string;
             /** At */
