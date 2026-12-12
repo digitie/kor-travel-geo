@@ -311,7 +311,7 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
 > [ADR-023](https://github.com/digitie/kor-travel-common/blob/main/docs/adr/023-ops-telemetry-commonization-reopens-adr-020.md)(요청 ID·로그·호출 로그 공통화, common ADR-020 일부 대체).
 > 이 절은 geo에 무엇을 뜻하는지만 요약하고 계약을 복사하지 않는다. 채택 작업은 `docs/tasks.md`의 **T-329**.
 
-- **단계**: common P0(공용 프리미티브)가 먼저, Map·PinVi가 P1(진행 중), **geo는 P2 — 나중, 다른 에이전트**. 호스트 지표는 P3(Manager 외부 선행).
+- **단계**: common P0(공용 프리미티브)가 먼저, Map·PinVi가 P1, **geo도 P1(2026-12-12 상향) — Codex 진행**, 인계 안내는 [`docs/ops-console-adoption-guide.md`](../ops-console-adoption-guide.md). 호스트 지표는 P3(Manager 외부 선행).
 - **채택 화면**: 운영 개요·Dagster 카탈로그·job 상세·실행 상세·실패 알림·스케줄·센서·데이터셋 신선도·자원·실시간 지표·API 호출·로그
   (공용 관리자 셸 "운영" 묶음). geo 고유 화면(적재·백업·복원·정합성 등)은 확장 칸 `/ops/x/<section>`에 남는다.
 - **대체되는 geo 자산**: `/v1/ops/dagster/{summary, runs/{id}, run-failures, runs/{id}/ack, runs/{id}/action}` → 공용 `{ops}/dagster/*`·
