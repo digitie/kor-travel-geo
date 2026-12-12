@@ -80,6 +80,13 @@ def test_api_cmd_exec_preserves_pid_sigterm_and_host_port(
             "127.0.0.7" if configured else "0.0.0.0",
             "--port",
             "23456" if configured else "12501",
+            # 운영 콘솔 WS(T-329, common ops-console §5.8)
+            "--ws-ping-interval",
+            "20",
+            "--ws-ping-timeout",
+            "20",
+            "--ws-max-size",
+            "16384",
         ]
         process.send_signal(signal.SIGTERM)
         assert process.wait(timeout=5) == 0

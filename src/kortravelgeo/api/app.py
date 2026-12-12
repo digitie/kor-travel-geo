@@ -27,7 +27,12 @@ from kortravelgeo.api.admission import (
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
-from kortravelgeo.api.ops_console import OpsTelemetry, install_ops_telemetry
+from kortravelgeo.api.ops_console import (
+    OpsLive,
+    OpsTelemetry,
+    install_ops_live,
+    install_ops_telemetry,
+)
 from kortravelgeo.api.responses import error_payload, register_exception_handlers
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.exceptions import RateLimitError
@@ -138,9 +143,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.slow_observability_prune_task = slow_observability_prune_task
     janitor_task = _start_source_janitor_scheduler(client, get_settings())
     app.state.source_janitor_task = janitor_task
+    ops_live = cast("OpsLive | None", getattr(app.state, "ops_live", None))
+    if ops_live is not None:
+        ops_live.start()
     try:
         yield
     finally:
+        if ops_live is not None:
+            await ops_live.stop()  # 모든 WS에 bye{1001} 뒤 닫고 tailer를 멈춘다
         if ops_telemetry is not None:
             await ops_telemetry.stop()
         for task in (
@@ -190,6 +200,7 @@ def create_app() -> FastAPI:
     app.include_router(v2.router, prefix="/v2")
     app.include_router(dataset.router, prefix="/v2/dataset")
     _install_openapi_customization(app)
+    app.state.ops_live = install_ops_live(app, settings)
     # 운영 콘솔(T-329): 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
     app.state.ops_telemetry = install_ops_telemetry(app, settings)
 
