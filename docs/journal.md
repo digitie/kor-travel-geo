@@ -1,6 +1,6 @@
 ## 2026-12-12 — Common heartbeat 고정 (H1-B, by claude)
 
-- code-server 상태 점검을 heartbeat 파일 방식으로 옮기기 위해 kor-travel-common 고정을 Common PR #111 head `df280c0`(py 0.1.0.dev6, `kortravelcommon.heartbeat`·`dagster_heartbeat` 추가)로 올렸다. #663(dev5, `8216eeb`) 머지 뒤 main 기준이며 `df280c0`는 `8216eeb`보다 6커밋 앞선 직계 후손이다.
+- code-server 상태 점검을 heartbeat 파일 방식으로 옮기기 위해 kor-travel-common 고정을 Common PR py-v0.1.0.dev6 `cda3c1a`(py 0.1.0.dev6, `kortravelcommon.heartbeat`·`dagster_heartbeat` 추가)로 올렸다. #663(dev5, `8216eeb`) 머지 뒤 main 기준이며 `cda3c1a`는 `8216eeb`보다 6커밋 앞선 직계 후손이다.
 - **Common #111은 아직 머지 전이다.** 머지되면 그 머지 커밋으로 다시 고정한 뒤 이 PR을 머지한다.
 - code-server 실행 정의(command·healthcheck)는 이 저장소가 아니라 Manager Compose에 있다. 운영 형태는 `python -m kortravelcommon.heartbeat run --file /tmp/kt-heartbeat --grpc-port 12503 -- dagster code-server start …` + healthcheck `["CMD", "find", "/tmp/kt-heartbeat", "-mmin", "+2", "-exec", "false", "{}", "+"]`이며 Manager PR이 바꾼다. 이 저장소의 entrypoint는 `exec "$@"`라 래퍼를 그대로 통과시킨다.
 - 시험: 설치된 Common 커밋과 heartbeat 모듈 존재, `find -mmin +2` 판정(신선 0·3분 묵음 1·없음 1)과 `heartbeat check --max-age 120`의 일치. WSL에서 관련 시험 19개 통과.
