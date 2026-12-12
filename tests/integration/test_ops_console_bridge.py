@@ -52,8 +52,12 @@ class FakeGraphQL:
         self.runs: dict[str, dict[str, Any]] = {}
 
     async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        run = self.runs[variables["runId"]]
+        if operation == "KtOpsGeoRunTail":
+            return {"logsForRun": {"__typename": "EventConnection",
+                                   "events": run["eventConnection"]["events"]}}
         assert operation == "KtOpsGeoRunFinished"
-        return {"runOrError": self.runs[variables["runId"]]}
+        return {"runOrError": {k: v for k, v in run.items() if k != "eventConnection"}}
 
 
 def _failed_run(run_id: str, job: str, *, error_class: str = "ValueError") -> dict[str, Any]:
@@ -170,8 +174,79 @@ async def test_infra_failures_get_a_fixed_signature_without_telegram(engine: Asy
     await _finish(engine, recorder, fake, run)
     async with engine.connect() as conn:
         delivered = await conn.scalar(text(
-            "SELECT count(*) FROM ops.ops_alert_delivery WHERE signature = "
+            "SELECT status FROM ops.ops_alert_delivery WHERE signature = "
             "'infra:UNEXPECTED_TERMINATION' AND run_id = :r"), {"r": run["runId"]})
         signature = await conn.scalar(text(
             "SELECT signature FROM ops.ops_run_summary WHERE run_id = :r"), {"r": run["runId"]})
-    assert signature == "infra:UNEXPECTED_TERMINATION" and delivered == 0
+    # 경보 등급을 낮춘다 — 보내지 않고 suppressed로만 남긴다(§8).
+    assert signature == "infra:UNEXPECTED_TERMINATION" and delivered in (None, "suppressed")
+
+
+async def test_failed_delivery_waits_for_backoff(engine: AsyncEngine) -> None:
+    job = f"t329_job_{uuid.uuid4().hex[:8]}"
+    fake = FakeGraphQL()
+    recorder = FailureRecorder(fake, telegram_enabled=True)  # type: ignore[arg-type]
+    run = _failed_run(str(uuid.uuid4()), job, error_class=f"E{uuid.uuid4().hex[:6]}")
+    await _finish(engine, recorder, fake, run)
+    calls: list[int] = []
+
+    def limited(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429)
+
+    settings = Settings(ops_telegram_bot_token="123:abc", ops_telegram_chat_id="-1")
+    sender = TelegramAlertSender(settings, transport=httpx.MockTransport(limited))
+    for _ in range(4):  # 연달아 sweep해도 backoff가 지나기 전에는 다시 보내지 않는다
+        await sender.sweep(engine, limit=100)
+    async with engine.connect() as conn:
+        row = (await conn.execute(text(
+            "SELECT status, attempts FROM ops.ops_alert_delivery WHERE run_id = :r"),
+            {"r": run["runId"]})).one()
+    assert row == ("failed", 1)
+
+
+async def test_hangul_messages_are_not_stored_and_bad_runs_are_skipped(
+    engine: AsyncEngine,
+) -> None:
+    job = f"t329_job_{uuid.uuid4().hex[:8]}"
+    fake = FakeGraphQL()
+    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    run = _failed_run(str(uuid.uuid4()), job, error_class=f"E{uuid.uuid4().hex[:6]}")
+    cause = run["eventConnection"]["events"][0]["error"]["cause"]
+    cause["message"] = '잘못된 값: "서울특별시 종로구 세종대로 209"'
+    await _finish(engine, recorder, fake, run)
+    async with engine.connect() as conn:
+        sample = await conn.scalar(text(
+            "SELECT s.sample_message FROM ops.ops_failure_signature s JOIN "
+            "ops.ops_failure_occurrence o USING (signature) WHERE o.run_id = :r"),
+            {"r": run["runId"]})
+    assert sample is not None and "세종대로" not in sample
+
+    broken = _failed_run(str(uuid.uuid4()), job)
+    broken["startTime"] = "not-a-number"  # 이 run만 기록 실패 — 예외가 주기를 멈추지 않는다
+    await _finish(engine, recorder, fake, broken)
+
+
+async def test_dagster_outage_retries_the_cycle_then_records_without_facts(
+    engine: AsyncEngine,
+) -> None:
+    from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+    class Down:
+        async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+            raise DagsterUnavailable("HTTP_502")
+
+    recorder = FailureRecorder(Down(), telegram_enabled=False)  # type: ignore[arg-type]
+    run_id = str(uuid.uuid4())
+    run = BridgeRun(run_id, LOCATION, f"t329_job_{uuid.uuid4().hex[:8]}", "SUCCESS",
+                    time.time(), time.time() - 1, time.time())
+    for _ in range(2):  # 주기 전체를 되돌려 다음 주기가 다시 처리한다
+        with pytest.raises(DagsterUnavailable):
+            async with engine.begin() as conn:
+                await recorder(conn, run)
+    async with engine.begin() as conn:  # 세 번째에는 사실 없이라도 기록하고 넘어간다
+        await recorder(conn, run)
+    async with engine.connect() as conn:
+        status = await conn.scalar(text(
+            "SELECT status FROM ops.ops_run_summary WHERE run_id = :r"), {"r": run_id})
+    assert status == "SUCCESS"

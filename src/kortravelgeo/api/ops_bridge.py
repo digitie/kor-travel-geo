@@ -39,6 +39,7 @@ from kortravelcommon.ops.dagster_bridge import (
     BridgeRun,
     DagsterBridge,
     DagsterUnavailable,
+    _overlap_cursor,
 )
 from kortravelcommon.ops.events import emit_event
 from kortravelcommon.ops.redaction import redact_text
@@ -52,7 +53,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from kortravelgeo.api._dagster_client import _dagster_urls
-from kortravelgeo.api.ops_console import LEDGER, ops_engine
+from kortravelgeo.api.ops_console import LEDGER
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 
 if TYPE_CHECKING:
@@ -80,10 +81,14 @@ DELIVERY_MAX_ATTEMPTS = 5
 DELIVERY_BACKOFF_BASE = timedelta(minutes=5)
 DELIVERY_BACKOFF_MAX = timedelta(hours=1)
 TELEGRAM_CHANNEL = "telegram"
+#: 끝난 run의 마지막 이벤트 몇 개를 읽는다(실패 이벤트는 끝에 있다). 다른 이벤트는
+#: `__typename`만이라 응답이 작다.
+TAIL_EVENTS = 2000
+UNAVAILABLE_RETRIES = 3
 
 GEO_OPERATIONS: Mapping[str, str] = {
     "KtOpsGeoRunFinished": """
-query KtOpsGeoRunFinished($runId: ID!, $limit: Int!) {
+query KtOpsGeoRunFinished($runId: ID!) {
   runOrError(runId: $runId) {
     __typename
     ... on Run {
@@ -95,9 +100,21 @@ query KtOpsGeoRunFinished($runId: ID!, $limit: Int!) {
       parentRunId
       tags { key value }
       repositoryOrigin { repositoryLocationName }
-      eventConnection(limit: $limit) {
-        events {
-          __typename
+    }
+    ... on RunNotFoundError { message }
+    ... on PythonError { message }
+  }
+}
+""",
+    # run 이벤트 끝부분만 — 실패 이벤트는 run 끝에 있다(eventConnection은 오래된 것부터라 긴 run이면
+    # 앞쪽만 읽힌다). afterCursor는 브리지가 아는 마지막 storage id에서 되감은 값이다.
+    "KtOpsGeoRunTail": """
+query KtOpsGeoRunTail($runId: ID!, $afterCursor: String, $limit: Int!) {
+  logsForRun(runId: $runId, afterCursor: $afterCursor, limit: $limit) {
+    __typename
+    ... on EventConnection {
+      events {
+        __typename
           ... on ExecutionStepFailureEvent {
             stepKey
             timestamp
@@ -114,11 +131,10 @@ query KtOpsGeoRunFinished($runId: ID!, $limit: Int!) {
             message
             error { className message stack cause { className message stack } }
           }
-        }
       }
     }
-    ... on RunNotFoundError { message }
     ... on PythonError { message }
+    ... on RunNotFoundError { message }
   }
 }
 """,
@@ -310,12 +326,22 @@ def _canceled_by_max_runtime(facts: RunFacts) -> bool:
         return False
 
 
+_HANGUL = re.compile(r"[\uac00-\ud7a3]")
+
+
 def _sample_message(facts: RunFacts) -> str | None:
+    """대표 message 한 줄(가림, 300자). 한글이 섞인 message는 저장하지 않고 형식 이름만 둔다 —
+    geo 예외 message에는 주소 원문이 섞일 수 있고 common 가림 규칙은 주소를 모른다(T-158)."""
     step = facts.step_failure or {}
     error = step.get("error") or (facts.run_failure or {}).get("error") or {}
-    return _one_line(error.get("message") if isinstance(error, Mapping) else None) or _one_line(
+    if not isinstance(error, Mapping):
+        error = {}
+    line = _one_line(error.get("message")) or _one_line(
         step.get("message") or (facts.run_failure or {}).get("message")
     )
+    if line is not None and _HANGUL.search(line):
+        return str(error.get("className") or "") or None
+    return line
 
 
 class FailureRecorder:
@@ -324,14 +350,50 @@ class FailureRecorder:
     def __init__(self, graphql: GeoDagsterGraphQL, *, telegram_enabled: bool) -> None:
         self.graphql = graphql
         self.telegram_enabled = telegram_enabled
+        self._unavailable: dict[str, int] = {}
+
+    async def _fetch(self, conn: AsyncConnection, run: BridgeRun) -> dict[str, Any]:
+        cursor = await conn.scalar(
+            text("SELECT log_cursor FROM ops.ops_bridge_run WHERE run_id = :r"), {"r": run.run_id}
+        )
+        data = await self.graphql.execute("KtOpsGeoRunFinished", {"runId": run.run_id})
+        tail = await self.graphql.execute(
+            "KtOpsGeoRunTail",
+            {"runId": run.run_id, "afterCursor": _overlap_cursor(cursor, TAIL_EVENTS),
+             "limit": TAIL_EVENTS},
+        )
+        node = data.get("runOrError")
+        if isinstance(node, dict) and node.get("__typename") == "Run":
+            node["eventConnection"] = {"events": (tail.get("logsForRun") or {}).get("events") or []}
+        return data
 
     async def __call__(self, conn: AsyncConnection, run: BridgeRun) -> None:
+        # Dagster를 못 읽으면 이 주기 전체를 되돌려 다음 주기가 다시 처리하게 한다(형식 없는 서명
+        # 으로 잘못 경보하고 occurrence가 남아 고쳐지지 않는 것보다 낫다). 같은 run이 3번 연속
+        # 실패하면 사실 없이라도 기록하고 넘어간다 — 한 run이 브리지 전체를 멈추지 않게. 그 밖의
+        # 오류는 이 run만 savepoint로 되돌리고 ERROR로 남긴다(ops_log·log.tail로 보인다).
         try:
-            data = await self.graphql.execute(
-                "KtOpsGeoRunFinished", {"runId": run.run_id, "limit": 1000}
-            )
+            data = await self._fetch(conn, run)
         except DagsterUnavailable:
-            data = {}  # 요약은 브리지가 아는 값으로라도 남긴다(서명은 형식 없이)
+            tries = self._unavailable.get(run.run_id, 0) + 1
+            if tries < UNAVAILABLE_RETRIES:
+                self._unavailable[run.run_id] = tries
+                raise
+            _LOGGER.error("ops bridge: run %s facts unavailable — recording without them",
+                          run.run_id)
+            data = {}
+        self._unavailable.pop(run.run_id, None)
+        node = data.get("runOrError") or {}
+        origin = (node.get("repositoryOrigin") or {}).get("repositoryLocationName")
+        if origin is not None and origin != run.location:
+            return  # 공용 instance의 다른 코드 위치 run은 기록하지 않는다(scope)
+        try:
+            async with conn.begin_nested():
+                await self._record(conn, run, data)
+        except Exception:
+            _LOGGER.error("ops bridge: run %s finish record failed", run.run_id, exc_info=True)
+
+    async def _record(self, conn: AsyncConnection, run: BridgeRun, data: Mapping[str, Any]) -> None:
         facts = _facts(run, data)
         signature: str | None = None
         if facts.status in ("FAILURE", "CANCELED"):
@@ -437,14 +499,26 @@ class FailureRecorder:
         state = str(row[0])
         now = datetime.now(UTC)
         muted = prev is not None and prev[1] is not None and prev[1] > now
-        alert = (
+        due = (
             state != "acked"
             and not muted
-            and not signature.startswith(("infra:", "CANCELED:manual:"))
+            and not signature.startswith("CANCELED:manual:")
             and (prev is None or prev[2] is None or prev[2] < now - ALERT_COALESCE
                  or prev[0] == "resolved")
         )
-        delivery = "disabled"
+        # infra(worker·launch 장애)는 결정적 오류가 아니라 경보 등급을 낮춘다(§8) — 보내지 않고
+        # `suppressed`로 남긴다.
+        infra = signature.startswith("infra:")
+        alert = due and not infra
+        delivery = "suppressed" if due and infra else "disabled"
+        if due and infra:
+            await conn.execute(
+                text(
+                    "INSERT INTO ops.ops_alert_delivery (signature, run_id, channel, status) "
+                    "VALUES (:s, :r, :c, 'suppressed') ON CONFLICT DO NOTHING"
+                ),
+                {"s": signature, "r": facts.run_id, "c": TELEGRAM_CHANNEL},
+            )
         if alert:
             delivery = "pending" if self.telegram_enabled else "disabled"
             if self.telegram_enabled:
@@ -484,6 +558,8 @@ class FailureRecorder:
                 text(
                     "UPDATE ops.ops_failure_signature SET state = 'resolved' "
                     "WHERE state IN ('open', 'acked') AND CAST(:job AS text) = ANY(job_keys) "
+                    # infra 서명은 job을 가리지 않는다 — 한 job 성공으로 남의 것을 닫지 않게.
+                    "AND signature NOT LIKE 'infra:%' "
                     "AND last_seen_at < :ended RETURNING signature"
                 ),
                 {"job": facts.job_key, "ended": ended},
@@ -517,7 +593,7 @@ class TelegramAlertSender:
     def enabled(self) -> bool:
         return bool(self.token and self.chat_id)
 
-    async def sweep(self, engine: AsyncEngine, *, limit: int = 20) -> int:
+    async def sweep(self, engine: AsyncEngine, *, limit: int = 5) -> int:
         if not self.enabled:
             return 0
         async with engine.begin() as conn:
@@ -528,8 +604,7 @@ class TelegramAlertSender:
                         "s.components, s.count_total FROM ops.ops_alert_delivery d "
                         "JOIN ops.ops_failure_signature s USING (signature) "
                         "WHERE d.channel = :c AND d.status IN ('pending', 'failed') "
-                        "AND d.attempts < :max AND (d.status = 'failed' OR d.attempts = 0 "
-                        "OR d.next_attempt_at <= now()) "
+                        "AND d.attempts < :max AND (d.attempts = 0 OR d.next_attempt_at <= now()) "
                         "ORDER BY d.delivery_id LIMIT :limit FOR UPDATE OF d SKIP LOCKED"
                     ),
                     {"c": TELEGRAM_CHANNEL, "max": DELIVERY_MAX_ATTEMPTS, "limit": limit},
@@ -552,7 +627,7 @@ class TelegramAlertSender:
             if self._transport is not None
             else call_log_client_kwargs(TELEGRAM_CHANNEL)
         )
-        async with httpx.AsyncClient(timeout=10.0, **kwargs) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0), **kwargs) as client:
             for row in rows:
                 error = await self._send(client, row)
                 async with engine.begin() as conn:
@@ -595,9 +670,12 @@ class TelegramAlertSender:
 class OpsBridge:
     """API lifespan task — common 브리지의 leader 루프 + 경보 sweeper."""
 
-    def __init__(self, settings: Settings, *, hub: LiveHub | None = None) -> None:
+    def __init__(
+        self, settings: Settings, *, engine: AsyncEngine, hub: LiveHub | None = None
+    ) -> None:
+        """`engine`은 운영 기록 전용 작은 엔진(telemetry와 같은 것)을 함께 쓴다."""
         self.settings = settings
-        engine = self.engine = ops_engine(settings)
+        self.engine = engine
         urls = _dagster_urls(settings)
         self.http = httpx.AsyncClient(follow_redirects=False)
         self.graphql = GeoDagsterGraphQL(self.http, urls.graphql_url)
@@ -633,7 +711,6 @@ class OpsBridge:
                 if stats is not None:
                     bridge = self.bridge
                     interval = bridge.active_interval if stats.open_runs else bridge.idle_interval
-                    await self.sender.sweep(self.engine)
                 backoff = 1.0
             except asyncio.CancelledError:
                 raise
@@ -643,6 +720,14 @@ class OpsBridge:
             except Exception:
                 _LOGGER.warning("ops bridge cycle failed", exc_info=True)
                 interval, backoff = backoff, min(backoff * 2, 60.0)
+            if self.bridge.epoch is not None:
+                # 경보 전송은 Dagster 조회 성공과 무관하다(leader일 때만).
+                try:
+                    await self.sender.sweep(self.engine)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    _LOGGER.warning("ops alert sweep failed", exc_info=True)
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=interval)
 
@@ -655,4 +740,3 @@ class OpsBridge:
         await self.bridge.step_down()
         await self.http.aclose()
         await self.leader_engine.dispose()
-        await self.engine.dispose()

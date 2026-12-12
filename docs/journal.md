@@ -23,6 +23,18 @@
   중복 없음) — `{ops}` REST PR이 함께 지운다.
 - 시험: 통합 2건(서명 생애 — 생성·재처리·1시간 묶음·해소·재발 경보, Telegram 전송·`sent`, infra 서명은 경보 없음), dagster
   `application_name` 단위 1건, 단위 전체 통과.
+- 적대 리뷰 2인 반영(상태 기계·운영 안전 렌즈):
+  - Telegram 재시도가 backoff를 무시했다(`status='failed'`면 매 주기 다시 집음 — 429면 25초 안에 5회 소진, 재현) → `attempts = 0
+    OR next_attempt_at <= now()`만. sweep은 Dagster 조회 성공과 무관하게 leader면 돈다, 한 번에 5건·5초 timeout.
+  - Dagster를 못 읽은 채 형식 없는 서명으로 기록하던 것(잘못된 묶음이 영영 고쳐지지 않음) → 주기 전체를 되돌려 다시 처리, 같은 run이
+    3번 연속이면 사실 없이 기록하고 넘어간다(한 run이 브리지를 멈추지 않게). 그 밖의 오류는 그 run만 savepoint로 되돌리고 ERROR.
+  - `eventConnection`은 오래된 이벤트부터라 긴 run의 실패 이벤트(끝쪽)를 놓쳤다 → `logsForRun`을 브리지가 아는 마지막 cursor에서
+    2000개 되감아 끝부분만 읽는다. 응답의 코드 위치가 다르면 기록하지 않는다.
+  - 표본 message에 주소가 남았다(common 가림은 주소를 모름, T-158) → 한글이 섞인 message는 저장하지 않고 형식 이름만.
+  - infra 서명: 보내지 않되 `suppressed` 전달 행으로 남김(§8 "등급을 낮춘다"), 한 job 성공으로 resolved하지 않음.
+  - Dagster URL 설정 오류가 API 기동을 막던 것 → 브리지만 끄고 경고. 브리지는 telemetry의 기록 엔진을 함께 쓴다(연결 +3 → 0).
+  - 받아들인 것: Dagster 1.13의 run monitoring 상한 초과는 CANCELED가 아니라 FAILURE로 끝나 `CANCELED:max_runtime` 대신 일반 v1
+    서명이 된다(경보는 감). 작업 실패를 보내는 sensor는 이번에는 그대로.
 
 ## 2026-12-12 — T-329 PR③ 운영 콘솔 실시간 채널 `WS /v1/ops/live` (by claude)
 
