@@ -207,7 +207,7 @@ jobs:
               "test_ops_console_telemetry": 4,
               "test_ops_console_live": 5,
               "test_ops_console_bridge": 5,
-              "test_ops_console_rest": 5,
+              "test_ops_console_rest": 6,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,

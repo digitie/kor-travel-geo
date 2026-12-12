@@ -87,7 +87,7 @@ def _seed_signature(app: FastAPI) -> str:
 def test_failure_actions_are_idempotent_tiered_and_role_gated(app: FastAPI) -> None:
     signature = _seed_signature(app)
     key = str(uuid.uuid4())
-    body = {"action": "failure.ack", "target": {"kind": "signature", "id": signature},
+    body = {"action": "failure.ack", "target": {"kind": "failure_signature", "id": signature},
             "params": {"memo": "공공데이터 한도 token=abc"}}
     first = _call(app, "POST", "/v1/ops/actions", json=body,
                   headers={**OPERATOR, "Idempotency-Key": key})
@@ -108,7 +108,7 @@ def test_failure_actions_are_idempotent_tiered_and_role_gated(app: FastAPI) -> N
     viewer = _call(app, "POST", "/v1/ops/actions", json=body,
                    headers={**VIEWER, "Idempotency-Key": str(uuid.uuid4())})
     assert viewer.status_code == 403 and viewer.json()["result"] == "rejected"
-    mute = {"action": "failure.mute", "target": {"kind": "signature", "id": signature},
+    mute = {"action": "failure.mute", "target": {"kind": "failure_signature", "id": signature},
             "params": {"hours": 2}}
     no_reason = _call(app, "POST", "/v1/ops/actions", json=mute,
                       headers={**OPERATOR, "Idempotency-Key": str(uuid.uuid4())})
@@ -161,7 +161,9 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                "repositoryOrigin": {"repositoryLocationName": LOCATION,
                                     "repositoryName": "__repository__"},
                "stepStats": [{"stepKey": "dump", "status": "FAILURE", "startTime": 1765500000.0,
-                              "endTime": 1765500060.0, "attempts": [{}, {}]}]}
+                              "endTime": 1765500060.0,
+                              "attempts": [{"startTime": 1765500000.0, "endTime": 1765500030.0},
+                                           {"startTime": 1765500031.0, "endTime": 1765500060.0}]}]}
         other = {**run, "runId": str(uuid.uuid4()),
                  "repositoryOrigin": {"repositoryLocationName": "kor_travel_map"}}
         if operation == "KtOpsGeoRuns":
@@ -199,6 +201,7 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     data = detail.json()["data"]
     step = data["steps"][0]
     assert step["status"] == "FAILED" and [a["n"] for a in step["attempts"]] == [1, 2]
+    assert all(a["ended_at"] for a in step["attempts"])  # 시도 끝 시각도 싣는다
     assert data["run"]["trigger"]["kind"] == "schedule" and data["stall"]["suspected"] is False
     assert data["run"]["started_at"].endswith("+09:00")  # KST
     reasons = {a["action"]: a["disabled_reason"] for a in data["allowed_actions"]}
@@ -278,3 +281,15 @@ def test_pipeline_payloads_match_the_common_ui_contract(app: FastAPI) -> None:
     datasets = _call(app, "GET", "/v1/ops/datasets", headers=VIEWER).json()["data"]["items"]
     assert all(set(d["flags"]) == {"quarantined", "cooldown", "quota_exhausted"} for d in datasets)
     assert all({"revision", "expected_interval_ms", "sla_ms"} <= set(d["policy"]) for d in datasets)
+
+
+def test_failure_state_filter_includes_muted_and_excludes_it_from_open(app: FastAPI) -> None:
+    signature = _seed_signature(app)
+    mute = {"action": "failure.mute", "target": {"kind": "failure_signature", "id": signature},
+            "params": {"hours": 1}, "reason": "점검 중이라 음소거"}
+    assert _call(app, "POST", "/v1/ops/actions", json=mute,
+                 headers={**OPERATOR, "Idempotency-Key": str(uuid.uuid4())}).status_code == 200
+    muted = _call(app, "GET", "/v1/ops/failures?state=muted&page_size=200", headers=VIEWER)
+    assert signature in {i["signature"] for i in muted.json()["data"]["items"]}
+    opened = _call(app, "GET", "/v1/ops/failures?state=open&page_size=200", headers=VIEWER)
+    assert signature not in {i["signature"] for i in opened.json()["data"]["items"]}

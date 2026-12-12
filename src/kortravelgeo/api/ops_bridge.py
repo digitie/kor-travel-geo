@@ -188,7 +188,7 @@ def run_trigger(tags: Mapping[str, str]) -> tuple[str, str | None]:
     if tags.get("dagster/sensor_name"):
         return "sensor", tags["dagster/sensor_name"]
     if tags.get("kortravel/action_id"):
-        return "action", tags.get("kortravel/actor")
+        return "action", None  # actor는 화면 머리에 싣지 않는다(감사는 ops_action에)
     if tags.get("dagster/parent_run_id"):
         return "reexecution", tags["dagster/parent_run_id"]
     return "manual", None
