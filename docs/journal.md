@@ -1,3 +1,20 @@
+## 2026-12-12 — T-329 PR① 운영 콘솔 원장·저장 표 migration 0033 (by claude)
+
+- 소유자가 geo 채택을 P2에서 P1으로 올렸다. 첫 PR은 백엔드 바닥: common py 핀 `8216eeb`(dev5) → `060ee844`(dev8, Common #116, `[ops]`
+  extra — api extra만; code-server는 같은 커밋 `[dagster,grpc-health]`). CI psycopg-policy ref는 dev8 기록이 있는 `02d08af`.
+- DDL은 common 생성기(`ledger_upgrade_sql`·`store_upgrade_sql`) 출력을 `src/kortravelgeo/infra/ops_console_sql.py`에 얼렸다. 이미 적용된
+  migration이 common 핀 상승으로 소급해 달라지지 않게 하려는 것이다. `scripts/gen_ops_console_sql.py --check`와 단위 drift 시험이 핀한
+  생성기 출력과 같은지 본다. alembic `0033`과 `ktgctl init-db`·scratch DB(`ensure_ops_console_schema`, `ops.ops_event` 존재로 판정, 한
+  transaction)가 같은 상수를 쓴다. `sql/ddl/001_schema.sql`에는 포인터만 두었다(생성 DDL을 손으로 옮기지 않는다).
+- 함정: plpgsql 본문의 `RAISE ... '%'`. `exec_driver_sql`(psycopg)은 `%`를 자리표시로 해석해 `incomplete placeholder`로 깨진다.
+  `op.execute`/`text()`는 SQLAlchemy가 `%%`로 바꿔 넘긴다. 문장에 `:name` bind 표식이 없다는 것을 단위 시험이 확인한다.
+- geo 값: 스키마 `ops`, advisory 두 정수 키 `(0x4B4700B0, 1)` 원장·`(…, 2)` 브리지. **runtime 역할 = 소유 역할**(앱 역할
+  `kor_travel_geo_app` 하나가 migration·runtime 모두) — 설계 §5.7 "원장 우회는 권한으로 막는다"는 아직 강제되지 않는다. 별도 runtime
+  역할은 Manager 외부 선행(앱에 CREATEROLE 없음)이고, 생기면 `OPS_CONSOLE_RUNTIME_ROLES`와 grant migration을 더한다.
+- 시험(postgis 18 + psycopg, WSL Docker): init-db → stamp head → downgrade -1 → upgrade head 통과. 통합 4건 — commit 시점 seq 부여·
+  rollback 시 이벤트 없음·저장 전 가림, `dedupe_key` 재생 흡수, `ActionStore` 왕복(가림·replay·원장 `action` 이벤트·guard trigger가
+  감사 열 변경 거부), `purge_ledger`가 최근 행 보존. 단위 2150 통과.
+
 ## 2026-12-12 — 공용 운영 콘솔(common ops console) 채택 포인터·T-329 등록, 문서만 (by claude)
 
 - kor-travel-common이 운영 콘솔 설계를 accepted로 머지했다(common PR #112 — `docs/architecture/ops-console.md`, ADR-022, ADR-023).

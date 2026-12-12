@@ -969,3 +969,9 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys (
     OR (state = 'revoked' AND revoked_at IS NOT NULL)
   )
 );
+
+-- 공용 운영 콘솔 원장·저장 표(T-329: ops.ops_event·ops_event_watermark·ops_event_pending·
+-- ops_event_txmark·ops_event_seq·emit_event·ops_live_ticket_claim·ops_bridge_state·ops_bridge_run·
+-- ops_action·ops_log·ops_request_log·ops_call_log)는 kor-travel-common 생성기 출력이다. 여기에
+-- 옮겨 적지 않는다 — 정본은 src/kortravelgeo/infra/ops_console_sql.py(얼린 생성 출력)이고,
+-- fresh init은 infra/ops_console.ensure_ops_console_schema, 기존 DB는 alembic 0033이 적용한다.

@@ -100,7 +100,10 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   backoff 15분→1시간→4시간. 남은 것: 리뷰·머지 → 배포 후 다음 scheduled 백업의 `disk preflight` 메시지 확인.
   Dagster in-process 전환(#663)과는 별개다 — `db_backup`은 직렬 multiprocess 그대로다.
 
-- [ ] **T-329** — 공용 운영 콘솔(common ops console) 채택 (규모 L, **P2 — 나중, 다른 에이전트**; common P0·Map/PinVi P1 뒤)
+- [/] **T-329** — 공용 운영 콘솔(common ops console) 채택 (규모 L, **P1 — 진행 중, Claude**; 2026-12-12 소유자가 P2에서 P1로 올림)
+  진행: PR① 원장·저장 표 migration `0033`·common py `0.1.0.dev8`(`060ee844`, `[ops]` extra) 핀. 다음: ② 요청 ID·로그·호출 로그·
+  보존 삭제 → ③ `{ops}/live`(ticket·Origin 허용 목록) → ④ Dagster 브리지·실패 서명(sensor·`run_failure_alerts` 대체) → ⑤ `{ops}`
+  REST·`POST {ops}/actions`(`/v1/ops/dagster/*` 대체) → ⑥ 관리 UI(공용 화면 머지 뒤). Dagster iframe은 "Dagster에서 열기" 링크로 바꾼다(소유자).
   common `docs/architecture/ops-console.md` §13.1 앱 채택 체크리스트 15항(common py `ops` extra 핀, 원장·로그 표 migration과 runtime
   `emit_event` EXECUTE만, `{ops}`·capabilities, ticket·`Origin` 허용 목록, API origin WS 직결, 명명 operation 레지스트리, `emit_event`
   생산 지점, Dagster tag·`application_name`, `calllog.instrument`, `RequestIdMiddleware`·`OpsLogHandler`, Manager `ops_monitor` 함수(외부 선행),

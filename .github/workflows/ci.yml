@@ -98,9 +98,21 @@ jobs:
         run: |
           ktgctl init-db
           alembic stamp head
-      - name: Run the head migration both ways (0029 really executes)
+      - name: Run the head migration both ways (0033 really executes)
         run: |
           alembic downgrade -1
+          python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          from kortravelgeo.infra.engine import make_async_engine
+          async def main():
+              engine = make_async_engine()
+              async with engine.connect() as conn:
+                  gone = await conn.scalar(text("SELECT to_regclass('ops.ops_event') IS NULL"))
+              await engine.dispose()
+              assert gone, "0033 downgrade left ops.ops_event"
+          asyncio.run(main())
+          PY
           alembic upgrade head
           python - <<'PY'
           import asyncio
@@ -110,11 +122,13 @@ jobs:
               engine = make_async_engine()
               async with engine.connect() as conn:
                   found = await conn.scalar(text(
-                      "SELECT count(*) FROM information_schema.columns"
-                      " WHERE table_schema = 'ops' AND table_name = 'dataset_snapshots'"
-                      "   AND column_name = 'data_fingerprint'"))
+                      "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'ops'"
+                      " AND table_name IN ('ops_event', 'ops_event_watermark', 'ops_event_pending',"
+                      " 'ops_event_txmark', 'ops_live_ticket_claim', 'ops_bridge_state',"
+                      " 'ops_bridge_run', 'ops_action', 'ops_log', 'ops_request_log',"
+                      " 'ops_call_log')"))
               await engine.dispose()
-              assert found == 1, found
+              assert found == 11, found
           asyncio.run(main())
           PY
       - name: Integration suites
@@ -122,7 +136,7 @@ jobs:
           pytest -q -p no:cacheprovider -rs --junitxml=integration-junit.xml \
             tests/integration/test_t319_source_month_manifest_live.py::test_full_snapshot_replaces_absent_keys_and_rolls_back_failed_copy \
             tests/integration/test_full_load_batch_dagster_roundtrip.py::test_source_children_exclude_completed_rebuild_prepare_job \
-            tests/integration/test_t325_data_fingerprint.py \
+            tests/integration/test_t325_data_fingerprint.py             tests/integration/test_ops_console_ledger.py \
             tests/integration/test_serving_release_lineage_race.py \
             tests/integration/test_dataset_version_projection.py \
             tests/integration/test_backup_restore_hot_swap_roundtrip.py \
@@ -161,6 +175,7 @@ jobs:
               "test_full_load_batch_dagster_roundtrip": 1,
               "test_t319_source_month_manifest_live": 6,
               "test_t325_data_fingerprint": 30,
+              "test_ops_console_ledger": 4,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,
@@ -313,7 +328,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: f300405fdc1869132cf4032afed2898a3e616dee
+          ref: 02d08af847a4994e7a9e76f5c66b8dc7ecc2e871
           path: common-policy
           persist-credentials: false
       - uses: actions/setup-python@v5
