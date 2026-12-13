@@ -36,6 +36,7 @@ async function topBarMetrics(page: Page) {
     return {
       headerHeight: headerBox?.height ?? 0,
       headingLines: heading ? Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight)) : 0,
+      titleOverflow: heading ? heading.scrollWidth - heading.clientWidth : 0,
       headingText: heading?.textContent ?? "",
       descriptionText: description?.textContent ?? "",
       descriptionFontSize: description ? parseFloat(getComputedStyle(description).fontSize) : 0,
@@ -64,6 +65,9 @@ test.describe("AdminShell — 상단 바 한 줄 제목", () => {
         await expect(page.getByRole("heading", { level: 1, exact: true, name: expected })).toBeVisible();
         await expect(page).toHaveTitle(expected);
         const metrics = await topBarMetrics(page);
+        if (target.path.startsWith("/admin/ops")) {
+          expect(metrics.titleOverflow, target.path).toBeLessThanOrEqual(0);
+        }
         expect(metrics.h1Count, target.path).toBe(1);
         expect(metrics.headingLines, target.path).toBe(1);
         expect(metrics.headerHeight, target.path).toBeLessThanOrEqual(56);
