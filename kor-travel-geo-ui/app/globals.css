@@ -2701,3 +2701,15 @@ body {
 .dagster-op-log { max-height: 24rem; overflow: auto; }
 .dagster-op-log-table { min-width: 48rem; }
 .dagster-op-log-table th:last-child, .dagster-op-log-table td:last-child { min-width: 20rem; }
+
+/* 가장 긴 공용 메뉴명도 320px에서 한 줄로 읽도록 제품명만 작게 표시한다. */
+@media (width < 380px) {
+  [data-slot="admin-shell-area"] {
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
+  }
+
+  [data-slot="admin-shell-description"] {
+    display: none;
+  }
+}
