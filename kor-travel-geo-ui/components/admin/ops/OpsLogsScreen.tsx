@@ -17,7 +17,7 @@ async function loadLogs(query: OpsLogQuery, signal: AbortSignal) {
   const items = data.items.map(({ log_id, at, source, level, app, logger, event, message, request_id, run_id }) => ({
     log_id, at, source, level, app, logger, event, message, request_id, run_id
   }));
-  return { data: { items, counts: data.counts }, meta };
+  return { data: { items, counts: data.counts, first_cursor: data.first_cursor }, meta };
 }
 
 async function loadTimeline(requestId: string, signal: AbortSignal) {
@@ -30,5 +30,13 @@ export function OpsLogsScreen({ initialRequestId }: { initialRequestId?: string 
   if (sessionRolesError) return <p role="alert">{opsErrorMessage(500, "ADMIN_SESSION_ROLES_INVALID")}</p>;
   if (!canReadLogsAndMetrics(sessionRoles)) return <p role="alert">{opsErrorMessage(403, "SCOPE_DENIED")}</p>;
 
-  return <OpsLogConsole key={sessionRoles?.join(",")} loadLogs={loadLogs} loadTimeline={loadTimeline} initialRequestId={initialRequestId} />;
+  return (
+    <OpsLogConsole
+      key={sessionRoles?.join(",")}
+      loadLogs={loadLogs}
+      loadTimeline={loadTimeline}
+      initialRequestId={initialRequestId}
+      requestNote="요청 로그에는 일반 조회의 10%와 오류·1초 이상 걸린 요청·쓰기 요청이 기록됩니다."
+    />
+  );
 }
