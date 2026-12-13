@@ -311,6 +311,10 @@ test("320px에서 긴 공통 운영 화면 제목을 생략하지 않는다", as
     await page.goto(target.path, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { level: 1, exact: true, name: adminPageHeading(target.title) })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
+    const description = page.locator('[data-slot="admin-shell-description"]');
+    await expect(description).toHaveText(target.description ?? "");
+    await expect(description).toHaveCSS("position", "absolute");
+    await expect(description).not.toHaveCSS("display", "none");
     const bar = await topBarMetrics(page);
     expect(bar.titleOverflow, target.path).toBeLessThanOrEqual(0);
     expect(bar.headingLines, target.path).toBe(1);
