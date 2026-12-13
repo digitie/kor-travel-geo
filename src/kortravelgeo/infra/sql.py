@@ -1252,6 +1252,8 @@ CREATE INDEX IF NOT EXISTS idx_ops_run_summary_ended
   ON ops.ops_run_summary (ended_at);
 CREATE INDEX IF NOT EXISTS idx_ops_failure_signature_last_seen
   ON ops.ops_failure_signature (last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_failure_occurrence_job_at
+  ON ops.ops_failure_occurrence (job_key, at DESC);
 CREATE INDEX IF NOT EXISTS idx_ops_failure_occurrence_signature_at
   ON ops.ops_failure_occurrence (signature, at DESC);
 CREATE INDEX IF NOT EXISTS idx_ops_alert_delivery_due

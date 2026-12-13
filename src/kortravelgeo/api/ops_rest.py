@@ -1175,7 +1175,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             location=rest.location,
             policy={"concurrency_key": job_tags.get("dagster/concurrency_key"),
                     "tags": redact_value(job_tags),
-                    "max_runtime_ms": _seconds_ms(max_runtime), "retry": None,
+                    "max_runtime_ms": _seconds_ms(max_runtime), "retry": _job_retry(job_tags),
                     "schedules": schedules},
             stats_7d=job.stats_7d, duration_trend=trend, failure_causes=causes,
             failure_total=total, trigger_distribution=triggers,
@@ -1715,6 +1715,14 @@ def _tick_ver(state: Mapping[str, Any]) -> str:
     """원천 버전(§5.5) — 마지막 tick 시각. tick이 없으면 "0"."""
     ticks = state.get("ticks") or []
     return f"{float(ticks[0].get('timestamp') or 0):.3f}" if ticks else "0"
+
+
+def _job_retry(tags: Mapping[str, str]) -> dict[str, Any] | None:
+    """작업에 명시한 Dagster 실행 재시도 한도만 표시한다. 미설정은 0회와 다르다."""
+    value = tags.get("dagster/max_retries", "").strip()
+    if not (value.isascii() and value.isdecimal() and len(value) <= 9):
+        return None
+    return {"max_retries": int(value), "delay_ms": None, "backoff": None}
 
 
 def _seconds_ms(value: Any) -> int | None:
