@@ -45,29 +45,30 @@
 - 동작 전체 상한 50초(lease 60초 안), complete `LookupError` 처리.
 - DB 연결 예산: 조회 pool(REST·live, `KTG_OPS_PG_POOL_SIZE` 3 + `KTG_OPS_PG_MAX_OVERFLOW` 2, 대기 `KTG_OPS_PG_POOL_TIMEOUT_MS`
   3초 → 503 `OPS_DB_BUSY`) + 기록 pool(telemetry·브리지 2+1) + leader 1 = 운영 몫 9(이전 15), 평시 최대 24.
-- 남김: 운영 pool Prometheus 게이지(`pool="ops"` 라벨), 재확인 확정이 audit에서 recover와 같은 모양(attempt 증가) — common
+- 남김: 재확인 확정이 audit에서 recover와 같은 모양(attempt 증가) — common
   `ActionStore`에 전용 확정 메서드가 생기면 바꾼다.
 
-## 3. 남은 일 (순서 제안)
+## 3. 적용 상태 (2026-12-13)
 
-1. **#676 CI green → 머지** (백엔드만, PR⑥b와 독립).
-2. **PR⑥b 마무리**: UI 화면 완성·typecheck·unit·admin e2e(n150 Linux 우선), 확장 칸(원천 파일 탭·운영 이력/릴리스/스냅샷/유지보수
-   창·캐시 지표), KST 표기, 상태 레지스트리(StatusBadge 기본 초록 버그). common 릴리스 재핀 뒤 머지.
-3. **정상 취소**: Common dev10의 tier 2 `run.cancel`을 관리 콘솔에 노출한다. 강제 종료는 tier 3 `run.force_terminate`다.
-4. **common 라벨 미비**(common에 전달됨): disabled reason `RUN_NOT_ACTIVE`·`RUN_NOT_FAILED`·`PARTIAL_SELECTION`·`APP_STATE_RUN`·
-   `ALREADY_*`(`ALREADY_REEXECUTED` 포함)·`NOT_MUTED`, 정체 기준 `default_threshold`, trigger `action`. 화면은 원 코드로 대체 표시.
-5. **geo 작은 후속**: `ops_failure_occurrence(job_key, at)` 인덱스, job tag 기반 `policy.retry`.
-6. **별도 runtime DB 역할**: Manager #700이 `kor_travel_geo_runtime`을 만들고, Geo의
+- #676·#677·#679를 머지했다. 정상 취소는 2단계 `run.cancel`, 강제 종료는 3단계 `run.force_terminate`다.
+- Common #132에서 조작 불가 사유, 정체 기준과 조작 트리거의 한국어 표시를 추가했다.
+- `0038_ops_failure_job_at`은 작업별 최근 실패 조회에 쓰는 색인이다. 작업에 명시한
+  `dagster/max_retries`만 표시한다. 미설정과 명시한 0회를 구분한다.
+- 기존 서빙 풀은 `ktg_pg_pool_*`을 사용한다. 운영 조회와 기록은 `ktg_ops_pg_pool_*`의
+  `pool="ops"`, `pool="ops_writer"`로 구분한다. 수집 시 DB를 조회하지 않는다.
+- **별도 runtime DB 역할**: Manager #700이 `kor_travel_geo_runtime`을 만들고, Geo의
    `0037_ops_runtime_grants`와 `KTG_OPS_PG_DSN`이 운영 콘솔 REST·실시간 연결을 그 역할로 전환한다.
    서빙·telemetry·브리지·보존 삭제·Dagster 정비는 별도 pool에서 소유 DSN을 쓴다. 이 경로의
    역할 분리는 full load·materialized view 갱신·복원 권한의 추가 검증이 필요하다.
 
 ## 4. common 핀
 
-- Python `kor-travel-common` **0.1.0.dev10** (`f874eaff1dcfaf83de19c7a1f7668450ad0258bf`). API는 `ops`,
+- Python `kor-travel-common` **0.1.0.dev11** (`1f839239affa23217bfd9f0f0a19d1cb9b542fa3`). API는 `ops`,
   Dagster 코드 서버는 `dagster,grpc-health` extras를 사용한다.
-- 프런트엔드는 같은 릴리스 catalog의 `@kor-travel/ui 0.2.12`, `@kor-travel/tokens 0.1.13`,
-  `@kor-travel/toast 0.1.12`를 고정한다. `kor-travel-geo-ui/vendor/COMMON-RELEASE.md`와 `PROVENANCE.md`가 무결성 값을 기록한다.
+- Common #133의 기록 큐 종료 제한을 포함한다. Geo는 자체 실패 서명·발생·Telegram 전달 표를 이미 사용한다.
+  Common #134의 신규 설치 DDL은 같은 이름의 표에 다른 열을 요구하므로 실행하지 않는다.
+  브리지에서 `failure_app_prefixes`를 지정하지 않고 기존 종료 콜백을 유지한다.
+- 프런트엔드 패키지와 정책 버전은 [정본 산출물 기록](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)을 따른다.
 
 ## 5. Manager env (`ktdctl ops-console env geo`가 렌더)
 

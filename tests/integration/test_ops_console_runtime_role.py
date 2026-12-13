@@ -219,6 +219,8 @@ async def test_in_place_restore_requires_matching_revision(
     await asyncio.to_thread(dump, current)
     await check_in_place_ops_revision(owner, current)
     previous = tmp_path / "previous"
+    async with owner.connect() as conn:
+        original_rev = await conn.scalar(text("SELECT version_num FROM public.alembic_version"))
     async with owner.begin() as conn:
         await conn.execute(
             text("UPDATE public.alembic_version SET version_num = '0036_ops_action_requery'")
@@ -228,7 +230,8 @@ async def test_in_place_restore_requires_matching_revision(
     finally:
         async with owner.begin() as conn:
             await conn.execute(
-                text("UPDATE public.alembic_version SET version_num = '0037_ops_runtime_grants'")
+                text("UPDATE public.alembic_version SET version_num = :revision"),
+                {"revision": original_rev},
             )
     with pytest.raises(InvalidInputError, match="must match the current Alembic revision"):
         await check_in_place_ops_revision(owner, previous)

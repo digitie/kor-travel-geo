@@ -181,6 +181,16 @@ PG_POOL_OVERFLOW = _gauge(
     "ktg_pg_pool_overflow",
     "SQLAlchemy DB pool overflow connections currently opened by this API process.",
 )
+# 기존 서빙 지표의 이름·라벨을 보존한다. 운영 조회와 기록은 별도 연결 예산이다.
+OPS_POOL_GAUGES = {
+    method: _gauge(f"ktg_ops_pg_pool_{suffix}", description, ("pool",))
+    for method, suffix, description in (
+        ("size", "size", "Configured operations pool size."),
+        ("checkedin", "checked_in", "Idle operations pool connections."),
+        ("checkedout", "checked_out", "Checked out operations pool connections."),
+        ("overflow", "overflow", "Open operations connections above the pool size."),
+    )
+}
 PG_POOL_CHECKOUT_TIMEOUTS = _counter(
     "ktg_pg_pool_checkout_timeouts_total",
     "SQLAlchemy DB pool checkout timeouts by route template and method.",
@@ -643,6 +653,18 @@ def refresh_db_pool_metrics(engine: Any) -> None:
     _set_pool_metric(PG_POOL_OVERFLOW, pool, "overflow")
 
 
+def refresh_ops_pool_metrics(reader: Any, writer: Any) -> None:
+    """메모리에 있는 풀 상태만 읽는다. 시작 전·정지 후 엔진은 연결 수가 0이다."""
+    for name, engine in (("ops", reader), ("ops_writer", writer)):
+        pool = getattr(getattr(engine, "sync_engine", engine), "pool", None)
+        for method, gauge in OPS_POOL_GAUGES.items():
+            child = gauge.labels(pool=name)
+            if pool is None:
+                child.set(0)
+            else:
+                _set_pool_metric(child, pool, method)
+
+
 def _set_pool_metric(metric: Any, pool: object, method_name: str) -> None:
     method = getattr(pool, method_name, None)
     if not callable(method):
@@ -652,7 +674,7 @@ def _set_pool_metric(metric: Any, pool: object, method_name: str) -> None:
     except Exception:  # pragma: no cover - defensive for alternate SQLAlchemy pool classes.
         return
     if isinstance(value, (int, float)):
-        metric.set(float(value))
+        metric.set(float(max(value, 0) if method_name == "overflow" else value))
 
 
 SlowQueryRecorder = Callable[

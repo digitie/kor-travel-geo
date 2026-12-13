@@ -54,6 +54,7 @@ class FakeGraphQL:
     async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
         run = self.runs[variables["runId"]]
         if operation == "KtOpsGeoRunTail":
+            assert variables["limit"] == 1000
             return {"logsForRun": {"__typename": "EventConnection",
                                    "events": run["eventConnection"]["events"]}}
         assert operation == "KtOpsGeoRunFinished"
@@ -250,3 +251,76 @@ async def test_dagster_outage_retries_the_cycle_then_records_without_facts(
         status = await conn.scalar(text(
             "SELECT status FROM ops.ops_run_summary WHERE run_id = :r"), {"r": run_id})
     assert status == "SUCCESS"
+
+
+async def test_tail_error_retries_before_recording_failure(engine: AsyncEngine) -> None:
+    from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+    class TransientError(FakeGraphQL):
+        failed = False
+
+        async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+            if operation == "KtOpsGeoRunTail" and not self.failed:
+                self.failed = True
+                return {"logsForRun": {"__typename": "PythonError"}}
+            return await super().execute(operation, variables)
+
+    fake = TransientError()
+    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    run = _failed_run(str(uuid.uuid4()), f"t329_job_{uuid.uuid4().hex[:8]}")
+    with pytest.raises(DagsterUnavailable):
+        await _finish(engine, recorder, fake, run)
+    await _finish(engine, recorder, fake, run)
+    async with engine.connect() as conn:
+        assert await conn.scalar(text(
+            "SELECT s.components ->> 'root_error_class' FROM ops.ops_failure_signature s "
+            "JOIN ops.ops_failure_occurrence o USING (signature) WHERE o.run_id = :r"
+        ), {"r": run["runId"]}) == "ValueError"
+
+
+@pytest.mark.parametrize("success_at", [1, 3])
+async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
+    engine: AsyncEngine, success_at: int,
+) -> None:
+    from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+    class NoTail(FakeGraphQL):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempts: dict[str, int] = {}
+
+        async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+            key = variables["runId"]
+            if operation == "KtOpsGeoRunFinished":
+                self.attempts[key] = self.attempts.get(key, 0) + 1
+                if key == next(iter(self.runs)) and self.attempts[key] > success_at:
+                    raise DagsterUnavailable("HTTP_503")
+            elif self.attempts[key] != success_at or key != next(iter(self.runs)):
+                raise DagsterUnavailable("HTTP_500")
+            return await super().execute(operation, variables)
+
+    fake = NoTail()
+    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    runs = []
+    for _ in range(2):
+        run_id = str(uuid.uuid4())
+        job = f"t329_job_{uuid.uuid4().hex[:8]}"
+        row = fake.runs[run_id] = _failed_run(run_id, job)
+        row.update(status="CANCELED", tags=[{"key": "dagster/max_runtime", "value": "10"}])
+        runs.append(BridgeRun(run_id, LOCATION, job, "CANCELED", row["endTime"],
+                              row["startTime"], row["endTime"]))
+    for _ in range(4):
+        with pytest.raises(DagsterUnavailable):
+            async with engine.begin() as conn:
+                for run in runs:
+                    await recorder(conn, run)
+    async with engine.begin() as conn:
+        for run in runs:
+            await recorder(conn, run)
+    recorder.batch_committed()
+    async with engine.connect() as conn:
+        for run in runs:
+            signature = await conn.scalar(text(
+                "SELECT signature FROM ops.ops_failure_occurrence WHERE run_id = :r"
+            ), {"r": run.run_id})
+            assert signature and not signature.startswith("CANCELED:manual:")

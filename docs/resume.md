@@ -1,3 +1,7 @@
+## 2026-12-13 — T-329 운영 콘솔 후속
+
+운영 콘솔 계측과 공통 UI 변경은 [채택 가이드](ops-console-adoption-guide.md)에 기록했다.
+
 ## 2026-12-13 — Geocoder Admin UI 브랜딩
 
 관리 화면 제목과 메뉴 이름을 Geocoder Admin UI로 통일했다. [상세](journal.md)

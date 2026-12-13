@@ -252,7 +252,8 @@ def test_pipeline_payloads_match_the_common_ui_contract(app: FastAPI) -> None:
                 "repositoryOrError": {
                     "__typename": "Repository",
                     "pipelines": [{"name": "db_backup", "isJob": True, "description": None,
-                                   "tags": [{"key": "dagster/max_runtime", "value": "3600"}]}],
+                                   "tags": [{"key": "dagster/max_runtime", "value": "3600"},
+                                            {"key": "dagster/max_retries", "value": "2"}]}],
                     "assetNodes": [], "sensors": [],
                     "schedules": [{"name": "nightly", "pipelineName": "db_backup",
                                    "cronSchedule": "0 3 * * *", "executionTimezone": "Asia/Seoul",
@@ -271,6 +272,7 @@ def test_pipeline_payloads_match_the_common_ui_contract(app: FastAPI) -> None:
             "open_signatures"} <= set(job)
     detail = _call(app, "GET", f"/v1/ops/dagster/jobs/{LOCATION}:db_backup",
                    headers=VIEWER).json()["data"]
+    assert detail["policy"]["retry"] == {"max_retries": 2, "delay_ms": None, "backoff": None}
     assert detail["policy"]["max_runtime_ms"] == 3_600_000
     assert detail["policy"]["schedules"][0]["status"] == "RUNNING"
     assert {"duration_trend", "failure_causes", "trigger_distribution", "assets",
