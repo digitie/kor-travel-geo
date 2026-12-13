@@ -1061,6 +1061,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             container_targets=targets,
             shared_network_targets=targets if rest.settings.ops_host_network else (),
             mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
+            psi_unsupported_hosts=("odroid",),  # 해당 호스트 커널은 PSI를 제공하지 않는다.
         )
         return {"data": payload, "meta": _meta(
             request, started, sources=[source.model_dump() for source in sources],
