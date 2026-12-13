@@ -1,3 +1,7 @@
+## 2026-12-13 — 관리 메뉴 접근성 수정 채택
+
+Common UI 0.2.14의 닫기 처리를 적용하고 Geo 임시 CSS를 제거했다. [제작 기록](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)
+
 ## 2026-12-13 — T-329 운영 콘솔 후속
 
 운영 콘솔 계측과 공통 UI 변경은 [채택 가이드](ops-console-adoption-guide.md)에 기록했다.
