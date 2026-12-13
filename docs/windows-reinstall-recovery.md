@@ -12,7 +12,7 @@ T-027 실 데이터 전체 적재는 이미 완료됐다(2026-05-29 클린 재�
 |----------|-----------|------|------------------|
 | 1 | Git commit + GitHub PR branch | 코드, 문서, 스크립트의 확정 상태 | 가장 높음 |
 | 2 | GitHub PR 설명/코멘트 | 리뷰어·에이전트용 진행 상황과 남은 결정 | 높음 |
-| 3 | `docs/resume.md`, `docs/journal.md` | 새 세션의 현재 위치와 다음 작업 | 높음 |
+| 3 | 최신 일지 조각, `docs/resume.md`, `docs/journal.md` | 새 세션의 현재 위치와 다음 작업 | 높음 |
 | 4 | 로컬 백업의 `data/`, `.env`, API 키 | Git에 넣을 수 없는 입력 데이터와 비밀값 | 백업 방식에 의존 |
 | 5 | Codex 로컬 설정·세션 캐시 | 사용자 편의, 커스텀 skill/plugin, 이전 대화 힌트 | 낮음 |
 
@@ -137,7 +137,7 @@ git pull --ff-only
 2. `README.md`
 3. `SKILL.md`
 4. `docs/resume.md`
-5. `docs/journal.md`의 최신 항목
+5. [최신 조각](journal-guide.md)과 `docs/journal.md`의 최신 항목
 6. `docs/dev-environment.md`
 7. `docs/windows-reinstall-recovery.md`
 8. 관련 ADR — `docs/adr/` (색인 `docs/adr/README.md`)
@@ -246,7 +246,7 @@ Codex가 재설치 후에도 안정적으로 이어가게 하려면 "Codex 내�
 - `docs/t027-fullload-plan.md`: 전체 적재/검증 절차와 기준월 분리
 - `docs/windows-reinstall-recovery.md`: 재설치 후 복구 절차
 
-Codex 세션에서 중요한 판단이 생기면 `docs/journal.md`와 `docs/resume.md`를 갱신하고 커밋한다. 결정의 성격이 바뀌면 `docs/adr/`에 ADR로 남긴다. 이렇게 하면 다른 AI agent나 사람이 GitHub만 보고도 같은 맥락을 복구할 수 있다.
+Codex 세션에서 중요한 판단이 생기면 [일지 조각](journal-guide.md)에 기록하고 커밋한다. 결정의 성격이 바뀌면 `docs/adr/`에 ADR로 남긴다. 이렇게 하면 다른 AI agent나 사람이 GitHub만 보고도 같은 맥락을 복구할 수 있다.
 
 ### 5.2 권장: PR 코멘트에 handoff 남기기
 
@@ -300,7 +300,7 @@ codex fork --last -C ~/dev/kor-travel-geo
 codex fork <SESSION_ID> -C ~/dev/kor-travel-geo
 ```
 
-`codex resume`은 로컬 또는 계정에 기록된 이전 session을 여는 명령이지, 프로젝트 상태를 Git처럼 영구 저장하는 명령은 아니다. 프로젝트 복구의 기준은 여전히 Git branch, PR, `docs/resume.md`, `docs/journal.md`다.
+`codex resume`은 로컬 또는 계정에 기록된 이전 session을 여는 명령이지, 프로젝트 상태를 Git처럼 영구 저장하는 명령은 아니다. 프로젝트 복구의 기준은 여전히 Git branch, PR, 최신 일지 조각, `docs/resume.md`, `docs/journal.md`다.
 
 Codex Cloud를 쓰는 환경이라면 cloud task 목록과 적용 가능한 diff를 확인할 수 있다. 이 기능은 CLI에서 experimental로 표시될 수 있으므로, 실제 사용 전 `codex cloud --help`와 계정 상태를 확인한다.
 
@@ -331,7 +331,7 @@ Expand-Archive -Path "D:\backup\codex-home.zip" -DestinationPath "$env:USERPROFI
 
 ### 5.5 비권장: Codex 대화만 믿기
 
-Codex 대화 기록은 OS 재설치, 앱 재설치, 계정/워크스페이스 변경, 캐시 삭제에 따라 접근성이 달라질 수 있다. 따라서 "중요한 작업 상태"는 대화에만 두지 않는다. 반드시 Git commit, PR 코멘트, `docs/resume.md`, `docs/journal.md` 중 하나에 남긴다.
+Codex 대화 기록은 OS 재설치, 앱 재설치, 계정/워크스페이스 변경, 캐시 삭제에 따라 접근성이 달라질 수 있다. 따라서 "중요한 작업 상태"는 대화에만 두지 않는다. 반드시 Git commit, PR 코멘트, 최신 일지 조각, `docs/resume.md`, `docs/journal.md` 중 하나에 남긴다.
 
 ## 6. 새 세션에 붙여 넣을 프롬프트
 

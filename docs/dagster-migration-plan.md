@@ -110,4 +110,4 @@ regression(Chromium/Firefox, 현재 233-case 기준 + dagster-admin 신규 spec)
 ## 5. 상태 추적
 
 진행/다음-한-작업은 [resume.md](resume.md), 열린 task는 [tasks.md](tasks.md)의 T-290 블록이 정본.
-milestone 완료·e2e 결과는 [journal.md](journal.md)에 역시간순 기록.
+milestone 완료·e2e 결과는 [일지 조각](journal-guide.md)에 기록.

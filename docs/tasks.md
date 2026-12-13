@@ -6,7 +6,7 @@
 # tasks.md — 백로그
 
 열린 `[ ]`(진행 중/대기/보류) task만 두는 백로그. 완료·종료 이력은
-[`docs/tasks-done.md`](tasks-done.md), 진척·"다음 한 작업"은 [`docs/resume.md`](resume.md)가
+[`docs/tasks-done.md`](tasks-done.md), 진척·"다음 한 작업"은 [최신 일지 조각](journal-guide.md)과 [`docs/resume.md`](resume.md)가
 정본이다. 작성·유지 규약(역할 표·라우팅·ID 스킴·entry 형식)은
 [`docs/tasks-rule.md`](tasks-rule.md), PR/리뷰 루프·병행 운영 같은 작업 진행 규칙은
 [`docs/runbooks/agent-workflow.md`](runbooks/agent-workflow.md)를 본다. 현재 상태와 세션 연속성은
@@ -206,7 +206,7 @@ NOCREATEDB 롤에서 E0410이라(`infra/db_capabilities.py:3-11`) 수동 `pg_res
   (3) GDAL arm64 빌드 시간·메모리, Dagster base digest(`kor-travel-geo-dagster/docker/dagster.Dockerfile:34`)의 arm64 manifest
   존재 1회 확인(`docker buildx imagetools inspect` — Dockerfile `:31-32` 주석대로 index digest면 기대 결과이고 재핀 논의 없음;
   amd64 manifest일 때만 T-326b에서 ADR-070 D7 처리).
-  - 수정 파일: `artifacts/perf/…`(산출물), `docs/t055-deployment-n150-odroid.md`(실측 수치 기입), `docs/journal.md`.
+  - 수정 파일: `artifacts/perf/…`(산출물), `docs/t055-deployment-n150-odroid.md`(실측 수치 기입), 일지 조각.
   - 수용 기준: envelope `system-envelope.md`에 `aarch64`·fio(스크립트 1 + 수동 3) 2회(유휴/재생) 수치; n150 cs anon·PG anon·
     Map 키 상태코드·active 키 수·운영 MV `count(*)`·base digest 확인 결과가 journal에 숫자로 기록돼 D6 판정(옮김/잔류)이 한 줄로
     내려진다.

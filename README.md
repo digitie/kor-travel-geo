@@ -15,7 +15,7 @@
 
 ## 현재 상태
 
-`main`에는 백엔드 라이브러리, FastAPI REST API, `ktgctl` CLI, `kor-travel-geo-ui` 관리 UI가 함께 들어 있습니다. 실 데이터 적재, 성능 측정, 지도 UI, 백업/복원, 운영 메타데이터 같은 상세 진행 상황은 계속 바뀌므로 README에 복제하지 않고 [`docs/resume.md`](docs/resume.md)와 [`docs/journal.md`](docs/journal.md)를 정본으로 둡니다.
+`main`에는 백엔드 라이브러리, FastAPI REST API, `ktgctl` CLI, `kor-travel-geo-ui` 관리 UI가 함께 들어 있습니다. 실 데이터 적재, 성능 측정, 지도 UI, 백업/복원, 운영 메타데이터 같은 상세 진행 상황은 계속 바뀌므로 README에 복제하지 않고 [최신 일지 조각과 인계 요약](docs/journal-guide.md), [`docs/journal.md`](docs/journal.md)를 정본으로 둡니다.
 
 원천 ZIP/SHP/TXT와 외부 API 응답 캐시는 저장소에 포함하지 않습니다. 운영자는 도로명주소 안내시스템, 공공데이터포털, vworld의 이용약관과 재배포 조건을 별도로 확인해야 합니다.
 
@@ -198,7 +198,7 @@ Playwright e2e와 실제 브라우저 검증은 n150 Linux 환경에서 먼저 �
 
 - Markdown/RST 문서는 한국어로 작성합니다. 공식 API 필드명, 코드 식별자, 명령어, URL, 제공자 원문처럼 보존해야 하는 값만 영어를 유지합니다.
 - 작업 전 [`AGENTS.md`](AGENTS.md), [`SKILL.md`](SKILL.md), [`docs/runbooks/agent-workflow.md`](docs/runbooks/agent-workflow.md), [`docs/runbooks/agent-failure-patterns.md`](docs/runbooks/agent-failure-patterns.md)를 확인합니다.
-- 작업 완료 후 [`docs/journal.md`](docs/journal.md)를 갱신하고, 현재 상태가 바뀌면 [`docs/resume.md`](docs/resume.md)도 갱신합니다.
+- 작업 완료 후 [기록 규칙](docs/journal-guide.md)에 따라 PR별 일지 조각에 변경 내용과 다음 작업을 남깁니다.
 - 주요 구조 결정은 ADR로 남기고, 사용자 가시 변경은 `CHANGELOG.md`에 기록합니다.
 - `main` 직접 push 대신 작업 브랜치와 PR을 사용합니다.
 
