@@ -2281,6 +2281,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ops Logs
+         * @description 최근 Geo 로그. 시간·수준·검색 후 탭별 건수와 선택한 탭의 한 쪽을 반환한다.
+         */
+        get: operations["ops_logs_v1_ops_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/overview": {
         parameters: {
             query?: never;
@@ -2307,6 +2327,26 @@ export interface paths {
         };
         /** Ops Resources */
         get: operations["ops_resources_v1_ops_resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/timeline/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ops Timeline
+         * @description Geo에 기록된 요청·호출·로그·동작 최대 500개. HTTP 표본이 하나일 때만 요약한다.
+         */
+        get: operations["ops_timeline_v1_ops_timeline__request_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3956,6 +3996,20 @@ export interface components {
             /** State */
             state: string;
         };
+        /** GeoLogListData */
+        GeoLogListData: {
+            counts: components["schemas"]["OpsLogCounts"];
+            /** Items */
+            items: components["schemas"]["OpsLogRecord"][];
+        };
+        /** GeoTimelineData */
+        GeoTimelineData: {
+            http?: components["schemas"]["OpsTimelineHttp"] | null;
+            /** Items */
+            items: components["schemas"]["OpsTimelineItem"][];
+            /** Request Id */
+            request_id: string;
+        };
         /** GeocodeExtension */
         GeocodeExtension: {
             /** Bd Mgt Sn */
@@ -4700,6 +4754,16 @@ export interface components {
             /** Used Bytes */
             used_bytes: number | null;
         };
+        /** OpsEnvelope[GeoLogListData] */
+        OpsEnvelope_GeoLogListData_: {
+            data: components["schemas"]["GeoLogListData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[GeoTimelineData] */
+        OpsEnvelope_GeoTimelineData_: {
+            data: components["schemas"]["GeoTimelineData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsEnvelope[OpsActionOutcome] */
         OpsEnvelope_OpsActionOutcome_: {
             data: components["schemas"]["OpsActionOutcome"];
@@ -5002,6 +5066,59 @@ export interface components {
             protocol: "kt-ops-live.v1";
             /** Ticket */
             ticket: string;
+        };
+        /** OpsLogCounts */
+        OpsLogCounts: {
+            /** All */
+            all: number;
+            /** Audit */
+            audit: number;
+            /** Request */
+            request: number;
+            /** Run */
+            run: number;
+            /** System */
+            system: number;
+        };
+        /**
+         * OpsLogRecord
+         * @description 로그 한 줄(§4.8). `GET {ops}/logs` 항목과 `log.tail` 이벤트 `data`가 같은 모양이다.
+         *
+         *     `message`·`detail`은 저장 전에 가린 값이다(§10). UI는 React text로만 그린다.
+         */
+        OpsLogRecord: {
+            /** Actor */
+            actor?: string | null;
+            /** App */
+            app?: string | null;
+            /** At */
+            at: string;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            } | null;
+            /** Event */
+            event?: string | null;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+            /** Log Id */
+            log_id: string;
+            /** Logger */
+            logger?: string | null;
+            /** Message */
+            message: string;
+            /** Request Id */
+            request_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "system" | "run" | "audit" | "request";
         };
         /**
          * OpsMeta
@@ -5450,6 +5567,41 @@ export interface components {
             run_id?: string | null;
             /** Status */
             status: string;
+        };
+        /** OpsTimelineHttp */
+        OpsTimelineHttp: {
+            /** Duration Ms */
+            duration_ms: number;
+            /** Method */
+            method: string;
+            /** Route */
+            route: string;
+            /** Status */
+            status: number;
+        };
+        /**
+         * OpsTimelineItem
+         * @description 요청 타임라인 항목 하나(§4.8·§9.3).
+         *
+         *     `ref`는 `kind`의 안정 키다 — request: `request_id`, call: `call_id`, log: `log_id`,
+         *     action: `action_id`, run_event: `run_id`. `summary`는 가린 짧은 문장이다.
+         */
+        OpsTimelineItem: {
+            /** App */
+            app: string;
+            /** At */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "request" | "call" | "log" | "action" | "run_event";
+            /** Level */
+            level?: ("DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL") | null;
+            /** Ref */
+            ref: string;
+            /** Summary */
+            summary: string;
         };
         /** OpsTransaction */
         OpsTransaction: {
@@ -12713,6 +12865,53 @@ export interface operations {
             };
         };
     };
+    ops_logs_v1_ops_logs_get: {
+        parameters: {
+            query?: {
+                source?: "all" | "system" | "run" | "audit" | "request";
+                minutes?: 15 | 60 | 1440;
+                min_level?: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+                q?: string;
+                page_size?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_GeoLogListData_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     ops_overview_v1_ops_overview_get: {
         parameters: {
             query?: never;
@@ -12763,6 +12962,48 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_timeline_v1_ops_timeline__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_GeoTimelineData_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

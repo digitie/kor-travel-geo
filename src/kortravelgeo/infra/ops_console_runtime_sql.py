@@ -8,6 +8,11 @@ RUNTIME_GRANTS = (
     "SELECT ON TABLE ops.ops_event, ops.ops_event_watermark",
     "EXECUTE ON FUNCTION ops.emit_event(text, text, text, jsonb, text, text)",
     "SELECT, INSERT, DELETE ON TABLE ops.ops_live_ticket_claim",
+    "SELECT (log_id, at, level, logger, event, message, request_id, run_id) ON TABLE ops.ops_log",
+    "SELECT (request_log_id, request_id, at, method, route, status, duration_ms, error_code) "
+    "ON TABLE ops.ops_request_log",
+    "SELECT (call_id, request_id, started_at, target, method, status, duration_ms) "
+    "ON TABLE ops.ops_call_log",
     "SELECT, DELETE ON TABLE ops.ops_action",
     "INSERT (actor, action_id, action, target_kind, target_id, tier, reason, params, dry_run, "
     "request_fingerprint, request_id, state, lease_until, attempt_token) ON TABLE ops.ops_action",
