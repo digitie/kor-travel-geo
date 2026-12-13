@@ -222,6 +222,30 @@ describe("BFF proxy route handler", () => {
       vi.unstubAllEnvs();
     });
 
+    it.each(["logs", "timeline/01JQFWTZFP2T9K7F5DVPF4Y1CR"])(
+      "운영 로그 %s는 세션이 필요하고 브라우저의 역할을 무시하며 API의 403을 유지한다",
+      async (path) => {
+        const ctx = { params: Promise.resolve({ path: ["v1", "ops", ...path.split("/")] }) };
+        const request = makeRequest(new AbortController().signal);
+        request.headers.set("x-ktg-roles", "destructive_admin");
+        vi.stubEnv("KTG_ADMIN_SESSION_ROLES", "source_file_viewer");
+        vi.mocked(requestHasValidSession).mockResolvedValueOnce(false);
+        expect((await GET(request, ctx)).status).toBe(401);
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        fetchMock.mockResolvedValueOnce(Response.json({ code: "SCOPE_DENIED" }, { status: 403 }));
+        const response = await GET(request, ctx);
+        expect(response.status).toBe(403);
+        await expect(response.json()).resolves.toEqual({ code: "SCOPE_DENIED" });
+        const [target, init] = fetchMock.mock.calls[0];
+        expect(target.pathname).toBe(`/v1/ops/${path}`);
+        expect(init.headers.get("x-ktg-roles")).toBe("source_file_viewer");
+        expect(recordProxyUpstream).toHaveBeenCalledWith(expect.objectContaining({
+          backendRoute: path === "logs" ? "/v1/ops/logs" : "/v1/ops/timeline/:id"
+        }));
+      }
+    );
+
     async function forwardedRoles(): Promise<string | null> {
       fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
       await GET(makeRequest(new AbortController().signal), context);

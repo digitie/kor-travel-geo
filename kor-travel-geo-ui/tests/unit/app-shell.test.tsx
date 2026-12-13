@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AdminHome } from "@/components/admin/AdminHome";
+import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatAdminTitle } from "@kor-travel/ui/admin-shell";
@@ -15,7 +18,7 @@ const SIDEBAR_COLLAPSED_KEY = "kor-travel-geo:sidebar-collapsed";
 function renderShell(path = "/admin") {
   pathname.current = path;
   return render(
-    <AppShell>
+    <AppShell logsAndMetrics>
       <p>본문</p>
     </AppShell>
   );
@@ -42,9 +45,41 @@ describe("AppShell — Common AdminShell 연결", () => {
 
   it("조회 전용이면 자원 메뉴를 숨기고 확장 페이지는 가장 긴 경로로 구분한다", () => {
     pathname.current = "/admin/ops/x/history";
-    render(<AppShell metrics={false}><PageHeader title="운영 이력" /></AppShell>);
+    render(<AppShell logsAndMetrics={false}><PageHeader title="운영 이력" /></AppShell>);
     expect(screen.queryByRole("link", { name: "자원·실시간 지표" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "로그·요청 타임라인" })).toBeNull();
+    expect(screen.getByRole("link", { name: "테이블 통계" })).toHaveAttribute("href", "/admin/tables");
     expect(screen.getAllByText("앱 확장 칸")).toHaveLength(2);
+  });
+
+  it.each([
+    ["source_file_viewer", false],
+    ["source_file_manager", true],
+    ["rebuild_operator", true],
+    ["destructive_admin", true]
+  ] as const)("관리 홈의 모니터링 그룹과 로그·지표 권한 — %s", (role, allowed) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AdminRuntimeProvider value={{ sessionRoles: [role], sessionRolesError: null, opsLiveUrl: "" }}>
+          <AdminHome />
+        </AdminRuntimeProvider>
+      </QueryClientProvider>
+    );
+    const group = screen.getByRole("heading", { name: "모니터링" }).closest("section")!;
+    const paths = within(group).getAllByRole("link").map(link => link.getAttribute("href"));
+    expect(paths).toEqual(allowed ? ["/admin/ops/logs", "/admin/tables"] : ["/admin/tables"]);
+    expect(screen.queryAllByRole("link", { name: /자원·실시간 지표/ })).toHaveLength(allowed ? 1 : 0);
+    expect(screen.getByRole("link", { name: /적재 작업 로그/ })).toHaveAttribute("href", "/admin/ops/x/load-logs");
+  });
+
+  it("로그 페이지에서는 운영 개요 대신 로그 메뉴 하나만 선택한다", () => {
+    renderShell("/admin/ops/logs");
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
+    expect(within(nav).getByText("모니터링")).toBeInTheDocument();
+    const current = within(nav).getByRole("link", { current: "page" });
+    expect(current).toHaveAccessibleName("로그·요청 타임라인");
+    expect(current).toHaveAttribute("href", "/admin/ops/logs");
   });
 
   it("단일 주요 메뉴에 map과 같은 순서로 그룹을 렌더한다(개요 → 공통 운영 메뉴 → 기능 그룹 → 조회·진단)", () => {
@@ -67,13 +102,15 @@ describe("AppShell — Common AdminShell 연결", () => {
     const links = within(nav).getAllByRole("link");
     const labels = links.map((link) => link.getAttribute("aria-label"));
     const start = labels.indexOf("운영 개요");
-    expect(labels.slice(start, start + 10)).toEqual([
+    expect(labels.slice(start, start + 12)).toEqual([
       "운영 개요",
       "Dagster 카탈로그",
       "실패 알림",
       "스케줄·센서",
       "데이터셋 신선도",
       "자원·실시간 지표",
+      "로그·요청 타임라인",
+      "테이블 통계",
       "원천 파일",
       "운영 이력",
       "적재 작업 로그",
@@ -126,7 +163,7 @@ describe("AppShell — Common AdminShell 연결", () => {
   it("Common 상단 바 한 곳에 페이지 제목·설명·동작을 등록하고 본문 메타를 유지한다", () => {
     pathname.current = ADMIN_PAGES.opsHistory.path;
     render(
-      <AppShell>
+      <AppShell logsAndMetrics>
         <PageHeader title="운영 이력" description="최근 운영 기록" actions={<button>새로 고침</button>} meta="기록 3건" />
         <p>본문</p>
       </AppShell>
@@ -164,7 +201,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     fireEvent.click(screen.getByRole("button", { name: "메뉴 열기" }));
     await screen.findByRole("dialog");
     pathname.current = ADMIN_PAGES.sourceFiles.path;
-    view.rerender(<AppShell><p>다음 본문</p></AppShell>);
+    view.rerender(<AppShell logsAndMetrics><p>다음 본문</p></AppShell>);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
     const current = screen.getByRole("navigation", { name: "주요 메뉴" });

@@ -1,0 +1,105 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const requestId = "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77";
+const at = "2026-12-13T17:02:03.123Z";
+const meta = { request_id: requestId, duration_ms: 4, generated_at: at };
+const cursor = "c+/=";
+const logs = ["system", "run", "audit", "request", ...Array<string>(6).fill("system")].map((source, i) => ({
+  at, source, log_id: `${source}:${i}`, level: "WARNING", app: "geo",
+  message: source === "request" ? "주소 조회 지연" : `기록 ${i}`,
+  request_id: source === "request" ? requestId : null,
+  run_id: source === "run" ? "run-1" : null,
+  detail: { sql: "PRIVATE_STATEMENT" }
+}));
+
+async function mockLogs(page: Page) {
+  const queries: URLSearchParams[] = [];
+  await page.route("**/api/proxy/v1/ops/**", async route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === `/api/proxy/v1/ops/timeline/${requestId}`) {
+      return route.fulfill({ json: {
+        data: {
+          request_id: requestId,
+          http: { method: "GET", route: "/v2/geocode", status: 200, duration_ms: 1240 },
+          items: [{ at, app: "geo", kind: "request", ref: requestId, summary: "주소 조회 완료" }]
+        },
+        meta: { ...meta, sources: [{ name: "geo", status: "ok", checked_at: at }] }
+      } });
+    }
+    if (pathname !== "/api/proxy/v1/ops/logs") return route.abort();
+    queries.push(searchParams);
+    const source = searchParams.get("source");
+    const rows = logs.filter(row => source === "all" || row.source === source);
+    const start = searchParams.get("cursor") === cursor ? 9 : 0;
+    const next = start + 9 < rows.length ? cursor : null;
+    return route.fulfill({ json: {
+      data: { items: rows.slice(start, start + 9), counts: { all: 10, system: 7, run: 1, audit: 1, request: 1 } },
+      meta: { ...meta, page: { page_size: 9, total: rows.length, next_cursor: next } }
+    } });
+  });
+  return queries;
+}
+
+test("공용 로그 목록에서 필터·쪽 이동·요청 상세와 KST 타임라인을 연결한다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const queries = await mockLogs(page);
+  await page.goto("/admin/ops/logs");
+  const consoleView = page.locator('[data-slot="ops-log-console"]');
+  const rows = consoleView.locator('button[data-slot="ops-log-row"]');
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expect(rows).toHaveCount(9);
+  await expect(rows.nth(1)).toContainText("run-1");
+  await expect(rows.nth(2)).toContainText("감사");
+  await expect(rows.nth(3)).toContainText("02:02:03.123");
+  await consoleView.getByRole("button", { name: "다음 페이지" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("기록 9");
+  expect(queries.at(-1)?.get("cursor")).toBe(cursor);
+  await consoleView.getByRole("button", { name: "이전 페이지" }).click();
+  await expect(rows).toHaveCount(9);
+
+  const sources = consoleView.getByRole("group", { name: "로그 원천" });
+  await sources.getByRole("button", { name: /^요청/ }).click();
+  await consoleView.getByLabel("조회 기간").selectOption("1440");
+  await consoleView.getByLabel("최소 로그 수준").selectOption("WARNING");
+  await consoleView.getByLabel("로그 검색").fill("주소 조회");
+  await expect.poll(() => Object.fromEntries(queries.at(-1)!)).toEqual({
+    source: "request", minutes: "1440", min_level: "WARNING", q: "주소 조회", page_size: "9"
+  });
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await consoleView.getByRole("button", { name: "로그 상세" }).click();
+  await expect(consoleView.locator("pre")).toContainText("request:3");
+  await expect(consoleView.locator("pre")).not.toContainText("PRIVATE_STATEMENT");
+  await consoleView.getByRole("button", { name: "요청 타임라인" }).click();
+  await expect(consoleView.getByText("주소 조회 완료")).toBeVisible();
+  await expect(consoleView.getByText("/v2/geocode")).toBeVisible();
+  await consoleView.getByRole("button", { name: "필터 초기화" }).click();
+  await expect(rows).toHaveCount(9);
+  expect(Object.fromEntries(queries.at(-1)!)).toEqual({ source: "all", minutes: "60", page_size: "9" });
+});
+
+test("모바일 요청 ID 링크는 타임라인을 바로 열고 닫아도 검색을 유지한다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLogs(page);
+  await page.goto(`/admin/ops/logs?request_id=${requestId}`);
+  const detail = page.getByRole("dialog", { name: "선택 로그 상세" });
+  await expect(detail.getByText("주소 조회 완료")).toBeVisible();
+  await detail.getByRole("button", { name: "상세 닫기" }).click();
+  await expect(detail).not.toBeVisible();
+  await expect(page.getByLabel("로그 검색")).toHaveValue(requestId);
+});
+
+test("한도 초과는 조회 범위를 좁히도록 안내하고 새 검색에서 해제한다", async ({ page }) => {
+  await mockLogs(page);
+  await page.route("**/api/proxy/v1/ops/logs?**", route =>
+    new URL(route.request().url()).searchParams.get("q") === "limit"
+      ? route.fulfill({ status: 422, json: { code: "LOG_SEARCH_LIMIT" } })
+      : route.fallback());
+  await page.goto("/admin/ops/logs");
+  await page.getByLabel("로그 검색").fill("limit");
+  await expect(page.getByText(/조회 범위가 1만 건/)).toBeVisible();
+  await page.getByLabel("필터 초기화").click();
+  await expect(page.locator('[data-slot="ops-log-row"]')).toHaveCount(9);
+  await expect(page.getByText(/조회 범위가 1만 건/)).toHaveCount(0);
+});

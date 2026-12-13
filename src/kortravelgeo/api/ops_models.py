@@ -12,10 +12,18 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from kortravelcommon.ops.models import Instant, OpsActionTarget, OpsAllowedAction
+from kortravelcommon.ops.models import (
+    Instant,
+    OpsActionTarget,
+    OpsAllowedAction,
+    OpsLogListData,
+    OpsTimelineData,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
+    "GeoLogListData",
+    "GeoTimelineData",
     "OpsAlertDelivery",
     "OpsBackupArtifact",
     "OpsCatalogJob",
@@ -31,6 +39,7 @@ __all__ = [
     "OpsFailureSignature",
     "OpsJobDetail",
     "OpsJobStats7d",
+    "OpsLogCounts",
     "OpsOverviewAction",
     "OpsOverviewData",
     "OpsOverviewRun",
@@ -48,6 +57,7 @@ __all__ = [
     "OpsStep",
     "OpsStepAttempt",
     "OpsTickSummary",
+    "OpsTimelineHttp",
 ]
 
 RunStatus = Literal[
@@ -64,6 +74,32 @@ ActionResultValue = Literal["accepted", "unchanged", "blocked", "unknown", "reje
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class OpsLogCounts(_Model):
+    all: int
+    system: int
+    run: int
+    audit: int
+    request: int
+
+
+class GeoLogListData(OpsLogListData):
+    counts: OpsLogCounts | None = Field(default=None, description="검색어가 없을 때만 탭별 건수")
+    first_cursor: str | None = Field(
+        default=None, description="같은 필터·페이지 크기로 최초 시간 범위의 첫 쪽을 다시 읽는 커서"
+    )
+
+
+class OpsTimelineHttp(_Model):
+    method: str
+    route: str
+    status: int
+    duration_ms: int
+
+
+class GeoTimelineData(OpsTimelineData):
+    http: OpsTimelineHttp | None = None
 
 
 # §4.4 카탈로그 -------------------------------------------------------------------

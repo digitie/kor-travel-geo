@@ -137,3 +137,9 @@ geo 자체 env: `KTG_OPS_SECRET`(32바이트 이상, **필수** — ticket·curs
 - 로컬 시험: WSL Docker `--rm` 컨테이너, `--network host`(bridge 네트워크 고장), `pip install -e '.[api,dev]' -c
   docker/constraints-shared-python.txt`(common은 `api` extra에 있다), `ktgctl init-db` + `alembic stamp head` 뒤
   `KTG_TEST_PG_DSN`으로 opt-in 통합 시험. CI가 관문.
+
+## 로그·요청 타임라인
+
+- Common의 `OpsLogConsole`과 전용 스타일을 사용한다. 모니터링의 `/admin/ops/logs`는 서버의 `ops:logs` 범위가 필요하다. 적재 작업 로그와 운영 이력은 별도 경로로 유지한다.
+- 기존 DB는 새 API 이미지의 `ktgctl ops-runtime-grants`를 소유자 연결로 먼저 실행한다. 런타임 역할에 로그·요청·호출의 지정 열만 조회하도록 허용한다. 실사용 전에 별도 런타임 연결에서 두 GET 응답과 비공개 열 거부를 확인한다.
+- 원천은 시스템 로그, 실행 식별자가 있는 로그와 종료된 실행 요약, 동작 원장의 감사 요약, HTTP 요청 표본이다. 일반 조회는 10%를 수집한다. 오류·느린 요청·쓰기는 표본 추출에서 제외한다. 검색은 가린 필드에만 적용한다. 요청별 시간순 조회는 Geo가 저장한 이벤트 중 처음 500건까지다.

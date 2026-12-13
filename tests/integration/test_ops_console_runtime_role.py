@@ -9,6 +9,7 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from anyio.from_thread import start_blocking_portal
 from sqlalchemy import text
@@ -21,7 +22,10 @@ from kortravelgeo.api.app import create_app
 from kortravelgeo.exceptions import InvalidInputError
 from kortravelgeo.infra.backup import check_in_place_ops_revision
 from kortravelgeo.infra.engine import make_async_engine
-from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
+from kortravelgeo.infra.ops_console import (
+    grant_ops_console_runtime,
+    reset_ops_console_after_restore,
+)
 from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_ROLE
 from tests.integration._pg_guard import require_disposable_database
 
@@ -170,6 +174,53 @@ async def test_ops_rest_and_live_use_runtime_role(owner: AsyncEngine) -> None:
         async with owner.begin() as conn:
             await conn.execute(
                 text("DELETE FROM ops.ops_failure_signature WHERE signature = :s"), {"s": signature}
+            )
+
+
+@pytest.mark.asyncio
+async def test_ops_log_runtime_columns(owner: AsyncEngine) -> None:
+    """0037 이후 ops-runtime-grants를 적용한 비소유 역할로 실제 로그·검색·타임라인을 읽는다."""
+    await grant_ops_console_runtime(owner)
+    app = create_app()
+    engine: AsyncEngine = app.state.ops_engine
+    rid = str(uuid.uuid4())
+    headers = {"X-KTG-Actor": "runtime-logs", "X-KTG-Roles": "rebuild_operator"}
+    async with owner.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO ops.ops_request_log (request_log_id, request_id, at, method, route, "
+            "status, duration_ms) VALUES (:id, :rid, now(), 'GET', '/v2/search', 200, 12)"
+        ), {"id": "r_" + uuid.uuid4().hex, "rid": rid})
+    try:
+        async with engine.connect() as conn:
+            assert await conn.scalar(text("SELECT current_user")) == RUNTIME_ROLE
+            for table, column in (("ops_log", "detail"), ("ops_call_log", "url"),
+                                  ("ops_request_log", "client")):
+                assert not await conn.scalar(
+                    text("SELECT has_column_privilege(:t, :c, 'SELECT')"),
+                    {"t": "ops." + table, "c": column},
+                )
+        transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 40000))
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://geo", headers=headers
+        ) as client:
+            assert (await client.get("/v1/ops/logs")).status_code == 200
+            page = await client.get("/v1/ops/logs", params={"q": rid, "source": "request"})
+            assert "total" not in page.json()["meta"]["page"]
+            assert "counts" not in page.json()["data"]
+            cursor = page.json()["data"]["first_cursor"]
+            again = await client.get(
+                "/v1/ops/logs", params={"q": rid, "source": "request", "cursor": cursor}
+            )
+            assert again.json()["data"] == page.json()["data"]
+            assert page.json()["data"]["items"][0]["request_id"] == rid
+            timeline = (await client.get(f"/v1/ops/timeline/{rid}")).json()["data"]
+            assert timeline["http"]["duration_ms"] == 12
+            assert timeline["items"][0]["ref"] == rid
+    finally:
+        await engine.dispose()
+        async with owner.begin() as conn:
+            await conn.execute(
+                text("DELETE FROM ops.ops_request_log WHERE request_id = :rid"), {"rid": rid}
             )
 
 

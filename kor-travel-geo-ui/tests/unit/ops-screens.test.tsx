@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DagsterCatalogScreen } from "@/components/admin/ops/DagsterCatalogScreen";
+import { OpsLogsScreen } from "@/components/admin/ops/OpsLogsScreen";
 import { OpsOverviewScreen } from "@/components/admin/ops/OpsOverviewScreen";
 import { FailureInboxScreen } from "@/components/admin/ops/FailureInboxScreen";
 import { RunDetailScreen } from "@/components/admin/ops/RunDetailScreen";
@@ -298,5 +299,35 @@ describe("Geo 운영 개요", () => {
     fireEvent.submit(screen.getByRole("search"));
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     expect(within(table).getByRole("link")).toHaveAttribute("href", "/admin/ops/dagster/runs/r2");
+  });
+});
+
+describe("Geo 로그와 Common 콘솔 연동", () => {
+  it("요청 행의 KST 시각을 표시하고 해당 요청의 타임라인과 공개 로그 상세만 연다", async () => {
+    const requestId = "01JQFWTZFP2T9K7F5DVPF4Y1CR";
+    const at = "2026-12-12T01:02:03.123Z";
+    routeFetch({
+      "/api/proxy/v1/ops/logs": {
+        data: { items: [{
+          source: "request", level: "INFO", log_id: "request:42", at, request_id: requestId,
+          message: "주소 조회 요청", raw: "private", detail: { sql: "private" }
+        }] },
+        meta: META
+      },
+      [`/api/proxy/v1/ops/timeline/${requestId}`]: {
+        data: { request_id: requestId, items: [{ app: "geo", kind: "request", at, ref: requestId, summary: "조회 완료" }] },
+        meta: META
+      }
+    });
+    const { container } = render(
+      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], sessionRolesError: null, opsLiveUrl: "" }}>
+        <OpsLogsScreen />
+      </AdminRuntimeProvider>
+    );
+    expect(await screen.findByRole("button", { name: /주소 조회 요청/ })).toHaveTextContent("10:02:03.123");
+    expect(await screen.findByText("조회 완료")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "로그 상세" }));
+    expect(container.querySelector("pre")).toHaveTextContent("request:42");
+    expect(container).not.toHaveTextContent("private");
   });
 });

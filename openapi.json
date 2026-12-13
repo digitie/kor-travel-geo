@@ -4302,6 +4302,78 @@
         "title": "FileInventoryUsage",
         "type": "object"
       },
+      "GeoLogListData": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsLogCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "검색어가 없을 때만 탭별 건수"
+          },
+          "first_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "같은 필터·페이지 크기로 최초 시간 범위의 첫 쪽을 다시 읽는 커서",
+            "title": "First Cursor"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsLogRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GeoLogListData",
+        "type": "object"
+      },
+      "GeoTimelineData": {
+        "additionalProperties": false,
+        "properties": {
+          "http": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsTimelineHttp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpsTimelineItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "items"
+        ],
+        "title": "GeoTimelineData",
+        "type": "object"
+      },
       "GeocodeExtension": {
         "additionalProperties": false,
         "properties": {
@@ -6688,6 +6760,40 @@
         "title": "OpsDisk",
         "type": "object"
       },
+      "OpsEnvelope_GeoLogListData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GeoLogListData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[GeoLogListData]",
+        "type": "object"
+      },
+      "OpsEnvelope_GeoTimelineData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GeoTimelineData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[GeoTimelineData]",
+        "type": "object"
+      },
       "OpsEnvelope_OpsActionOutcome_": {
         "additionalProperties": false,
         "properties": {
@@ -7651,6 +7757,166 @@
           "expires_at"
         ],
         "title": "OpsLiveTicket",
+        "type": "object"
+      },
+      "OpsLogCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "title": "All",
+            "type": "integer"
+          },
+          "audit": {
+            "title": "Audit",
+            "type": "integer"
+          },
+          "request": {
+            "title": "Request",
+            "type": "integer"
+          },
+          "run": {
+            "title": "Run",
+            "type": "integer"
+          },
+          "system": {
+            "title": "System",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "system",
+          "run",
+          "audit",
+          "request"
+        ],
+        "title": "OpsLogCounts",
+        "type": "object"
+      },
+      "OpsLogRecord": {
+        "additionalProperties": false,
+        "description": "로그 한 줄(§4.8). `GET {ops}/logs` 항목과 `log.tail` 이벤트 `data`가 같은 모양이다.\n\n`message`·`detail`은 저장 전에 가린 값이다(§10). UI는 React text로만 그린다.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "level": {
+            "enum": [
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "log_id": {
+            "title": "Log Id",
+            "type": "string"
+          },
+          "logger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logger"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "source": {
+            "enum": [
+              "system",
+              "run",
+              "audit",
+              "request"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "log_id",
+          "source",
+          "level",
+          "at",
+          "message"
+        ],
+        "title": "OpsLogRecord",
         "type": "object"
       },
       "OpsMeta": {
@@ -9272,6 +9538,95 @@
           "status"
         ],
         "title": "OpsTickSummary",
+        "type": "object"
+      },
+      "OpsTimelineHttp": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method",
+          "route",
+          "status",
+          "duration_ms"
+        ],
+        "title": "OpsTimelineHttp",
+        "type": "object"
+      },
+      "OpsTimelineItem": {
+        "additionalProperties": false,
+        "description": "요청 타임라인 항목 하나(§4.8·§9.3).\n\n`ref`는 `kind`의 안정 키다 — request: `request_id`, call: `call_id`, log: `log_id`,\naction: `action_id`, run_event: `run_id`. `summary`는 가린 짧은 문장이다.",
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "request",
+              "call",
+              "log",
+              "action",
+              "run_event"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "DEBUG",
+                  "INFO",
+                  "WARNING",
+                  "ERROR",
+                  "CRITICAL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "app",
+          "kind",
+          "ref",
+          "summary"
+        ],
+        "title": "OpsTimelineItem",
         "type": "object"
       },
       "OpsTransaction": {
@@ -23928,6 +24283,138 @@
         "summary": "Ops Live Ticket"
       }
     },
+    "/v1/ops/logs": {
+      "get": {
+        "description": "최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.\n\n선택한 범위에서 1만 건을 읽어도 한 쪽을 확정할 수 없으면 422 LOG_SEARCH_LIMIT을 반환한다.",
+        "operationId": "ops_logs_v1_ops_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "system",
+                "run",
+                "audit",
+                "request"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minutes",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "enum": [
+                15,
+                60,
+                1440
+              ],
+              "title": "Minutes",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_level",
+            "required": false,
+            "schema": {
+              "default": "DEBUG",
+              "enum": [
+                "DEBUG",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL"
+              ],
+              "title": "Min Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 9,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_GeoLogListData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Ops Logs"
+      }
+    },
     "/v1/ops/overview": {
       "get": {
         "operationId": "ops_overview_v1_ops_overview_get",
@@ -23984,6 +24471,58 @@
           }
         },
         "summary": "Ops Resources"
+      }
+    },
+    "/v1/ops/timeline/{request_id}": {
+      "get": {
+        "description": "Geo에 기록된 요청·호출·로그·동작 최대 500개. HTTP 표본이 하나일 때만 요약한다.",
+        "operationId": "ops_timeline_v1_ops_timeline__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_GeoTimelineData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Ops Timeline"
       }
     },
     "/v1/readyz": {

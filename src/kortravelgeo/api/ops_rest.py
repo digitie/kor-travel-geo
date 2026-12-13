@@ -35,6 +35,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from kortravelcommon.dagster_ops import (
@@ -73,6 +74,7 @@ from kortravelcommon.ops.models import (
     to_kst_iso,
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
+from kortravelcommon.ops.request_id import is_valid_request_id
 from kortravelcommon.ops.resource_snapshot import read_resources
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -90,7 +92,10 @@ from kortravelgeo.api.ops_console import (
     derive_ops_key,
     ops_scopes,
 )
+from kortravelgeo.api.ops_logs import LogQuery, LogSearchLimitError, read_logs, read_timeline
 from kortravelgeo.api.ops_models import (
+    GeoLogListData,
+    GeoTimelineData,
     OpsBackupArtifact,
     OpsCatalogJob,
     OpsCodeLocation,
@@ -140,7 +145,7 @@ __all__ = [
 
 _LOGGER = logging.getLogger(__name__)
 
-OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "overview", "resources")
+OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "logs", "overview", "resources")
 
 GEO_REST_OPERATIONS: Mapping[str, str] = {
     "KtOpsGeoRepository": """
@@ -1023,6 +1028,21 @@ class _OpsRoute(APIRoute):
         return guarded
 
 
+class _LogRoute(_OpsRoute):
+    """공개 API 오류 변환 전에 필터 오류를 ops problem으로 돌려준다."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def validated(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity") from exc
+
+        return validated
+
+
 def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> OpsRest:
     """`{ops}` REST·동작 라우터를 붙인다(인증 실패·오류는 problem+json)."""
     rest = OpsRest(settings, engine)
@@ -1038,6 +1058,47 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         request.state.actor = context.actor
         actor_var.set(context.actor)
         return Caller(actor=context.actor, roles=context.roles, scopes=scopes)
+
+    async def logs_dep(caller: Caller = Depends(caller_dep)) -> None:
+        if not caller.logs:
+            raise OpsHttpError(403, "SCOPE_DENIED", "Forbidden")
+
+    logs = APIRouter(route_class=_LogRoute, dependencies=[Depends(logs_dep)])
+
+    @logs.get("/logs", response_model=OpsEnvelope[GeoLogListData],
+              response_model_exclude_unset=True, responses={403: problem, 422: problem})
+    async def ops_logs(request: Request, response: Response, query: LogQuery = Query()) -> Any:
+        """최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.
+
+        선택한 범위에서 1만 건을 읽어도 한 쪽을 확정할 수 없으면 422 LOG_SEARCH_LIMIT을 반환한다.
+        """
+        started = time.monotonic()
+        response.headers["Cache-Control"] = "no-store"
+        if query.minutes not in (15, 60, 1440):
+            raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
+        try:
+            payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
+        except LogSearchLimitError as exc:
+            raise OpsHttpError(422, "LOG_SEARCH_LIMIT", "Unprocessable Entity") from exc
+        except CursorTampered as exc:
+            raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
+        return {"data": payload, "meta": _meta(request, started, page=page)}
+
+    @logs.get("/timeline/{request_id}", response_model=OpsEnvelope[GeoTimelineData],
+              responses={403: problem, 422: problem})
+    async def ops_timeline(request_id: str, request: Request, response: Response) -> Any:
+        """Geo에 기록된 요청·호출·로그·동작 최대 500개. HTTP 표본이 하나일 때만 요약한다."""
+        started = time.monotonic()
+        response.headers["Cache-Control"] = "no-store"
+        if not is_valid_request_id(request_id):
+            raise OpsHttpError(422, "BAD_REQUEST_ID", "Unprocessable Entity")
+        payload, truncated = await read_timeline(rest.engine, settings.ops_app, request_id)
+        source = _source(settings.ops_app, True)
+        if truncated:
+            source.update(status="stale", reason="TIMELINE_TRUNCATED")
+        return {"data": payload, "meta": _meta(request, started, sources=[source])}
+
+    router.include_router(logs)
 
     @router.get("/resources", response_model=OpsEnvelope[OpsResources], responses={403: problem})
     async def ops_resources(
