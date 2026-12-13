@@ -174,6 +174,10 @@ async def test_metrics_scrape_serves_without_any_db_call() -> None:
     body = response.text
     # The in-process pool gauges are still read on the scrape.
     assert "ktg_pg_pool_size 13.0" in body
+    size = app.state.ops_engine.sync_engine.pool.size()
+    assert f'ktg_ops_pg_pool_size{{pool="ops"}} {size}.0' in body
+    assert 'ktg_ops_pg_pool_overflow{pool="ops"} 0.0' in body
+    assert 'ktg_ops_pg_pool_size{pool="ops_writer"} 0.0' in body
     # DB-backed families are still exposed (from the last refresh), names unchanged.
     for name in ("ktg_cache_entries", "ktg_cache_hits", "ktg_cache_expired_entries"):
         assert f"# TYPE {name} gauge" in body

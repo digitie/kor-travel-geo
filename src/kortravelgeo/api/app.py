@@ -66,6 +66,7 @@ from kortravelgeo.infra.metrics import (
     record_db_metrics_refresh_success,
     refresh_admin_metrics,
     refresh_db_pool_metrics,
+    refresh_ops_pool_metrics,
     refresh_pg_stat_statement_metrics,
     refresh_source_registry_metrics,
     render_prometheus,
@@ -247,6 +248,7 @@ def create_app() -> FastAPI:
         client = cast("AsyncAddressClient | None", getattr(request.app.state, "client", None))
         if client is not None and client.engine is not None:
             refresh_db_pool_metrics(client.engine)
+        refresh_ops_pool_metrics(ops_db, request.app.state.ops_telemetry.engine)
         return Response(render_prometheus(), media_type=PROMETHEUS_CONTENT_TYPE)
 
     return app
