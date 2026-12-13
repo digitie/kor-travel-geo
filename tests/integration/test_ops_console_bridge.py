@@ -54,6 +54,7 @@ class FakeGraphQL:
     async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
         run = self.runs[variables["runId"]]
         if operation == "KtOpsGeoRunTail":
+            assert variables["limit"] == 1000
             return {"logsForRun": {"__typename": "EventConnection",
                                    "events": run["eventConnection"]["events"]}}
         assert operation == "KtOpsGeoRunFinished"
@@ -250,3 +251,28 @@ async def test_dagster_outage_retries_the_cycle_then_records_without_facts(
         status = await conn.scalar(text(
             "SELECT status FROM ops.ops_run_summary WHERE run_id = :r"), {"r": run_id})
     assert status == "SUCCESS"
+
+
+async def test_tail_error_retries_before_recording_failure(engine: AsyncEngine) -> None:
+    from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+    class TransientError(FakeGraphQL):
+        failed = False
+
+        async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+            if operation == "KtOpsGeoRunTail" and not self.failed:
+                self.failed = True
+                return {"logsForRun": {"__typename": "PythonError"}}
+            return await super().execute(operation, variables)
+
+    fake = TransientError()
+    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    run = _failed_run(str(uuid.uuid4()), f"t329_job_{uuid.uuid4().hex[:8]}")
+    with pytest.raises(DagsterUnavailable):
+        await _finish(engine, recorder, fake, run)
+    await _finish(engine, recorder, fake, run)
+    async with engine.connect() as conn:
+        assert await conn.scalar(text(
+            "SELECT s.components ->> 'root_error_class' FROM ops.ops_failure_signature s "
+            "JOIN ops.ops_failure_occurrence o USING (signature) WHERE o.run_id = :r"
+        ), {"r": run["runId"]}) == "ValueError"

@@ -83,7 +83,7 @@ DELIVERY_BACKOFF_MAX = timedelta(hours=1)
 TELEGRAM_CHANNEL = "telegram"
 #: 끝난 run의 마지막 이벤트 몇 개를 읽는다(실패 이벤트는 끝에 있다). 다른 이벤트는
 #: `__typename`만이라 응답이 작다.
-TAIL_EVENTS = 2000
+TAIL_EVENTS = 1000  # Dagster logsForRun 요청당 상한. 커서 되감기 폭도 함께 맞춘다.
 UNAVAILABLE_RETRIES = 3
 
 GEO_OPERATIONS: Mapping[str, str] = {
@@ -357,14 +357,19 @@ class FailureRecorder:
             text("SELECT log_cursor FROM ops.ops_bridge_run WHERE run_id = :r"), {"r": run.run_id}
         )
         data = await self.graphql.execute("KtOpsGeoRunFinished", {"runId": run.run_id})
+        node = data.get("runOrError")
+        if not isinstance(node, dict) or node.get("__typename") != "Run":
+            raise DagsterUnavailable("RUN_DETAILS_UNAVAILABLE")
         tail = await self.graphql.execute(
             "KtOpsGeoRunTail",
             {"runId": run.run_id, "afterCursor": _overlap_cursor(cursor, TAIL_EVENTS),
              "limit": TAIL_EVENTS},
         )
-        node = data.get("runOrError")
-        if isinstance(node, dict) and node.get("__typename") == "Run":
-            node["eventConnection"] = {"events": (tail.get("logsForRun") or {}).get("events") or []}
+        connection = tail.get("logsForRun")
+        if (not isinstance(connection, dict) or connection.get("__typename") != "EventConnection"
+                or not isinstance(connection.get("events"), list)):
+            raise DagsterUnavailable("RUN_TAIL_UNAVAILABLE")
+        node["eventConnection"] = {"events": connection["events"]}
         return data
 
     async def __call__(self, conn: AsyncConnection, run: BridgeRun) -> None:
