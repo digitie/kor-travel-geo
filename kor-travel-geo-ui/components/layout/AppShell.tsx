@@ -15,6 +15,7 @@ import {
   Cpu,
   LayoutDashboard,
   ListChecks,
+  Logs,
   LogOut,
   MapPinned,
   ScrollText,
@@ -31,6 +32,7 @@ import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import {
   ADMIN_NAV_GROUPS,
   ADMIN_PAGES,
+  isViewerPage,
   DEBUG_PAGES,
   GEO_ADMIN_AREA,
   pageMetaForPath,
@@ -50,6 +52,7 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   opsSchedules: CalendarClock,
   opsDatasets: Hourglass,
   opsResources: Cpu,
+  opsLogs: Logs,
   opsHistory: ScrollText,
   opsLoadLogs: ScrollText,
   tables: Database,
@@ -132,11 +135,11 @@ function GeoMenuLink({ children, className, ...props }: AppMenuLinkProps) {
   );
 }
 
-const MENU_WITHOUT_METRICS = COMMON_MENU_GROUPS.map(group => ({
-  ...group, items: group.items.filter(item => item.href !== ADMIN_PAGES.opsResources.path)
+const VIEWER_MENU = COMMON_MENU_GROUPS.map(group => ({
+  ...group, items: group.items.filter(item => isViewerPage(item.href))
 })).filter(group => group.items.length > 0);
 
-export function AppShell({ children, metrics = true }: { children: ReactNode; metrics?: boolean }) {
+export function AppShell({ children, logsAndMetrics }: { children: ReactNode; logsAndMetrics: boolean }) {
   const pathname = usePathname() ?? "/";
   // 가장 긴 경로 일치로 서버 첫 렌더 제목과 현재 메뉴를 함께 정한다.
   const activeHref = navHrefs
@@ -177,7 +180,7 @@ export function AppShell({ children, metrics = true }: { children: ReactNode; me
       menu={
         <AppMenu
           selection="solid"
-          groups={metrics ? COMMON_MENU_GROUPS : MENU_WITHOUT_METRICS}
+          groups={logsAndMetrics ? COMMON_MENU_GROUPS : VIEWER_MENU}
           activeItemId={activeHref ?? null}
           pathname={pathname}
           label="주요 메뉴"

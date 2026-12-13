@@ -8,6 +8,7 @@ export const OPS_PATHS = {
   failures: "/admin/ops/failures",
   schedules: "/admin/ops/schedules",
   resources: "/admin/ops/resources",
+  logs: "/admin/ops/logs",
   datasets: "/admin/ops/datasets",
   history: "/admin/ops/x/history"
 } as const;

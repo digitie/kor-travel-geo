@@ -91,7 +91,7 @@ export function sessionHasAnyRole(sessionRoles: readonly string[], required: rea
   return required.some((role) => held.has(role));
 }
 
-/** API ops_scopes 의 metrics 권한과 일치시킨다. */
-export function canReadMetrics(roles: readonly string[] | null) {
+/** API ops_scopes는 같은 역할 집합에 ops:logs와 ops:metrics를 함께 부여한다. */
+export function canReadLogsAndMetrics(roles: readonly string[] | null) {
   return roles !== null && sessionHasAnyRole(roles, ["source_file_manager", "rebuild_operator", "destructive_admin"]);
 }

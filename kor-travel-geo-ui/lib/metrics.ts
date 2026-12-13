@@ -52,6 +52,7 @@ const WEB_VITAL_STATIC_ROUTES = new Set([
   "/admin/ops/dagster",
   "/admin/ops/datasets",
   "/admin/ops/resources",
+  "/admin/ops/logs",
   "/admin/ops/failures",
   "/admin/ops/schedules",
   "/admin/ops/x/history",
@@ -243,7 +244,10 @@ export function recordWebVital(input: {
 }
 
 export function backendRouteForMetrics(pathSegments: string[]): string {
-  return normalizeMetricRoute(`/${pathSegments.join("/")}`);
+  // UUID 외에 26자 ULID도 요청마다 달라지므로 지표 라벨에 남기지 않는다.
+  const route = `/${pathSegments.join("/")}`;
+  if (route.startsWith("/v1/ops/timeline/")) return "/v1/ops/timeline/:id";
+  return normalizeMetricRoute(route);
 }
 
 export function normalizeMetricRoute(path: string): string {

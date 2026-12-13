@@ -19,6 +19,7 @@ export type AdminPageKey =
   | "opsSchedules"
   | "opsResources"
   | "opsDatasets"
+  | "opsLogs"
   | "opsHistory"
   | "opsLoadLogs"
   | "tables"
@@ -105,6 +106,12 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     title: opsNavLabel("datasets"),
     description: "갱신 주기 · SLA · 연속 실패"
   },
+  opsLogs: {
+    key: "opsLogs",
+    path: OPS_PATHS.logs,
+    title: opsNavLabel("logs"),
+    description: "시스템 · 실행 · 감사 · 요청 로그와 요청별 처리 흐름"
+  },
   // 앱 확장 칸(/ops/x/<section>) — geo 운영 메타데이터.
   opsHistory: {
     key: "opsHistory",
@@ -154,7 +161,7 @@ export interface AdminNavGroup {
 const extensions: AdminPageKey[] = ["sourceFiles", "opsHistory", "opsLoadLogs", "cache"];
 const byPath = new Map(Object.values(ADMIN_PAGES).map(page => [page.path, page.key]));
 const opsGroups = opsMenuGroups({
-  capabilities: ["overview", "dagster", "failures", "datasets", "resources"],
+  capabilities: ["overview", "dagster", "failures", "datasets", "resources", "logs"],
   routes: OPS_PATHS,
   extensions: extensions.map(id => {
     const page = ADMIN_PAGES[id];
@@ -164,14 +171,19 @@ const opsGroups = opsMenuGroups({
 
 // 공용 순서와 화면명을 관리 홈·레일·서랍에서 함께 사용한다.
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
-  ...opsGroups.map(group => ({
-    title: group.label!,
-    keys: group.items.map(item => byPath.get(item.href!)!)
-  })),
+  ...opsGroups.map(group => {
+    const keys = group.items.map(item => byPath.get(item.href!)!);
+    if (group.id === "ops-monitoring") keys.push("tables");
+    return { title: group.label!, keys };
+  }),
   { title: "데이터 관리", keys: ["files", "consistency"] },
-  { title: "모니터링", keys: ["tables"] },
   { title: "시스템", keys: ["backups", "settings"] }
 ];
+
+/** 조회 전용 세션에서도 테이블 통계와 앱 확장 메뉴는 유지한다. */
+export function isViewerPage(href: string): boolean {
+  return href !== OPS_PATHS.resources && href !== OPS_PATHS.logs;
+}
 
 /** 관리자 셸 상단 바의 영역 이름. 제목은 "Geocoder Admin UI - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */
 export const GEO_ADMIN_AREA = "Geocoder Admin UI";
