@@ -90,3 +90,8 @@ export function sessionHasAnyRole(sessionRoles: readonly string[], required: rea
   const held = new Set(sessionRoles);
   return required.some((role) => held.has(role));
 }
+
+/** API ops_scopes 의 metrics 권한과 일치시킨다. */
+export function canReadMetrics(roles: readonly string[] | null) {
+  return roles !== null && sessionHasAnyRole(roles, ["source_file_manager", "rebuild_operator", "destructive_admin"]);
+}

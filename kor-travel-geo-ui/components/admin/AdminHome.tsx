@@ -1,5 +1,8 @@
 "use client";
 
+import { useAdminRuntime } from "@/lib/admin-runtime";
+import { canReadMetrics } from "@/lib/roles";
+
 import {
   Activity,
   Archive,
@@ -65,10 +68,14 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
  * 카드에 "확인 불가"만 표시한다.
  */
 export function AdminHome() {
+  const { sessionRoles } = useAdminRuntime();
+  const groups = ADMIN_NAV_GROUPS.map(group => ({
+    ...group, keys: group.keys.filter(key => key !== "opsResources" || canReadMetrics(sessionRoles))
+  })).filter(group => group.keys.length > 0);
   return (
     <div className="admin-home">
       <StatusStrip />
-      {ADMIN_NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <Panel className="admin-nav-panel" key={group.title} title={group.title}>
           <ul className="m-0 grid grid-cols-1 list-none gap-1 p-0 md:grid-cols-2">
             {group.keys.map((key) => {

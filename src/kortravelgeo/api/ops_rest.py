@@ -1078,9 +1078,12 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             data = await rest.gql("KtOpsGeoRuns", {
                 "filter": {"statuses": sorted(_ACTIVE), "tags": [rest.repository_tag]},
                 "limit": 500})
+            result = data.get("runsOrError") or {}
+            if result.get("__typename") != "Runs" or not isinstance(result.get("results"), list):
+                raise DagsterUnavailable("runs query failed")
             now = time.time()
             running, stalled = [], []
-            for node in (data.get("runsOrError") or {}).get("results") or []:
+            for node in result["results"]:
                 if (node.get("repositoryOrigin") or {}).get("repositoryLocationName") != (
                     rest.location
                 ):

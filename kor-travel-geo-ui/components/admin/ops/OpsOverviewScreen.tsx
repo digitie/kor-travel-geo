@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { OpsDashboard, OpsOverview, type OpsMeta, type OpsOverviewData, type OpsOverviewLinks } from "@kor-travel/ui/ops";
+import { OpsDashboard, OpsOverview, redactText, type OpsMeta, type OpsOverviewData, type OpsOverviewLinks } from "@kor-travel/ui/ops";
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
 import { opsErrorText, opsGet } from "@/lib/ops/api";
@@ -92,7 +92,7 @@ function GeoOverview({ data, meta }: { data: OpsOverviewData; meta: OpsMeta }) {
         failureLabel={failures ? "열린 실패 서명 " + failures.count + "건 · 최근 5건" : "열린 실패 서명"}
         failuresHref={OPS_PATHS.failures}
         failures={failures?.items.map(item => ({
-          id: item.signature, job: item.job_keys.join(", ") || "—", at: item.last_seen_at,
+          id: item.signature, job: [...item.job_keys, redactText(item.signature)].join(" · "), at: item.last_seen_at,
           reason: item.signature, repeats: item.count_24h + "회 / 24시간",
           href: opsSignatureHref(item.signature), status: geoOpsStatusRegistry.get("alert", item.state)
         })) ?? null}

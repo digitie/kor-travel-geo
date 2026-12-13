@@ -276,7 +276,10 @@ describe("Geo 운영 개요", () => {
             count: 2,
             items: [{ ...run, status: "STARTED" }, { ...run, run_id: "r2", status: "QUEUED" }]
           },
-          open_signatures: { count: 0, items: [] },
+          open_signatures: { count: 1, items: [{
+            signature: "FAILURE:load:Timeout", job_keys: ["geo:load"], count_24h: 2,
+            last_seen_at: META.generated_at, state: "open"
+          }] },
           sla_exceeded_datasets: { count: 0, items: [] }
         },
         meta: { ...META, sources: [{ name: "dagster", status: "ok", checked_at: META.generated_at }] }
@@ -286,6 +289,7 @@ describe("Geo 운영 개요", () => {
     const table = await screen.findByRole("table", { name: "활성 실행" });
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(screen.queryByRole("group", { name: "앱 범위" })).toBeNull();
+    expect(screen.getByRole("link", { name: /geo:load · FAILURE:load:Timeout/ })).toBeInTheDocument();
     expect(screen.queryByText("24시간 실패")).toBeNull();
     expect(screen.getByText("실행 중").parentElement).toHaveTextContent("실행 중1");
     expect(screen.getByText("대기열").parentElement).toHaveTextContent("대기열1");

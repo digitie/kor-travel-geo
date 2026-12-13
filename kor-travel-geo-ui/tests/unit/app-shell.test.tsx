@@ -40,6 +40,13 @@ describe("AppShell — Common AdminShell 연결", () => {
     vi.unstubAllGlobals();
   });
 
+  it("조회 전용이면 자원 메뉴를 숨기고 확장 페이지는 가장 긴 경로로 구분한다", () => {
+    pathname.current = "/admin/ops/x/history";
+    render(<AppShell metrics={false}><PageHeader title="운영 이력" /></AppShell>);
+    expect(screen.queryByRole("link", { name: "자원·실시간 지표" })).toBeNull();
+    expect(screen.getAllByText("앱 확장 칸")).toHaveLength(2);
+  });
+
   it("단일 주요 메뉴에 map과 같은 순서로 그룹을 렌더한다(개요 → 공통 운영 메뉴 → 기능 그룹 → 조회·진단)", () => {
     renderShell();
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
