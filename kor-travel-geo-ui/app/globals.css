@@ -2694,3 +2694,9 @@ body {
 .dagster-op-log { max-height: 24rem; overflow: auto; }
 .dagster-op-log-table { min-width: 48rem; }
 .dagster-op-log-table th:last-child, .dagster-op-log-table td:last-child { min-width: 20rem; }
+
+/* 닫히는 중 데스크톱으로 전환하면 lg:hidden이 종료 이벤트를 끊어 본문이 aria-hidden으로 남는다. */
+[data-slot="admin-shell-drawer"][data-state="closed"],
+[data-slot="admin-shell-drawer-overlay"][data-state="closed"] {
+  animation: none;
+}

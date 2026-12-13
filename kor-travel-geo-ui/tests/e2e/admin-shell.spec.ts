@@ -256,3 +256,16 @@ test.describe("버튼 테두리(FS-7.8) — 변형별 상태", () => {
     expect([focused.outlineStyle, focused.outlineWidth, focused.outlineOffset]).toEqual(["solid", "2px", "2px"]);
   });
 });
+
+test("모바일 메뉴를 닫는 즉시 데스크톱으로 전환해도 메뉴와 본문을 사용할 수 있다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(ADMIN_PAGES.home.path);
+  await page.getByRole("button", { name: "메뉴 열기" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator('[data-slot="admin-shell-drawer"]')).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeVisible();
+  await page.getByRole("button", { name: "좌측 메뉴 접기" }).click();
+  await expect(page.getByRole("link", { name: "GA — Geocoder Admin UI 관리 홈", exact: true })).toHaveText("GA");
+});
