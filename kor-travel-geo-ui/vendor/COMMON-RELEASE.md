@@ -1,3 +1,10 @@
+# Common 자원 화면 배포본
+
+- UI 0.2.15와 tokens 0.1.16의 제작 커밋은 `4afdeb4c59e9a380c3f59dabbb6940a02ea2bfbf`다.
+- 카탈로그와 정책은 `29f83d06f6b0aae8974d3d051ba639f9f95fc2b6`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49080515305)의 산출물 16661574042를 SHA256SUMS와 대조했다.
+
+## 이전 판
+
 # Common 정본 산출물 채택
 
 - Python 0.1.0.dev12 제작 커밋은 60630ba77514cca51330f52975485543ae51abc1다.

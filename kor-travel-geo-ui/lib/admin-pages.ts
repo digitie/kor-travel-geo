@@ -14,6 +14,7 @@ export type AdminPageKey =
   | "opsDagster"
   | "opsFailures"
   | "opsSchedules"
+  | "opsResources"
   | "opsDatasets"
   | "opsHistory"
   | "opsLoadLogs"
@@ -89,6 +90,12 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     title: "스케줄·센서",
     description: "켜기·끄기 · 코드 기본값과 다른 상태 · tick 지연"
   },
+  opsResources: {
+    key: "opsResources",
+    path: "/admin/ops/resources",
+    title: "자원 현황",
+    description: "호스트 · 컨테이너 · 공유 실행 대기열 · PostgreSQL"
+  },
   opsDatasets: {
     key: "opsDatasets",
     path: "/admin/ops/datasets",
@@ -159,6 +166,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       "opsFailures",
       "opsSchedules",
       "opsDatasets",
+      "opsResources",
       "sourceFiles",
       "opsHistory",
       "opsLoadLogs",

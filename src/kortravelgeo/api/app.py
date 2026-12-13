@@ -101,7 +101,9 @@ _LOGGER = logging.getLogger(__name__)
 _PERFORMANCE_LOGGER = logging.getLogger("kortravelgeo.api.performance")
 _ADMISSION_RETRY_AFTER_SECONDS = "1"
 _CLIENT_CLOSED_STATUS_CODE = 499
-_CLIENT_DISCONNECT_CANCEL_PREFIXES = ("/v1/address/", "/v2/")
+_CLIENT_DISCONNECT_CANCEL_PREFIXES = (
+    "/v1/address/", "/v2/", "/v1/ops/resources",
+)
 
 
 @asynccontextmanager

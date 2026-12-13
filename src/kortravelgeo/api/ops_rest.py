@@ -69,9 +69,11 @@ from kortravelcommon.ops.models import (
     OpsAllowedAction,
     OpsEnvelope,
     OpsProblem,
+    OpsResources,
     to_kst_iso,
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
+from kortravelcommon.ops.resource_snapshot import read_resources
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -83,6 +85,7 @@ from kortravelgeo.api.ops_console import (
     LEDGER,
     OPS_PREFIX,
     SCOPE_LOGS,
+    SCOPE_METRICS,
     SCOPE_READ,
     derive_ops_key,
     ops_scopes,
@@ -137,7 +140,7 @@ __all__ = [
 
 _LOGGER = logging.getLogger(__name__)
 
-OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "overview")
+OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "overview", "resources")
 
 GEO_REST_OPERATIONS: Mapping[str, str] = {
     "KtOpsGeoRepository": """
@@ -460,6 +463,7 @@ class OpsRest:
         self.actions = GeoActionStore(
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
+        self._resource_http: httpx.AsyncClient | None = None
         self._http: httpx.AsyncClient | None = None
         #: `unknown` 재확인 간격 기록(actor:action_id → monotonic) — 크기 상한 있는 LRU.
         self.probe_memo: OrderedDict[str, float] = OrderedDict()
@@ -489,7 +493,15 @@ class OpsRest:
         response.raise_for_status()
         return cast("dict[str, Any]", response.json())
 
+    def resource_client(self) -> httpx.AsyncClient:
+        if self._resource_http is None:
+            self._resource_http = httpx.AsyncClient(trust_env=False, follow_redirects=False)
+        return self._resource_http
+
     async def aclose(self) -> None:
+        if self._resource_http is not None:
+            await self._resource_http.aclose()
+            self._resource_http = None
         if self._http is not None:
             await self._http.aclose()
             self._http = None
@@ -1026,6 +1038,34 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         request.state.actor = context.actor
         actor_var.set(context.actor)
         return Caller(actor=context.actor, roles=context.roles, scopes=scopes)
+
+    @router.get("/resources", response_model=OpsEnvelope[OpsResources], responses={403: problem})
+    async def ops_resources(
+        request: Request, response: Response, caller: Caller = Depends(caller_dep),
+    ) -> Any:
+        if SCOPE_METRICS not in caller.scopes:
+            raise OpsHttpError(403, "METRICS_DENIED", "Forbidden")
+        started = time.monotonic()
+        response.headers["Cache-Control"] = "no-store"
+        targets = tuple(
+            ("odroid", name.strip()) for name in rest.settings.ops_resource_containers.split(",")
+            if name.strip()
+        )
+        try:
+            dagster = _dagster_urls(rest.settings).graphql_url.removesuffix("/graphql")
+        except ValueError:
+            dagster = ""  # 잘못된 주소는 공용 수집기에서 해당 원천만 비가용 처리한다.
+        payload, sources = await read_resources(
+            rest.engine, rest.resource_client(),
+            prometheus_url=rest.settings.ops_prometheus_url, dagster_url=dagster,
+            container_targets=targets,
+            shared_network_targets=targets if rest.settings.ops_host_network else (),
+            mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
+            psi_unsupported_hosts=("odroid",),  # 해당 호스트 커널은 PSI를 제공하지 않는다.
+        )
+        return {"data": payload, "meta": _meta(
+            request, started, sources=[source.model_dump() for source in sources],
+        )}
 
     @router.get("/overview", response_model=OpsEnvelope[OpsOverviewData], responses={403: problem})
     async def ops_overview(request: Request, caller: Caller = Depends(caller_dep)) -> Any:

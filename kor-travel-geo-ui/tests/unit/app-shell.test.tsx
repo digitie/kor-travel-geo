@@ -60,12 +60,13 @@ describe("AppShell — Common AdminShell 연결", () => {
     const links = within(nav).getAllByRole("link");
     const labels = links.map((link) => link.getAttribute("aria-label"));
     const start = labels.indexOf("운영 개요");
-    expect(labels.slice(start, start + 9)).toEqual([
+    expect(labels.slice(start, start + 10)).toEqual([
       "운영 개요",
       "Dagster 카탈로그",
       "실패 알림",
       "스케줄·센서",
       "데이터셋 신선도",
+      "자원 현황",
       "원천 파일",
       "운영 이력",
       "적재 작업 로그",
