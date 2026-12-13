@@ -114,3 +114,10 @@ codegraph sync && codegraph status
 - **Windows 네이티브 git 주의**: WSL에서 생성된 worktree는 `.git` 포인터가 `/mnt/f/...` 경로라
   Windows git이 인식하지 못할 수 있다. `git -C <main-repo> worktree repair <worktree>`로
   Windows 경로(`F:/...`)로 복구한다(다른 worktree에서 같은 증상이 보이면 동일 명령).
+
+## 작업 기록과 인계
+
+[작업 기록 규칙](docs/journal-guide.md)에 따라 먼저 `python3 scripts/assemble_fragments.py --print journal`과
+`docs/resume.md`를 함께 읽는다. 일반 PR은 `docs/journal.d/<브랜치>.md`에 새 조각을 추가한다.
+브랜치의 `/`는 `-`로 바꾸고 후속 작업은 `- 다음:`에 쓴다. `docs/journal.md`는 접기 PR에서만,
+`docs/resume.md`는 접기 또는 소유자 우선순위 변경 때만 갱신한다.

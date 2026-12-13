@@ -7,6 +7,19 @@ on:
   workflow_dispatch:
 
 jobs:
+  journal:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/assemble_fragments.py --check
+      - if: github.event_name == 'pull_request'
+        run: python3 scripts/check_fragment_policy.py "${{ github.event.pull_request.base.sha }}"
+
   common-policy:
     permissions:
       contents: read

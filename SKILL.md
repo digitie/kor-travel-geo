@@ -138,8 +138,15 @@ src/kortravelgeo/
 - [ ] `pytest -q` 통과
 - [ ] `ruff check .` / `mypy` / `lint-imports` 통과
 - [ ] 프론트엔드 작업이면 `kor-travel-geo-ui`에서 `npm run doctor` 실행 후 경고를 수정하고 재실행
-- [ ] `docs/journal.md`에 작업 항목 추가 (역시간순)
-- [ ] `docs/resume.md`의 진척도 갱신
+- [ ] `docs/journal.d/<브랜치>.md` 새 조각 추가
+- [ ] 후속 작업은 조각의 `- 다음:` 줄에 기록
 - [ ] 의사결정이 있었다면 `docs/adr/`에 ADR 추가 + `docs/adr/README.md` 색인 갱신
 - [ ] 사용자 가시 변경이면 `CHANGELOG.md` 갱신
 - [ ] DTO/스키마 변경이면 `scripts/export_openapi.py` 재실행 → 프론트엔드 `gen:types`
+
+## 작업 기록과 인계
+
+[작업 기록 규칙](docs/journal-guide.md)에 따라 먼저 `python3 scripts/assemble_fragments.py --print journal`과
+`docs/resume.md`를 함께 읽는다. 일반 PR은 `docs/journal.d/<브랜치>.md`에 새 조각을 추가한다.
+브랜치의 `/`는 `-`로 바꾸고 후속 작업은 `- 다음:`에 쓴다. `docs/journal.md`는 접기 PR에서만,
+`docs/resume.md`는 접기 또는 소유자 우선순위 변경 때만 갱신한다.
