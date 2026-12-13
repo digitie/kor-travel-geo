@@ -63,8 +63,11 @@
 
 ## 4. common 핀
 
-- Python `kor-travel-common` **0.1.0.dev10** (`f874eaff1dcfaf83de19c7a1f7668450ad0258bf`). API는 `ops`,
+- Python `kor-travel-common` **0.1.0.dev11** (`1f839239affa23217bfd9f0f0a19d1cb9b542fa3`). API는 `ops`,
   Dagster 코드 서버는 `dagster,grpc-health` extras를 사용한다.
+- Common #133의 기록 큐 종료 제한을 포함한다. Geo는 자체 실패 서명·발생·Telegram 전달 표를 이미 사용한다.
+  Common #134의 신규 설치 DDL은 같은 이름의 표에 다른 열을 요구하므로 실행하지 않는다.
+  브리지에서 `failure_app_prefixes`를 지정하지 않고 기존 종료 콜백을 유지한다.
 - 프런트엔드 패키지와 정책 버전은 [정본 산출물 기록](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)을 따른다.
 
 ## 5. Manager env (`ktdctl ops-console env geo`가 렌더)
