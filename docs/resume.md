@@ -1,3 +1,7 @@
+## 2026-12-13 — Geocoder Admin UI 브랜딩
+
+관리 화면 제목과 메뉴 이름을 Geocoder Admin UI로 통일했다. [상세](journal.md)
+
 ## 2026-12-13 — T-329 Geo 운영 콘솔 DB 권한 분리
 
 #677 CI와 두 리뷰를 통과했고 Odroid에서 세 이미지를 교체했다. Manager #700의 런타임 역할로 운영 콘솔 REST·WebSocket을 접속시키는 선택 설정과 migration을 추가했다. 서빙·정비 역할 분리는 별도 과제다. [상세](ops-console-adoption-guide.md)

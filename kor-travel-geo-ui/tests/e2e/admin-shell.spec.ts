@@ -5,7 +5,7 @@ import { twMerge } from "tailwind-merge";
 import { ADMIN_PAGES, DEBUG_PAGES, adminPageHeading } from "../../lib/admin-pages";
 
 // @kor-travel/ui 0.2.3 AdminShell 위의 Geo 계약(소유자 요구 2026-11-19). 셸·drawer 자체는 #645와
-// navigation.spec이 다룬다. 여기서는 (1) 모든 페이지 맨 위 한 줄에 "지오 - 페이지" 제목과 작은 설명만 있고
+// navigation.spec이 다룬다. 여기서는 (1) 모든 페이지 맨 위 한 줄에 "Geocoder Admin UI - 페이지" 제목과 작은 설명만 있고
 // 앱 설명이 없는지, (2) 버튼 테두리가 상태에 따라 굵어지거나 이중이 되지 않는지(FS-7.8)를 PC·모바일에서 본다.
 
 const VIEWPORTS = [
@@ -36,6 +36,7 @@ async function topBarMetrics(page: Page) {
     return {
       headerHeight: headerBox?.height ?? 0,
       headingLines: heading ? Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight)) : 0,
+      titleOverflow: heading ? heading.scrollWidth - heading.clientWidth : 0,
       headingText: heading?.textContent ?? "",
       descriptionText: description?.textContent ?? "",
       descriptionFontSize: description ? parseFloat(getComputedStyle(description).fontSize) : 0,
@@ -55,7 +56,7 @@ async function topBarMetrics(page: Page) {
 
 test.describe("AdminShell — 상단 바 한 줄 제목", () => {
   for (const viewport of VIEWPORTS) {
-    test(`${viewport.name}: 모든 페이지가 "지오 - 페이지" 한 줄 제목과 작은 설명을 갖는다`, async ({ page }) => {
+    test(`${viewport.name}: 모든 페이지가 "Geocoder Admin UI - 페이지" 한 줄 제목과 작은 설명을 갖는다`, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       for (const target of PAGES) {
@@ -64,6 +65,9 @@ test.describe("AdminShell — 상단 바 한 줄 제목", () => {
         await expect(page.getByRole("heading", { level: 1, exact: true, name: expected })).toBeVisible();
         await expect(page).toHaveTitle(expected);
         const metrics = await topBarMetrics(page);
+        if (target.path.startsWith("/admin/ops")) {
+          expect(metrics.titleOverflow, target.path).toBeLessThanOrEqual(0);
+        }
         expect(metrics.h1Count, target.path).toBe(1);
         expect(metrics.headingLines, target.path).toBe(1);
         expect(metrics.headerHeight, target.path).toBeLessThanOrEqual(56);
@@ -71,8 +75,6 @@ test.describe("AdminShell — 상단 바 한 줄 제목", () => {
         expect(metrics.descriptionFontSize, target.path).toBeLessThan(metrics.headingFontSize);
         expect(metrics.sameLine, target.path).toBe(true);
         expect(metrics.headerOverflow, `${target.path}: 상단 바가 가로로 넘치지 않는다`).toBeLessThanOrEqual(0);
-        // 앱 설명 문구(옛 워드마크 "Geocoder Admin UI")는 셸 어디에도 없다.
-        await expect(page.locator('[data-slot="admin-shell"]')).not.toContainText("Admin UI");
       }
     });
   }
@@ -257,4 +259,17 @@ test.describe("버튼 테두리(FS-7.8) — 변형별 상태", () => {
     expect(focused.border).toEqual(rest.border);
     expect([focused.outlineStyle, focused.outlineWidth, focused.outlineOffset]).toEqual(["solid", "2px", "2px"]);
   });
+});
+
+test("모바일 메뉴를 닫는 즉시 데스크톱으로 전환해도 메뉴와 본문을 사용할 수 있다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(ADMIN_PAGES.home.path);
+  await page.getByRole("button", { name: "메뉴 열기" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator('[data-slot="admin-shell-drawer"]')).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeVisible();
+  await page.getByRole("button", { name: "좌측 메뉴 접기" }).click();
+  await expect(page.getByRole("link", { name: "GA — Geocoder Admin UI 관리 홈", exact: true })).toHaveText("GA");
 });

@@ -13,7 +13,7 @@ import {
 // These drive the real UI against the real backend. They navigate and switch tabs only; they
 // do not submit forms or click destructive/action buttons.
 //
-// 상단 바 h1("지오 - 페이지")은 lib/admin-pages.ts(ADMIN_PAGES)와 단일 소스로 동기화한다.
+// 상단 바 h1("Geocoder Admin UI - 페이지")은 lib/admin-pages.ts(ADMIN_PAGES)와 단일 소스로 동기화한다.
 
 async function gotoAdmin(page: import("@playwright/test").Page, path: string, heading: string) {
   await page.goto(path);

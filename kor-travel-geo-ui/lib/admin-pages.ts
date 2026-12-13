@@ -99,8 +99,8 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
   opsHistory: {
     key: "opsHistory",
     path: "/admin/ops/x/history",
-    title: "운영 이력·릴리스·스냅샷·유지보수 창",
-    description: "릴리스 · 스냅샷 · 감사 이력과 성능 요약"
+    title: "운영 이력",
+    description: "릴리스 · 스냅샷 · 유지보수 창 · 감사 이력과 성능 요약"
   },
   opsLoadLogs: {
     key: "opsLoadLogs",
@@ -169,8 +169,8 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   { title: "시스템", keys: ["backups", "settings"] }
 ];
 
-/** 관리자 셸 상단 바의 영역 이름. 제목은 "지오 - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */
-export const GEO_ADMIN_AREA = "지오";
+/** 관리자 셸 상단 바의 영역 이름. 제목은 "Geocoder Admin UI - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */
+export const GEO_ADMIN_AREA = "Geocoder Admin UI";
 
 /**
  * 상단 바 h1과 document.title의 문자열. `@kor-travel/ui`의 `formatAdminTitle(GEO_ADMIN_AREA, title)`과
