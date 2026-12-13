@@ -99,8 +99,8 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
   opsHistory: {
     key: "opsHistory",
     path: "/admin/ops/x/history",
-    title: "운영 이력·릴리스·스냅샷·유지보수 창",
-    description: "릴리스 · 스냅샷 · 감사 이력과 성능 요약"
+    title: "운영 이력",
+    description: "릴리스 · 스냅샷 · 유지보수 창 · 감사 이력과 성능 요약"
   },
   opsLoadLogs: {
     key: "opsLoadLogs",
