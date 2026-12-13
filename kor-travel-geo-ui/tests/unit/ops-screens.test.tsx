@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DagsterCatalogScreen } from "@/components/admin/ops/DagsterCatalogScreen";
+import { OpsOverviewScreen } from "@/components/admin/ops/OpsOverviewScreen";
 import { FailureInboxScreen } from "@/components/admin/ops/FailureInboxScreen";
 import { RunDetailScreen } from "@/components/admin/ops/RunDetailScreen";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
@@ -261,5 +262,41 @@ describe("실시간 채널 연결", () => {
     const ticketCall = fetchMock.mock.calls.find(([url]) => String(url) === "/api/proxy/v1/ops/live/ticket");
     expect((ticketCall?.[1] as RequestInit).method).toBe("POST");
     unmount();
+  });
+});
+
+describe("Geo 운영 개요", () => {
+  it("단일 앱만 표시하고 대기·진행·열린 서명을 구분한다", async () => {
+    const run = { run_id: "r1", job_key: "geo:load", started_at: META.generated_at, elapsed_ms: 1500 };
+    routeFetch({
+      "/api/proxy/v1/ops/overview": {
+        data: {
+          provided: ["running_runs", "open_signatures", "sla_exceeded_datasets"],
+          running_runs: {
+            count: 2,
+            items: [{ ...run, status: "STARTED" }, { ...run, run_id: "r2", status: "QUEUED" }]
+          },
+          open_signatures: { count: 1, items: [{
+            signature: "FAILURE:load:Timeout", job_keys: ["geo:load"], count_24h: 2,
+            last_seen_at: META.generated_at, state: "open"
+          }] },
+          sla_exceeded_datasets: { count: 0, items: [] }
+        },
+        meta: { ...META, sources: [{ name: "dagster", status: "ok", checked_at: META.generated_at }] }
+      }
+    });
+    render(<OpsOverviewScreen />, { wrapper: wrapper() });
+    const table = await screen.findByRole("table", { name: "활성 실행" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(screen.queryByRole("group", { name: "앱 범위" })).toBeNull();
+    expect(screen.getByRole("link", { name: /geo:load · FAILURE:load:Timeout/ })).toBeInTheDocument();
+    expect(screen.queryByText("24시간 실패")).toBeNull();
+    expect(screen.getByText("실행 중").parentElement).toHaveTextContent("실행 중1");
+    expect(screen.getByText("대기열").parentElement).toHaveTextContent("대기열1");
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "r2" } });
+    fireEvent.submit(screen.getByRole("search"));
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByRole("link")).toHaveAttribute("href", "/admin/ops/dagster/runs/r2");
   });
 });

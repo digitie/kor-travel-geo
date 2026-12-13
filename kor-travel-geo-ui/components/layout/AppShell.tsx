@@ -67,6 +67,14 @@ const NAV_GROUPS: NavGroup[] = [
     group: null,
     items: [{ href: ADMIN_PAGES.home.path, label: ADMIN_PAGES.home.title, icon: LayoutDashboard }]
   },
+  ...ADMIN_NAV_GROUPS.map((group) => ({
+    group: group.title,
+    items: group.keys.map((key) => ({
+      href: ADMIN_PAGES[key].path,
+      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
+      icon: adminIcons[key]
+    }))
+  })),
   {
     group: "조회·진단",
     items: [
@@ -75,15 +83,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: DEBUG_PAGES.normalize.path, label: DEBUG_PAGES.normalize.title, icon: Braces },
       { href: DEBUG_PAGES.explain.path, label: DEBUG_PAGES.explain.title, icon: TerminalSquare }
     ]
-  },
-  ...ADMIN_NAV_GROUPS.map((group) => ({
-    group: group.title,
-    items: group.keys.map((key) => ({
-      href: ADMIN_PAGES[key].path,
-      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
-      icon: adminIcons[key]
-    }))
-  }))
+  }
 ];
 
 const COMMON_MENU_GROUPS = NAV_GROUPS.map((group) => ({
@@ -132,7 +132,11 @@ function GeoMenuLink({ children, className, ...props }: AppMenuLinkProps) {
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+const MENU_WITHOUT_METRICS = COMMON_MENU_GROUPS.map(group => ({
+  ...group, items: group.items.filter(item => item.href !== ADMIN_PAGES.opsResources.path)
+})).filter(group => group.items.length > 0);
+
+export function AppShell({ children, metrics = true }: { children: ReactNode; metrics?: boolean }) {
   const pathname = usePathname() ?? "/";
   // 가장 긴 경로 일치로 서버 첫 렌더 제목과 현재 메뉴를 함께 정한다.
   const activeHref = navHrefs
@@ -172,7 +176,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       menu={
         <AppMenu
-          groups={COMMON_MENU_GROUPS}
+          selection="solid"
+          groups={metrics ? COMMON_MENU_GROUPS : MENU_WITHOUT_METRICS}
           activeItemId={activeHref ?? null}
           pathname={pathname}
           label="주요 메뉴"

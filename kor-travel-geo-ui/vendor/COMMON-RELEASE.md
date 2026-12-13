@@ -1,3 +1,17 @@
+# Common 단일 프로젝트 운영 개요
+
+- UI 0.2.20, tokens 0.1.21, toast 0.1.20의 제작 커밋은 `8837ce33cd305f53b59ea19e5e3c1caca1d1726c`다.
+- 카탈로그와 정책을 `5a8ebcc43f6668d7e97840bd495cab78b24ddb09`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49122452280)의 산출물 `16680121210`에서 ZIP 해시 `sha256:437ea07f262d6ac2bc50543e7e6d0832de3e9dbfd0c2cfcf18ec106ad54f166c`와 각 패키지의 SHA256SUMS 및 SRI를 대조했다.
+
+## 이전 판
+
+# Common 단일 프로젝트 운영 개요
+
+- UI 0.2.19, tokens 0.1.20, toast 0.1.19의 제작 커밋은 `0eb9c01e7f859b08491a1a89f67c26a3256d9b6d`다.
+- 카탈로그와 정책을 `45b6783707711fe8c73121171630b65e7e6dc386`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49117598837)의 산출물 `16678355188`에서 ZIP 해시 `sha256:b3fe0e8ec3d5b3af029711bdb3f7e5d6ffa02e94504bba0af8408f7d96019fcd`와 각 패키지의 SHA256SUMS 및 SRI를 대조했다.
+
+## 이전 판
+
 # Common 자원 화면 배포본
 
 - UI 0.2.15와 tokens 0.1.16의 제작 커밋은 `4afdeb4c59e9a380c3f59dabbb6940a02ea2bfbf`다.

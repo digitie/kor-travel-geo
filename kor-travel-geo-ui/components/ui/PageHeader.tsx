@@ -38,13 +38,10 @@ function sectionForPath(pathname: string): string | undefined {
   if (pathname.startsWith("/debug/")) return "조회·진단";
   if (pathname === ADMIN_PAGES.home.path) return "개요";
 
-  for (const group of ADMIN_NAV_GROUPS) {
-    if (group.keys.some((key) => pathMatches(pathname, ADMIN_PAGES[key].path))) {
-      return group.title;
-    }
-  }
-
-  return pathname.startsWith("/admin/") ? "관리" : undefined;
+  const match = ADMIN_NAV_GROUPS.flatMap(group =>
+    group.keys.map(key => ({ section: group.title, path: ADMIN_PAGES[key].path }))
+  ).filter(page => pathMatches(pathname, page.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  return match?.section ?? (pathname.startsWith("/admin/") ? "관리" : undefined);
 }
 
 function pathMatches(pathname: string, href: string): boolean {

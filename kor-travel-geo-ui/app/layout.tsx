@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
+import { AdminSessionRolesError, canReadMetrics, resolveAdminSessionRoles } from "@/lib/roles";
 import "./globals.css";
 import { AppShell } from "@/components/layout/AppShell";
 import { WebVitalsReporter } from "@/components/metrics/WebVitalsReporter";
@@ -15,13 +17,23 @@ export const metadata: Metadata = {
   description: "도로명주소 지오코딩 운영 도구"
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+function showMetrics() {
+  try {
+    return canReadMetrics(resolveAdminSessionRoles());
+  } catch (error) {
+    if (!(error instanceof AdminSessionRolesError)) throw error;
+    return false;
+  }
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  await connection();
   return (
     <html lang="ko">
       <body>
         <Providers>
           <WebVitalsReporter />
-          <AppShell>{children}</AppShell>
+          <AppShell metrics={showMetrics()}>{children}</AppShell>
         </Providers>
       </body>
     </html>

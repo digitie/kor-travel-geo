@@ -242,6 +242,21 @@ def test_capabilities_list_rest_surfaces(app: FastAPI) -> None:
 
 
 
+@pytest.mark.parametrize("kind", ["PythonError", "InvalidPipelineRunsFilterError", "Runs"])
+def test_overview_invalid_runs_are_unavailable(app: FastAPI, kind: str) -> None:
+    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        return {"runsOrError": {"__typename": kind}}
+
+    app.state.ops_rest.gql = fake_gql
+    response = _call(app, "GET", "/v1/ops/overview", headers=VIEWER)
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["running_runs"] is None
+    assert data["stalled_runs"] is None
+    assert data["dependencies"][0]["status"] == "unavailable"
+    assert response.json()["meta"]["sources"][0]["status"] == "unavailable"
+
+
 def test_pipeline_payloads_match_the_common_ui_contract(app: FastAPI) -> None:
     """공용 화면 부품(common `ops-contract-pipeline.ts`)이 변환 없이 받는 키·값 어휘."""
 

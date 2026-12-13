@@ -1,3 +1,6 @@
+import { opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
+import { OPS_PATHS } from "@/lib/ops/links";
+
 /**
  * Admin 페이지 계약 상수 — 경로/제목(h1·네비 라벨)/짧은 설명의 단일 소스.
  * AppShell 네비, 각 page.tsx, 관리 홈 대시보드, Playwright spec이 함께 소비한다.
@@ -68,38 +71,38 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
   // 공용 운영 콘솔(common ops-console §3.1 IA를 /admin 접두에 맞춤).
   opsOverview: {
     key: "opsOverview",
-    path: "/admin/ops",
-    title: "운영 개요",
+    path: OPS_PATHS.overview,
+    title: opsNavLabel("overview"),
     description: "실패 서명 · 진행 중 실행 · 의존성 상태 요약"
   },
   opsDagster: {
     key: "opsDagster",
-    path: "/admin/ops/dagster",
-    title: "Dagster 카탈로그",
+    path: OPS_PATHS.dagster,
+    title: opsNavLabel("dagster"),
     description: "코드 위치 · job별 최근 실행과 성공률"
   },
   opsFailures: {
     key: "opsFailures",
-    path: "/admin/ops/failures",
-    title: "실패 알림",
+    path: OPS_PATHS.failures,
+    title: opsNavLabel("failures"),
     description: "실패 서명별 묶음 · 확인 · 음소거"
   },
   opsSchedules: {
     key: "opsSchedules",
-    path: "/admin/ops/schedules",
-    title: "스케줄·센서",
+    path: OPS_PATHS.schedules,
+    title: opsNavLabel("schedules"),
     description: "켜기·끄기 · 코드 기본값과 다른 상태 · tick 지연"
   },
   opsResources: {
     key: "opsResources",
-    path: "/admin/ops/resources",
-    title: "자원 현황",
+    path: OPS_PATHS.resources,
+    title: opsNavLabel("resources"),
     description: "호스트 · 컨테이너 · 공유 실행 대기열 · PostgreSQL"
   },
   opsDatasets: {
     key: "opsDatasets",
-    path: "/admin/ops/datasets",
-    title: "데이터셋 신선도",
+    path: OPS_PATHS.datasets,
+    title: opsNavLabel("datasets"),
     description: "갱신 주기 · SLA · 연속 실패"
   },
   // 앱 확장 칸(/ops/x/<section>) — geo 운영 메타데이터.
@@ -148,31 +151,24 @@ export interface AdminNavGroup {
   keys: AdminPageKey[];
 }
 
-/** 운영 콘솔 메뉴 묶음 이름(common ops-console §3.1). */
-export const OPS_NAV_GROUP_TITLE = "운영";
+const extensions: AdminPageKey[] = ["sourceFiles", "opsHistory", "opsLoadLogs", "cache"];
+const byPath = new Map(Object.values(ADMIN_PAGES).map(page => [page.path, page.key]));
+const opsGroups = opsMenuGroups({
+  capabilities: ["overview", "dagster", "failures", "datasets", "resources"],
+  routes: OPS_PATHS,
+  extensions: extensions.map(id => {
+    const page = ADMIN_PAGES[id];
+    return { id, label: page.navLabel ?? page.title, href: page.path };
+  })
+});
 
-/**
- * 최신 map admin의 작업 중심 IA를 geo 도메인에 맞춰 적용한다(관리 홈은 개요에 단독 노출).
- * "운영" 묶음은 공용 화면(개요·카탈로그·실패 알림·스케줄·데이터셋) 뒤에 geo 앱 확장 칸(원천 파일·운영 이력·캐시 지표)을 둔다.
- * job·실행 상세는 메뉴에 두지 않고 카탈로그에서 들어간다.
- */
+// 공용 순서와 화면명을 관리 홈·레일·서랍에서 함께 사용한다.
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  ...opsGroups.map(group => ({
+    title: group.label!,
+    keys: group.items.map(item => byPath.get(item.href!)!)
+  })),
   { title: "데이터 관리", keys: ["files", "consistency"] },
-  {
-    title: OPS_NAV_GROUP_TITLE,
-    keys: [
-      "opsOverview",
-      "opsDagster",
-      "opsFailures",
-      "opsSchedules",
-      "opsDatasets",
-      "opsResources",
-      "sourceFiles",
-      "opsHistory",
-      "opsLoadLogs",
-      "cache"
-    ]
-  },
   { title: "모니터링", keys: ["tables"] },
   { title: "시스템", keys: ["backups", "settings"] }
 ];

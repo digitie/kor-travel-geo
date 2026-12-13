@@ -304,3 +304,20 @@ test("좁은 화면에서 홈 링크와 운영 개요 카드가 화면 안에 �
     }
   }
 });
+
+test("320px에서 긴 공통 운영 화면 제목을 생략하지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  for (const target of [ADMIN_PAGES.opsDagster, ADMIN_PAGES.opsResources, ADMIN_PAGES.opsDatasets]) {
+    await page.goto(target.path, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading", { level: 1, exact: true, name: adminPageHeading(target.title) })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const description = page.locator('[data-slot="admin-shell-description"]');
+    await expect(description).toHaveText(target.description ?? "");
+    await expect(description).toHaveCSS("position", "absolute");
+    await expect(description).not.toHaveCSS("display", "none");
+    const bar = await topBarMetrics(page);
+    expect(bar.titleOverflow, target.path).toBeLessThanOrEqual(0);
+    expect(bar.headingLines, target.path).toBe(1);
+    expect(bar.headerOverflow, target.path).toBeLessThanOrEqual(0);
+  }
+});

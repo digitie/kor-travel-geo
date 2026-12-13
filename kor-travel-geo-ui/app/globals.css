@@ -1,5 +1,5 @@
 /* Hallmark · pre-emit critique: P5 H4 E5 S5 R5 V4 */
-/* Hallmark · macrostructure: Workbench · theme: custom blue · nav: N3 side rail · footer: rail operation footer · genre: modern-minimal · design-system: design.md · designed-as-app · tone: technical/austere · contrast: pass (40–41) · slop: pass (42–49) · mobile: pass (34, 49–56) */
+/* Hallmark · macrostructure: Workbench · theme: custom blue · nav: N3 side rail · footer: rail operation footer · genre: editorial-utilitarian · design-system: design.md · designed-as-app · tone: technical/austere · contrast: pass (40–41) · slop: pass (42–49) · mobile: pass (34, 49–56) */
 @import "maplibre-gl/dist/maplibre-gl.css";
 /* 자동 소스 감지를 끄고 소스 디렉터리를 명시한다 — CHANGELOG.md나
    playwright test-results의 프로즈 속 `shadow-[var(--…)]` 토큰이 클래스 후보로
@@ -2701,3 +2701,20 @@ body {
 .dagster-op-log { max-height: 24rem; overflow: auto; }
 .dagster-op-log-table { min-width: 48rem; }
 .dagster-op-log-table th:last-child, .dagster-op-log-table td:last-child { min-width: 20rem; }
+
+/* 가장 긴 공용 메뉴명도 320px에서 한 줄로 읽도록 제품명만 작게 표시한다. */
+@media (width < 380px) {
+  [data-slot="admin-shell-area"] {
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
+  }
+
+  [data-slot="admin-shell-description"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
