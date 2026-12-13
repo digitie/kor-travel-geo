@@ -429,7 +429,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 4fdfe22bc82e18ebefe4b8cfd70a2c48770a649f
+          ref: d99322dfb222d2945dbf1a35a297fcf60f1143c1
           path: common-policy
           persist-credentials: false
       - uses: actions/setup-python@v5
