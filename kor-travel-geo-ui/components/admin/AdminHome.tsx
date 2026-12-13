@@ -70,7 +70,7 @@ export function AdminHome() {
       <StatusStrip />
       {ADMIN_NAV_GROUPS.map((group) => (
         <Panel className="admin-nav-panel" key={group.title} title={group.title}>
-          <ul className="m-0 grid list-none gap-1 p-0 md:grid-cols-2">
+          <ul className="m-0 grid grid-cols-1 list-none gap-1 p-0 md:grid-cols-2">
             {group.keys.map((key) => {
               const page = ADMIN_PAGES[key];
               const Icon = pageIcons[key];
@@ -78,10 +78,10 @@ export function AdminHome() {
                 <li key={key}>
                   <DocumentNavLink
                     href={page.path}
-                    className="group relative flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium whitespace-nowrap text-text-secondary transition-[color,background-color,border-color] duration-fast ease-out hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
+                    className="group relative flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-text-secondary transition-[color,background-color,border-color] duration-fast ease-out hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
                   >
                     <Icon aria-hidden="true" className="size-4 shrink-0 text-brand" />
-                    <span className="grid min-w-0 gap-0.5">
+                    <span className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
                       <span className="text-sm font-medium text-text-primary">
                         {page.navLabel ?? page.title}
                       </span>

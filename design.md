@@ -28,7 +28,7 @@
 ## 서체와 숫자
 
 - 표시: `Pretendard Variable` 우선의 굵은 한글 산세리프
-- 본문: `Noto Sans KR` 우선의 읽기용 산세리프
+- 본문: 공용 `--kt-font-sans`의 `Pretendard Variable` 우선, `Noto Sans KR` 대체, 기본 15px
 - 코드·JSON: `IBM Plex Mono` 우선의 고정폭 서체
 - 표와 시간·용량·카운트에는 `font-variant-numeric: tabular-nums`를 적용한다.
 

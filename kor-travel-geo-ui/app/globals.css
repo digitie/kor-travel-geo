@@ -2252,8 +2252,15 @@ body {
   font-weight: 720;
 }
 
+[data-slot="ops-overview"],
+[data-slot="ops-overview-card"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .admin-home {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
 
