@@ -94,7 +94,7 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     key: "opsResources",
     path: "/admin/ops/resources",
     title: "자원 현황",
-    description: "호스트 · 컨테이너 · Geo 실행 대기열 · PostgreSQL"
+    description: "호스트 · 컨테이너 · 공유 실행 대기열 · PostgreSQL"
   },
   opsDatasets: {
     key: "opsDatasets",

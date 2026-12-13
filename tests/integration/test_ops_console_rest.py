@@ -481,22 +481,31 @@ def test_stale_requery_cannot_resolve_a_newer_unknown_attempt(app: FastAPI) -> N
 def test_resource_scope_and_partial_sources(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
-    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
-        calls.append(operation)
-        assert variables["queued"]["tags"] == [app.state.ops_rest.repository_tag]
-        assert variables["running"]["tags"] == variables["queued"]["tags"]
-        return {"queued": {"count": 2}, "running": {"count": 0}}
+    def transport(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"data": {
+            "queued": {"count": 2}, "active": {"count": 0},
+            "instance": {"concurrencyLimits": [], "runQueueConfig": {"maxConcurrentRuns": 8}},
+        }})
 
-    monkeypatch.setattr(app.state.ops_rest, "gql", fake_gql)
-    monkeypatch.setattr(app.state.ops_rest.settings, "ops_prometheus_url", "")
+    rest = app.state.ops_rest
+    monkeypatch.setattr(rest, "_resource_http", httpx.AsyncClient(
+        transport=httpx.MockTransport(transport), trust_env=False,
+    ))
+    monkeypatch.setattr(rest, "settings", rest.settings.model_copy(update={
+        "ops_prometheus_url": "", "dagster_url": "http://127.0.0.1:11002",
+        "dagster_graphql_url": None, "dagster_allowed_hosts": ("127.0.0.1",),
+    }))
     path = "/v1/ops/resources"
     assert _call(app, "GET", path, headers=VIEWER).status_code == 403
     assert not calls
-    result = _call(app, "GET", path, headers=ADMIN).json()
-    assert calls == ["KtGeoResourceCounts"]
-    assert result["data"]["run_queue"]["counts_scope"] == "app"
-    assert result["data"]["run_queue"]["queued"] == 2
-    assert result["data"]["run_queue"]["in_progress"] == 0
+    response = _call(app, "GET", path + "?query=ignored", headers=ADMIN)
+    assert response.headers["cache-control"] == "no-store"
+    result = response.json()
+    assert calls == ["/graphql"]
+    queue = result["data"]["run_queue"]
+    assert queue["counts_scope"] == queue["limit_scope"] == "instance"
+    assert (queue["queued"], queue["in_progress"], queue["max_concurrent"]) == (2, 0, 8)
     assert result["data"]["hosts"] is None
     sources = {s["name"]: s["status"] for s in result["meta"]["sources"]}
     assert sources["prometheus"] == "unavailable"
