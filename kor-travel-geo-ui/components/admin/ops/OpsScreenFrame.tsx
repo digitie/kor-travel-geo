@@ -1,10 +1,21 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { OpsLiveBadge, OpsStatusProvider, opsSafeHref } from "@kor-travel/ui/ops";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { geoOpsStatusRegistry } from "@/lib/ops/registry";
 import type { OpsScreenLiveResult } from "@/lib/ops/use-ops-live";
+
+const compactQuery = "(max-width: 639px)";
+
+function subscribeToWidth(notify: () => void) {
+  const query = window.matchMedia?.(compactQuery);
+  query?.addEventListener("change", notify);
+  return () => query?.removeEventListener("change", notify);
+}
+
+const compactSnapshot = () => window.matchMedia?.(compactQuery).matches ?? false;
+const serverSnapshot = () => false;
 
 /**
  * 운영 콘솔 화면 틀: geo 상태 레지스트리(앱 확장 표)를 내려 주고, 상단 바에 제목·동작과 실시간 연결 배지를
@@ -24,6 +35,7 @@ export function OpsScreenFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const compact = useSyncExternalStore(subscribeToWidth, compactSnapshot, serverSnapshot);
   const headerActions =
     actions || live ? (
       <>
@@ -33,7 +45,12 @@ export function OpsScreenFrame({
     ) : undefined;
   return (
     <OpsStatusProvider registry={geoOpsStatusRegistry}>
-      <PageHeader title={title} description={description} actions={headerActions} />
+      <PageHeader
+        title={title}
+        description={description}
+        actions={compact ? undefined : headerActions}
+        meta={compact ? headerActions : undefined}
+      />
       {live?.rejected ? (
         <p role="status" data-slot="ops-live-rejected" className="mb-3 text-xs text-muted-foreground">
           서버가 실시간 구독을 거절했습니다({live.rejected.replace(/^error:/, "")}). 새로 고침해야 최신 상태가 보입니다.
