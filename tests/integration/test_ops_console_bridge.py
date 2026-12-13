@@ -278,8 +278,9 @@ async def test_tail_error_retries_before_recording_failure(engine: AsyncEngine) 
         ), {"r": run["runId"]}) == "ValueError"
 
 
+@pytest.mark.parametrize("success_at", [1, 3])
 async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
-    engine: AsyncEngine,
+    engine: AsyncEngine, success_at: int,
 ) -> None:
     from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 
@@ -292,9 +293,9 @@ async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
             key = variables["runId"]
             if operation == "KtOpsGeoRunFinished":
                 self.attempts[key] = self.attempts.get(key, 0) + 1
-                if self.attempts[key] > 3:
+                if key == next(iter(self.runs)) and self.attempts[key] > success_at:
                     raise DagsterUnavailable("HTTP_503")
-            elif self.attempts[key] != 3 or key != next(iter(self.runs)):
+            elif self.attempts[key] != success_at or key != next(iter(self.runs)):
                 raise DagsterUnavailable("HTTP_500")
             return await super().execute(operation, variables)
 
