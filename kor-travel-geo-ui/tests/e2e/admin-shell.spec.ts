@@ -281,7 +281,7 @@ test("좁은 화면에서 홈 링크와 운영 개요 카드가 화면 안에 �
     route.fulfill({
       json: {
         data: { provided: ["dependencies"], dependencies: [{ name, status: "ok", checked_at: null }] },
-        meta: { sources: {} }
+        meta: { request_id: "mobile", duration_ms: 1, sources: [] }
       }
     })
   );
