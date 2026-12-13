@@ -284,8 +284,17 @@ async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
     from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 
     class NoTail(FakeGraphQL):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempts: dict[str, int] = {}
+
         async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
-            if operation == "KtOpsGeoRunTail":
+            key = variables["runId"]
+            if operation == "KtOpsGeoRunFinished":
+                self.attempts[key] = self.attempts.get(key, 0) + 1
+                if self.attempts[key] > 3:
+                    raise DagsterUnavailable("HTTP_503")
+            elif self.attempts[key] != 3 or key != next(iter(self.runs)):
                 raise DagsterUnavailable("HTTP_500")
             return await super().execute(operation, variables)
 

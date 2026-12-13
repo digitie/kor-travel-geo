@@ -351,10 +351,12 @@ class FailureRecorder:
         self.graphql = graphql
         self.telegram_enabled = telegram_enabled
         self._unavailable: dict[str, int] = {}
+        self._retry_metadata: dict[str, dict[str, Any]] = {}
 
     def batch_committed(self) -> None:
         """한 주기의 모든 종료 콜백이 커밋된 뒤에만 재시도 예산을 초기화한다."""
         self._unavailable.clear()
+        self._retry_metadata.clear()
 
     async def _fetch(
         self, conn: AsyncConnection, run: BridgeRun, facts: dict[str, Any]
@@ -368,6 +370,9 @@ class FailureRecorder:
             raise DagsterUnavailable("RUN_DETAILS_UNAVAILABLE")
         # 종료 이벤트만 실패해도 시간 제한·예약·위치 태그를 보존한다.
         facts["runOrError"] = node
+        # 다음 실행의 오류로 전체 주기가 취소될 수 있다. 이벤트 본문은 캐시하지 않는다.
+        if run.run_id in self._unavailable:
+            self._retry_metadata[run.run_id] = dict(node)
         tail = await self.graphql.execute(
             "KtOpsGeoRunTail",
             {"runId": run.run_id, "afterCursor": _overlap_cursor(cursor, TAIL_EVENTS),
@@ -388,6 +393,10 @@ class FailureRecorder:
         try:
             await self._fetch(conn, run, data)
         except DagsterUnavailable:
+            if "runOrError" in data:
+                self._retry_metadata[run.run_id] = data["runOrError"]
+            elif run.run_id in self._retry_metadata:
+                data["runOrError"] = self._retry_metadata[run.run_id]
             tries = self._unavailable.get(run.run_id, 0) + 1
             if tries < UNAVAILABLE_RETRIES:
                 self._unavailable[run.run_id] = tries
