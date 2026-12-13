@@ -2290,7 +2290,9 @@ export interface paths {
         };
         /**
          * Ops Logs
-         * @description 최근 Geo 로그. 시간·수준·검색 후 탭별 건수와 선택한 탭의 한 쪽을 반환한다.
+         * @description 최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.
+         *
+         *     가림 후 탈락한 후보가 256건을 넘으면 422 LOG_SEARCH_LIMIT을 반환한다.
          */
         get: operations["ops_logs_v1_ops_logs_get"];
         put?: never;
@@ -3998,7 +4000,13 @@ export interface components {
         };
         /** GeoLogListData */
         GeoLogListData: {
-            counts: components["schemas"]["OpsLogCounts"];
+            /** @description 검색어가 없을 때만 탭별 건수 */
+            counts?: components["schemas"]["OpsLogCounts"] | null;
+            /**
+             * First Cursor
+             * @description 같은 필터·페이지 크기로 최초 시간 범위의 첫 쪽을 다시 읽는 커서
+             */
+            first_cursor?: string | null;
             /** Items */
             items: components["schemas"]["OpsLogRecord"][];
         };

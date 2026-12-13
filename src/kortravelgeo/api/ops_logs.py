@@ -9,7 +9,7 @@ from typing import Any, Literal, get_args
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
 from kortravelcommon.ops.models import LogLevel, OpsLogRecord, OpsTimelineItem
 from kortravelcommon.ops.redaction import redact_text
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -70,12 +70,12 @@ SELECT totals.*, page.* FROM totals LEFT JOIN page ON true ORDER BY at DESC, log
 """
 
 _CANDIDATES = f"""
-SELECT records.*, ({{seek}}) AS on_page FROM ({_ROWS}) AS records
-WHERE {_FILTERS} AND (
+SELECT * FROM ({_ROWS}) AS records
+WHERE {_FILTERS} AND {{seek}} AND (
        lower(message) LIKE :pattern ESCAPE '!' OR lower(event) LIKE :pattern ESCAPE '!'
     OR lower(logger) LIKE :pattern ESCAPE '!' OR lower(request_id) LIKE :pattern ESCAPE '!'
     OR lower(run_id) LIKE :pattern ESCAPE '!')
-ORDER BY at DESC, log_id DESC
+ORDER BY at DESC, log_id DESC LIMIT :limit
 """
 
 _TIMELINE = f"""
@@ -110,11 +110,24 @@ class LogQuery(BaseModel):
     cursor: str | None = None
 
 
-class _Key(BaseModel):
+_MAX_REDACTED_SKIPS = 256
+
+
+class LogSearchLimitError(Exception):
+    """가림 후 제외한 후보가 너무 많아 검색 결과를 확정할 수 없다."""
+
+
+class _Anchor(BaseModel):
     model_config = ConfigDict(extra="forbid")
     anchor: AwareDatetime
+
+
+class _Key(_Anchor):
     at: AwareDatetime
     log_id: str = Field(min_length=1, max_length=256)
+
+
+_CURSOR = TypeAdapter(_Key | _Anchor)
 
 
 # 풀 대기 초과 등의 기존 메시지에 경로 또는 키로 남은 멱등 UUID도 가린다.
@@ -157,14 +170,18 @@ async def read_logs(
     query: LogQuery,
 ) -> tuple[GeoLogListData, dict[str, Any]]:
     fp = query_fingerprint("at_log_id_desc", query.model_dump(exclude={"cursor"}))
-    anchor = datetime.now(UTC)
-    after = None
+    position = _Anchor(anchor=datetime.now(UTC))
     if query.cursor is not None:
         try:
-            after = _Key.model_validate(codec.decode(query.cursor, kind="ops.logs", fingerprint=fp))
+            position = _CURSOR.validate_python(
+                codec.decode(query.cursor, kind="ops.logs", fingerprint=fp)
+            )
         except ValidationError as exc:
             raise CursorTampered("잘못된 로그 위치") from exc
-        anchor = after.anchor
+    anchor = position.anchor
+    first_cursor = codec.encode(
+        kind="ops.logs", fingerprint=fp, key=_Anchor(anchor=anchor).model_dump(mode="json")
+    )
 
     limit = query.page_size + 1
     levels = get_args(LogLevel)
@@ -178,46 +195,51 @@ async def read_logs(
     if query.source != "all":
         seek += " AND source = :source"
         params["source"] = query.source
-    if after:
+    if isinstance(position, _Key):
         seek += " AND (at, log_id) < (:at, :log_id)"
-        params.update(at=after.at, log_id=after.log_id)
+        params.update(at=position.at, log_id=position.log_id)
     q = query.q.strip().lower()
     sql = text((_CANDIDATES if q else _PAGE).format(seek=seek)).bindparams(
         bindparam("levels", expanding=True)
     )
-    counts = dict.fromkeys(("system", "run", "audit", "request"), 0)
-    items: list[OpsLogRecord] = []
+    meta: dict[str, Any] = {"page_size": query.page_size, "next_cursor": None}
+    data = GeoLogListData(items=[], first_cursor=first_cursor)
     async with engine.connect() as conn:
         if not q:
             page = (await conn.execute(sql, params)).all()
-            counts = {key: page[0]._mapping[key] for key in counts}
-            items = [_record(row, app) for row in page if row.log_id is not None]
+            counts = {key: page[0]._mapping[key] for key in ("system", "run", "audit", "request")}
+            counts["all"] = sum(counts.values())
+            meta["total"] = counts[query.source]
+            data.counts = OpsLogCounts(**counts)
+            data.items = [_record(row, app) for row in page if row.log_id is not None]
         else:
             # SQL은 후보만 좁힌다. 가린 값으로 다시 검사하기 전에 집계·쪽 처리를 하면
             # 비밀 문자열의 존재가 건수나 다음 쪽 유무로 드러난다.
             params["pattern"] = (
                 "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
             )
+            # 한 쪽과 다음 쪽 유무를 판별할 한 건 외에는 가림으로 탈락하는 후보만 허용한다.
+            params["limit"] = limit + _MAX_REDACTED_SKIPS
+            skipped = 0
             async with conn.stream(sql, params) as result:
                 async for row in result:
                     item = _record(row, app)
                     if not _matches(item, q):
+                        skipped += 1
+                        if skipped > _MAX_REDACTED_SKIPS:
+                            raise LogSearchLimitError
                         continue
-                    counts[item.source] += 1
-                    if row.on_page and len(items) < limit:
-                        items.append(item)
-    counts["all"] = sum(counts.values())
-    cursor = None
-    if len(items) > query.page_size:
-        items = items[: query.page_size]
-        last = items[-1]
+                    data.items.append(item)
+                    if len(data.items) == limit:
+                        break
+    if len(data.items) > query.page_size:
+        data.items.pop()
+        last = data.items[-1]
         key = _Key(anchor=anchor, at=last.at, log_id=last.log_id)
-        cursor = codec.encode(kind="ops.logs", fingerprint=fp, key=key.model_dump(mode="json"))
-    return GeoLogListData(items=items, counts=OpsLogCounts(**counts)), {
-        "page_size": query.page_size,
-        "next_cursor": cursor,
-        "total": counts[query.source],
-    }
+        meta["next_cursor"] = codec.encode(
+            kind="ops.logs", fingerprint=fp, key=key.model_dump(mode="json")
+        )
+    return data, meta
 
 
 async def read_timeline(

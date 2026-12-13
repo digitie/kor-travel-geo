@@ -92,7 +92,7 @@ from kortravelgeo.api.ops_console import (
     derive_ops_key,
     ops_scopes,
 )
-from kortravelgeo.api.ops_logs import LogQuery, read_logs, read_timeline
+from kortravelgeo.api.ops_logs import LogQuery, LogSearchLimitError, read_logs, read_timeline
 from kortravelgeo.api.ops_models import (
     GeoLogListData,
     GeoTimelineData,
@@ -1066,15 +1066,20 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
     logs = APIRouter(route_class=_LogRoute, dependencies=[Depends(logs_dep)])
 
     @logs.get("/logs", response_model=OpsEnvelope[GeoLogListData],
-              responses={403: problem, 422: problem})
+              response_model_exclude_unset=True, responses={403: problem, 422: problem})
     async def ops_logs(request: Request, response: Response, query: LogQuery = Query()) -> Any:
-        """최근 Geo 로그. 시간·수준·검색 후 탭별 건수와 선택한 탭의 한 쪽을 반환한다."""
+        """최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.
+
+        가림 후 탈락한 후보가 256건을 넘으면 422 LOG_SEARCH_LIMIT을 반환한다.
+        """
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
         if query.minutes not in (15, 60, 1440):
             raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
         try:
             payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
+        except LogSearchLimitError as exc:
+            raise OpsHttpError(422, "LOG_SEARCH_LIMIT", "Unprocessable Entity") from exc
         except CursorTampered as exc:
             raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
         return {"data": payload, "meta": _meta(request, started, page=page)}

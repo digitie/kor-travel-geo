@@ -85,7 +85,10 @@ class OpsLogCounts(_Model):
 
 
 class GeoLogListData(OpsLogListData):
-    counts: OpsLogCounts
+    counts: OpsLogCounts | None = Field(default=None, description="검색어가 없을 때만 탭별 건수")
+    first_cursor: str | None = Field(
+        default=None, description="같은 필터·페이지 크기로 최초 시간 범위의 첫 쪽을 다시 읽는 커서"
+    )
 
 
 class OpsTimelineHttp(_Model):

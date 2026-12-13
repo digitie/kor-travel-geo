@@ -205,7 +205,13 @@ async def test_ops_log_runtime_columns(owner: AsyncEngine) -> None:
         ) as client:
             assert (await client.get("/v1/ops/logs")).status_code == 200
             page = await client.get("/v1/ops/logs", params={"q": rid, "source": "request"})
-            assert page.json()["meta"]["page"]["total"] == 1
+            assert "total" not in page.json()["meta"]["page"]
+            assert "counts" not in page.json()["data"]
+            cursor = page.json()["data"]["first_cursor"]
+            again = await client.get(
+                "/v1/ops/logs", params={"q": rid, "source": "request", "cursor": cursor}
+            )
+            assert again.json()["data"] == page.json()["data"]
             assert page.json()["data"]["items"][0]["request_id"] == rid
             timeline = (await client.get(f"/v1/ops/timeline/{rid}")).json()["data"]
             assert timeline["http"]["duration_ms"] == 12

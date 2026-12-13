@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
+import kortravelgeo.api.ops_logs as ops_logs
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
 
@@ -143,13 +144,13 @@ def test_logs_filters_and_counts(api: tuple[TestClient, Connection]) -> None:
     assert item["level"] == "ERROR" and "/v2/search" in item["message"]
     assert item["at"].endswith("+09:00")
     assert read("min_level=ERROR")["data"]["counts"]["all"] == 2
-    assert read("q=tiMEout")["data"]["counts"]["system"] == 1
-    assert read("q=%25")["data"]["counts"]["all"] == 1
-    assert read("q=hidden")["data"]["counts"]["all"] == 0
-    assert read("q=failure.ack")["data"]["counts"]["audit"] == 1
+    assert [r["source"] for r in read("q=tiMEout")["data"]["items"]] == ["system"]
+    assert [r["log_id"] for r in read("q=%25")["data"]["items"]] == ["l_2"]
+    assert read("q=hidden")["data"]["items"] == []
+    assert [r["source"] for r in read("q=failure.ack")["data"]["items"]] == ["audit"]
     assert read("minutes=1440")["meta"]["page"]["total"] == 6
     conn.exec_driver_sql("UPDATE ops.ops_request_log SET route = '/v2/search?key=hidden'")
-    assert read("q=hidden")["meta"]["page"]["total"] == 0
+    assert read("q=hidden")["data"]["items"] == []
     assert "?" not in read("source=request")["data"]["items"][0]["message"]
     assert client.get(_TIMELINE, headers=_OPERATOR).json()["data"]["http"]["route"] == "/v2/search"
 
@@ -158,7 +159,7 @@ def test_search_uses_only_display_fields(api: tuple[TestClient, Connection]) -> 
     client, conn = api
     conn.exec_driver_sql("UPDATE ops.ops_run_summary SET job_key = 'oops token=hidden'")
     result = client.get(_LOGS, params={"q": "hidden"}, headers=_OPERATOR).json()
-    assert result["data"]["counts"]["all"] == 0 and result["meta"]["page"]["total"] == 0
+    assert "counts" not in result["data"] and "total" not in result["meta"]["page"]
     assert result["data"]["items"] == []
 
 
@@ -237,18 +238,19 @@ def test_action_keys_in_error_messages_cannot_be_searched(
     assert key not in client.get(_TIMELINE, headers=_OPERATOR).text
     assert key not in client.get(_LOGS, headers=_OPERATOR).text
     result = client.get(_LOGS, params={"q": key}, headers=_OPERATOR).json()
-    assert result["meta"]["page"]["total"] == 0
+    assert result["data"]["items"] == []
 
 
-def test_search_cursor_and_source_totals(api: tuple[TestClient, Connection]) -> None:
+def test_search_cursor_without_totals(api: tuple[TestClient, Connection]) -> None:
     client, _ = api
     params = {"q": _RID, "page_size": "2", "source": "all"}
     first = client.get(_LOGS, params=params, headers=_OPERATOR).json()
-    assert first["meta"]["page"]["total"] == 4
+    assert first["meta"]["page"]["next_cursor"]
     params["cursor"] = first["meta"]["page"]["next_cursor"]
     second = client.get(_LOGS, params=params, headers=_OPERATOR).json()
     assert second["meta"]["page"]["next_cursor"] is None
-    assert first["data"]["counts"] == second["data"]["counts"]
+    for page in (first, second):
+        assert "counts" not in page["data"] and "total" not in page["meta"]["page"]
     assert len({i["log_id"] for p in (first, second) for i in p["data"]["items"]}) == 4
 
 
@@ -263,3 +265,77 @@ def test_timeline_limit_is_visible(api: tuple[TestClient, Connection]) -> None:
     assert len(result["data"]["items"]) == 500
     assert result["data"]["http"] is None
     assert result["meta"]["sources"][0]["reason"] == "TIMELINE_TRUNCATED"
+
+
+@pytest.mark.parametrize("q", ["", "geo"])
+def test_first_cursor_replays_anchor(api: tuple[TestClient, Connection], q: str) -> None:
+    client, conn = api
+    params = {"page_size": "1", "q": q}
+    first = client.get(_LOGS, params=params, headers=_OPERATOR).json()
+    anchor = first["data"]["first_cursor"]
+    assert anchor and anchor != first["meta"]["page"]["next_cursor"]
+    conn.exec_driver_sql(
+        "INSERT INTO ops.ops_run_summary VALUES ('new', 'geo:sync', 'SUCCESS', ?)",
+        (str(datetime.now(UTC)),),
+    )
+    second = client.get(
+        _LOGS, params={**params, "cursor": first["meta"]["page"]["next_cursor"]}, headers=_OPERATOR
+    ).json()
+    assert second["data"]["first_cursor"] == anchor
+    assert second["data"]["items"] != first["data"]["items"]
+    back = client.get(_LOGS, params={**params, "cursor": anchor}, headers=_OPERATOR).json()
+    assert back["data"] == first["data"]
+    assert back["meta"]["page"] == first["meta"]["page"]
+    fresh = client.get(_LOGS, params=params, headers=_OPERATOR).json()
+    assert fresh["data"]["items"][0]["run_id"] == "new"
+    for change in ({"page_size": "2"}, {"q": "other"}, {"cursor": anchor + "x"}):
+        bad = client.get(_LOGS, params={**params, "cursor": anchor, **change}, headers=_OPERATOR)
+        assert bad.status_code == 422 and bad.json()["code"] == "CURSOR_TAMPERED"
+
+
+def test_broad_search_redacts_only_page_and_lookahead(
+    api: tuple[TestClient, Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql(
+        "INSERT INTO ops.ops_log (log_id, at, level, logger, message) "
+        "VALUES (?, ?, 'INFO', 'geo', 'test')",
+        [(f"row{i:03}", str(datetime.now(UTC))) for i in range(500)],
+    )
+    seen = []
+    record = ops_logs._record
+
+    def track(row: Any, app: str) -> Any:
+        seen.append(row.log_id)
+        return record(row, app)
+
+    monkeypatch.setattr(ops_logs, "_record", track)
+    params = {"q": "geo", "source": "system", "page_size": "9"}
+    first = client.get(_LOGS, params=params, headers=_OPERATOR).json()
+    ids = [i["log_id"] for i in first["data"]["items"]]
+    assert len(seen) == 10 and seen[:9] == ids
+    seen.clear()
+    params["cursor"] = first["meta"]["page"]["next_cursor"]
+    second = client.get(_LOGS, params=params, headers=_OPERATOR).json()
+    assert len(seen) == 10 and not set(ids).intersection(seen)
+    assert seen[:9] == [i["log_id"] for i in second["data"]["items"]]
+    seen.clear()
+    run = client.get(_LOGS, params={"q": "geo", "source": "run"}, headers=_OPERATOR).json()
+    assert seen == [i["log_id"] for i in run["data"]["items"]] and len(seen) == 2
+
+
+def test_search_limit_never_returns_false_empty(api: tuple[TestClient, Connection]) -> None:
+    client, conn = api
+    conn.exec_driver_sql(
+        "INSERT INTO ops.ops_log (log_id, at, level, logger, message) "
+        "VALUES (?, ?, 'INFO', 'geo', 'token=timeout')",
+        [(f"row{i}", str(datetime.now(UTC))) for i in range(257)],
+    )
+    response = client.get(_LOGS, params={"q": "timeout"}, headers=_OPERATOR)
+    assert response.status_code == 422 and response.json()["code"] == "LOG_SEARCH_LIMIT"
+    assert "data" not in response.json()
+    conn.exec_driver_sql("DELETE FROM ops.ops_log WHERE log_id = 'row0'")
+    page = client.get(_LOGS, params={"q": "timeout"}, headers=_OPERATOR).json()
+    assert [row["log_id"] for row in page["data"]["items"]] == ["l_1"]
+    assert page["meta"]["page"]["next_cursor"] is None
