@@ -136,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const activeHref = navHrefs
     .filter((href) => isActive(pathname, href))
     .reduce<string | undefined>((best, href) => (!best || href.length > best.length ? href : best), undefined);
-  // 서버 첫 렌더에도 상단 바가 "지오 - 페이지"와 페이지 설명을 갖도록 정본(lib/admin-pages.ts)에서 정한다.
+  // 서버 첫 렌더에도 상단 바가 "Geocoder Admin UI - 페이지"와 페이지 설명을 갖도록 정본(lib/admin-pages.ts)에서 정한다.
   // 메뉴 밖 경로(/admin/load 등)도 포함한다. 각 page의 PageHeader가 같은 값으로 덮어쓴다.
   const pageMeta = pageMetaForPath(pathname);
 
@@ -157,15 +157,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         collapseRail: "좌측 메뉴 접기",
         expandRail: "좌측 메뉴 펼치기"
       }}
-      // 서비스 표시는 영역 이름만 둔다 — 앱 설명 문구("Admin UI")는 두지 않는다.
-      brand={() => (
+      brand={({ collapsed }) => (
         <DocumentNavLink
           ariaLabel={`${GEO_ADMIN_AREA} 관리 홈`}
+          title={GEO_ADMIN_AREA}
           href={ADMIN_PAGES.home.path}
           markCurrent={false}
           className="inline-flex min-w-0 items-center rounded-control px-1 text-sm font-semibold tracking-tight text-text-primary no-underline"
         >
-          {GEO_ADMIN_AREA}
+          {collapsed ? "GA" : GEO_ADMIN_AREA}
         </DocumentNavLink>
       )}
       menu={

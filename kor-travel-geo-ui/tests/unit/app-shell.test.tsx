@@ -168,11 +168,11 @@ describe("AppShell — Common AdminShell 연결", () => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
     renderShell();
     expect(screen.getByRole("button", { name: "좌측 메뉴 펼치기" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: `${GEO_ADMIN_AREA} 관리 홈` })).toHaveTextContent(GEO_ADMIN_AREA);
+    expect(screen.getByRole("link", { name: `${GEO_ADMIN_AREA} 관리 홈` })).toHaveTextContent("GA");
     expect(screen.getByRole("link", { name: "Geocode" })).toHaveAttribute("href", "/debug/geocode");
   });
 
-  it("상단 바 한 줄에 \"지오 - 페이지\" 제목과 작은 페이지 설명만 두고 앱 설명은 없다", () => {
+  it("상단 바 한 줄에 \"Geocoder Admin UI - 페이지\" 제목과 작은 페이지 설명만 두고 앱 설명은 없다", () => {
     renderShell(ADMIN_PAGES.backups.path);
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent(adminPageHeading(ADMIN_PAGES.backups.title));
@@ -180,8 +180,9 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(document.querySelector('[data-slot="admin-shell-description"]')).toHaveTextContent(
       ADMIN_PAGES.backups.description ?? ""
     );
-    expect(screen.queryByText("Admin UI")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Geocoder/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Geocoder Admin UI 관리 홈" })).toHaveTextContent(
+      "Geocoder Admin UI"
+    );
   });
 
   it("메뉴 밖 경로와 조회·진단 화면도 정본 제목·설명을 서버 첫 렌더에 둔다", () => {

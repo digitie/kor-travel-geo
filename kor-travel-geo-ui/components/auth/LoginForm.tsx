@@ -3,6 +3,7 @@
 import { LoginForm as CommonLoginForm, type LoginSubmission } from "@kor-travel/ui/login-form";
 import { sanitizeLocalPath } from "@kor-travel/ui/navigation";
 import { useState } from "react";
+import { GEO_ADMIN_AREA } from "@/lib/admin-pages";
 
 export function LoginForm({ nextPath }: { nextPath: string }) {
   const [error, setError] = useState<string | null>(null);
@@ -24,9 +25,9 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
   // map LoginForm과 같은 레이아웃: 카드 프레임 없는 가운데 단일 열, 워드마크, 폼, hairline 위 footer 한 줄.
   return <main className="geo-common-surface flex min-h-dvh flex-col justify-center bg-surface-page text-text-primary">
     <h1 className="sr-only">관리자 로그인</h1>
-    <CommonLoginForm brand="Geocoder Admin UI" description="내부 전용 관리 콘솔"
+    <CommonLoginForm brand={GEO_ADMIN_AREA} description="내부 전용 관리 콘솔"
       defaultUsername="admin" nextPath={nextPath} onSubmit={submit} error={error}
       onClearError={() => setError(null)} testId="geo-common-login"
-      footer={<p>Geocoder Admin UI · 내부 전용 콘솔</p>} />
+      footer={<p>{GEO_ADMIN_AREA} · 내부 전용 콘솔</p>} />
   </main>;
 }

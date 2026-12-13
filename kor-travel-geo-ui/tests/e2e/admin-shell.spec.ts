@@ -5,7 +5,7 @@ import { twMerge } from "tailwind-merge";
 import { ADMIN_PAGES, DEBUG_PAGES, adminPageHeading } from "../../lib/admin-pages";
 
 // @kor-travel/ui 0.2.3 AdminShell 위의 Geo 계약(소유자 요구 2026-11-19). 셸·drawer 자체는 #645와
-// navigation.spec이 다룬다. 여기서는 (1) 모든 페이지 맨 위 한 줄에 "지오 - 페이지" 제목과 작은 설명만 있고
+// navigation.spec이 다룬다. 여기서는 (1) 모든 페이지 맨 위 한 줄에 "Geocoder Admin UI - 페이지" 제목과 작은 설명만 있고
 // 앱 설명이 없는지, (2) 버튼 테두리가 상태에 따라 굵어지거나 이중이 되지 않는지(FS-7.8)를 PC·모바일에서 본다.
 
 const VIEWPORTS = [
@@ -55,7 +55,7 @@ async function topBarMetrics(page: Page) {
 
 test.describe("AdminShell — 상단 바 한 줄 제목", () => {
   for (const viewport of VIEWPORTS) {
-    test(`${viewport.name}: 모든 페이지가 "지오 - 페이지" 한 줄 제목과 작은 설명을 갖는다`, async ({ page }) => {
+    test(`${viewport.name}: 모든 페이지가 "Geocoder Admin UI - 페이지" 한 줄 제목과 작은 설명을 갖는다`, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       for (const target of PAGES) {
@@ -71,8 +71,6 @@ test.describe("AdminShell — 상단 바 한 줄 제목", () => {
         expect(metrics.descriptionFontSize, target.path).toBeLessThan(metrics.headingFontSize);
         expect(metrics.sameLine, target.path).toBe(true);
         expect(metrics.headerOverflow, `${target.path}: 상단 바가 가로로 넘치지 않는다`).toBeLessThanOrEqual(0);
-        // 앱 설명 문구(옛 워드마크 "Geocoder Admin UI")는 셸 어디에도 없다.
-        await expect(page.locator('[data-slot="admin-shell"]')).not.toContainText("Admin UI");
       }
     });
   }

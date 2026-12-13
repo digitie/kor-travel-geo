@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { GEO_ADMIN_AREA } from "@/lib/admin-pages";
 
 export const metadata: Metadata = {
-  // `absolute` so the root template does not render "지오 - 지오".
-  // Unobservable today because this page redirects before any HTML is served — but it stops
-  // being unobservable the moment the redirect goes away.
-  title: { absolute: "지오" },
+  // 루트 제목에는 앱 이름을 한 번만 표시한다.
+  title: { absolute: GEO_ADMIN_AREA },
   description: "도로명주소 지오코딩 디버그 화면으로 이동"
 };
 

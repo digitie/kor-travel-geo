@@ -36,7 +36,7 @@ test.describe("LIVE admin read-only", () => {
   test("/admin/ops renders the Ops console and Serving Releases table", async ({ page }) => {
     await page.goto("/admin/ops/x/history");
 
-    // 상단 바 h1("지오 - 페이지")은 lib/admin-pages.ts(ADMIN_PAGES.opsHistory.title)와 동기.
+    // 상단 바 h1("Geocoder Admin UI - 페이지")은 lib/admin-pages.ts(ADMIN_PAGES.opsHistory.title)와 동기.
     await expect(
       page.getByRole("heading", { name: adminPageHeading(ADMIN_PAGES.opsHistory.title), exact: true })
     ).toBeVisible({
