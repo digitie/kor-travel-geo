@@ -15,7 +15,7 @@ CodeGraph는 `docs/codegraph-worktree.md`, 표준 1-PR 운영 절차는
 2. `AGENTS.md` — 지시 우선순위, 개발 환경 정책, DO NOT 룰
 3. `SKILL.md` — DO NOT 룰, 자주 묻는 작업, 도메인 어휘
 4. `docs/architecture/architecture.md` 목차 — 두 패키지 관계, 의존 방향, 데이터 흐름
-5. `docs/resume.md` — "현재 진척도" + "다음 한 작업"
+5. [최신 일지 조각](journal-guide.md)과 `docs/resume.md` — "현재 진척도" + "다음 한 작업"
 6. `docs/journal.md` 최신 3 엔트리 — 직전 컨텍스트
 7. `docs/tasks-rule.md` + `docs/tasks.md` — task 번호 체계·병행 순서·PR 루프와,
    resume이 가리키는 현재 항목
@@ -63,8 +63,8 @@ worktree가 없으면 `docs/codegraph-worktree.md` §3 "최초 setup". CodeGraph
 | 파일 | 역할 | 갱신 시점 |
 |------|------|----------|
 | `docs/adr/` (색인 `docs/adr/README.md`) | ADR 누적(파일당 1개) | 결정이 발생할 때마다 |
-| `docs/resume.md` | 진척도 + "다음 한 작업" | 작업 마무리마다 |
-| `docs/journal.md` | 작업 로그 (역시간순 append) | 작업 끝낼 때마다 |
+| `docs/resume.md` | 진척도 + "다음 한 작업" | 접기 또는 소유자 우선순위 변경 시 |
+| `docs/journal.d/<브랜치>.md` | 작업 로그와 후속 작업 | 작업 끝낼 때마다 |
 | `docs/tasks.md` + `docs/tasks-done.md` | 진행/대기 백로그 + 완료·종료 이력 | 작업 추가/시작/완료 시 (규칙은 `docs/tasks-rule.md`) |
 | `CHANGELOG.md` | 릴리즈 노트 (사용자 가시 변경) | 사용자 가시 변경 시 |
 
@@ -102,10 +102,9 @@ worktree가 없으면 `docs/codegraph-worktree.md` §3 "최초 setup". CodeGraph
 결정이 뒤집힐 때는 새 ADR을 추가하고 옛 ADR의 상태를 `superseded by ADR-XXX`로
 표시한다. **옛 ADR 본문은 지우지 않는다** — 결정 이력을 남긴다.
 
-## 4. journal.md 엔트리 형식
+## 4. 일지 조각 형식
 
-역시간순으로 위에서 아래로 append. 가장 위가 가장 최근. 기존 항목은 수정하지
-않는다 — 잘못된 결정조차 기록으로 남는 것이 가치다.
+[기록 규칙](journal-guide.md)에 따라 PR마다 새 조각을 쓴다. 이미 병합한 조각은 수정하지 않는다.
 
 ```markdown
 ## 2026-06-16 14:30 (claude)
@@ -115,10 +114,10 @@ worktree가 없으면 `docs/codegraph-worktree.md` §3 "최초 setup". CodeGraph
 - src/kortravelgeo/api/v2/routes.py
 - tests/unit/test_dto_candidate.py
 - openapi.json (export 재실행)
-- docs/architecture/data-model.md / docs/resume.md
+- docs/architecture/data-model.md
 **결정**: 정밀도는 x_extension이 아니라 v2 자체 스키마에만 노출 (v1 vworld 호환 유지)
 **발견**: v1 응답은 x_extension 외 자체 필드 추가 금지(ADR-003) — v2에만 추가
-**다음**: 프론트엔드 gen:types 재생성 후 UI 표면 반영
+- 다음: 프론트엔드 gen:types 재생성 후 UI 표면 반영
 ```
 
 `작업/변경/결정/발견/다음` 5개 필드 유지. 빈 필드는 생략 가능. 세션이
@@ -159,15 +158,15 @@ T-2xx), 두 에이전트 병행 순서, PR/리뷰 루프, 사양 참조 — 은
 ### 7.1 ADR 추가만
 
 - [ ] `docs/adr/`에 추가 + 색인 갱신
-- [ ] `docs/journal.md` 엔트리
-- [ ] `docs/resume.md` "다음 한 작업" 갱신
+- [ ] 일지 조각 추가
+- [ ] 조각에 `- 다음:` 기록
 
 ### 7.2 docs 신규/수정
 
 - [ ] 한국어 산문 (코드 식별자·API 필드명·명령어·URL만 영문 — `AGENTS.md`
       §문서 언어 정책)
 - [ ] 관련 ADR 링크
-- [ ] `docs/journal.md` 엔트리
+- [ ] 일지 조각 추가
 
 ### 7.3 DTO 추가/변경
 
@@ -182,7 +181,7 @@ T-2xx), 두 에이전트 병행 순서, PR/리뷰 루프, 사양 참조 — 은
 - [ ] `docs/architecture/data-model.md` 갱신 (DDL과 동기)
 - [ ] `python scripts/export_openapi.py --check --output openapi.json`
       재실행 → 프론트엔드 `npm run gen:types`
-- [ ] ADR (어느 정도 큰 변경이면) + journal + resume
+- [ ] ADR (어느 정도 큰 변경이면) + 일지 조각과 후속 작업
 
 ### 7.4 raw SQL 추가/변경 (ADR-004)
 
@@ -190,7 +189,7 @@ T-2xx), 두 에이전트 병행 순서, PR/리뷰 루프, 사양 참조 — 은
 - [ ] 트랜잭션 단위로만 `SET LOCAL pg_trgm.similarity_threshold` (전역 변경 금지)
 - [ ] `tests/integration/`에 EXPLAIN 검증 테스트 1개 이상 (인덱스 사용 확인)
 - [ ] `docs/performance.md` 패턴/안티패턴 갱신 (필요 시)
-- [ ] journal + resume
+- [ ] 일지 조각과 후속 작업
 
 ### 7.5 loader / 적재 변경
 
@@ -200,7 +199,7 @@ T-2xx), 두 에이전트 병행 순서, PR/리뷰 루프, 사양 참조 — 은
 - [ ] `tests/integration/test_load_*.py`
 - [ ] `docs/architecture/backend-package.md` / `docs/t027-fullload-plan.md` 갱신 (필요 시)
 - [ ] 재적재가 필요하면 `scripts/fullload_test.sh` (적재 자체는 T-027 완료)
-- [ ] journal + resume
+- [ ] 일지 조각과 후속 작업
 
 ### 7.6 프론트엔드 (`kor-travel-geo-ui`) 변경
 
@@ -211,7 +210,7 @@ T-2xx), 두 에이전트 병행 순서, PR/리뷰 루프, 사양 참조 — 은
 - [ ] `scripts/frontend_check.sh` (Linux Node 강제, gen:types→lint→type-check
       →test→build) + `npx react-doctor@latest . --offline --verbose --json`
 - [ ] Playwright e2e는 n150 Linux 환경 우선, 불가 시 Windows fallback 사유 기록 (chromium/firefox)
-- [ ] journal + resume
+- [ ] 일지 조각과 후속 작업
 
 ## 7.5 PR 워크플로 (ADR-021, 필수)
 
@@ -242,7 +241,7 @@ codegraph sync && codegraph status
     `ui` / `docs` / `ci` / `chore`
   - `<verb>`: `add` / `fix` / `refactor` / `remove` / `rename` / `perf` /
     `test` / `chore`
-- 작업 단위로 `docs/journal.md`, `docs/resume.md`, (필요 시) `docs/adr/`,
+- 작업 단위로 일지 조각과 (필요 시) `docs/adr/`,
   `CHANGELOG.md` 갱신.
 - 4 게이트 + 해당 시 추가 게이트를 통과 확인(§9).
 
@@ -273,8 +272,8 @@ gh pr create --repo digitie/kor-travel-geo \
 - [ ] (UI) scripts/frontend_check.sh + react-doctor + Playwright e2e
 
 ## 문서
-- [ ] docs/journal.md 엔트리
-- [ ] docs/resume.md 진척도 갱신
+- [ ] 일지 조각 추가
+- [ ] 조각에 `- 다음:` 기록
 - [ ] (결정 있음) docs/adr/ 새 ADR + 색인 갱신
 - [ ] (사용자 가시 변경) CHANGELOG.md
 - [ ] (DTO/스키마 변경) docs/architecture/data-model.md
@@ -380,7 +379,7 @@ comment 목록에는 보이지 않는다.
    `reviews[].body`, `review_threads[]`를 모두 읽는다. review body 첫 줄(제목)도
    별도 항목으로 체크한다.
 3. 항목을 `High` / `Medium` / `Low` / `Optional` / `설명만 필요`로 분류하고,
-   반영 여부를 `docs/journal.md` 또는 PR 코멘트에 남긴다.
+   반영 여부를 일지 조각 또는 PR 코멘트에 남긴다.
 4. `review_threads`가 비어 있어도 review body의 H/M/L 섹션은 actionable일 수
    있다. "thread 없음"은 "리뷰 없음"이 아니다. 마지막 conversation comment도
    별도 확인한다.
@@ -394,8 +393,7 @@ comment 목록에는 보이지 않는다.
 
 ## 11. 핸드오프 / 막힐 때
 
-- 세션이 중단되거나 새 에이전트가 인수받을 때 `docs/journal.md`의 가장 최근
-  엔트리가 핸드오프 노트다. **무엇을 했는지 / 무엇이 남았는지 / 어떤 결정이
+- 세션이 중단되거나 새 에이전트가 인수받을 때 미정리 조각과 기존 일지의 최신 항목이 핸드오프 노트다. **무엇을 했는지 / 무엇이 남았는지 / 어떤 결정이
   보류 중인지 / 어떤 파일을 먼저 봐야 하는지**를 모두 포함한다. PR 핸드오프
   표준 포맷은 `docs/windows-reinstall-recovery.md` §4.
 - 같은 실패 명령을 같은 형태로 여러 번 반복하지 않는다. 한 번 실패하면
@@ -413,5 +411,5 @@ comment 목록에는 보이지 않는다.
 ## 다음 에이전트에게 보내는 한 문장
 
 > 문서를 갱신하지 않은 작업은 절반만 끝난 작업이다. 미래의 너 자신과, 너를
-> 이어받을 다음 에이전트를 위해 `journal.md`와 `resume.md`를 반드시 채워라.
+> 이어받을 다음 에이전트를 위해 일지 조각의 `- 다음:`을 반드시 채워라.
 > 그것이 컨텍스트를 잃어도 끊기지 않는 유일한 방법이다.

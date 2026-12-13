@@ -99,7 +99,7 @@
 - **PostgreSQL/RustFS 접속**: 이 저장소는 PostgreSQL/PostGIS와 RustFS를 직접 구동·정지·재시작하지 않는다. 이미 동작 중인 DB와 bucket에 `KTG_PG_DSN`, `KTG_RUSTFS_*` 설정으로 접속해 사용한다.
 - **로컬 키**: `.env`, `kor-travel-geo-ui/.env.local`, `.claude/settings.local.json` 등은 각 worktree에 복사하되 Git에 커밋하지 않는다.
 - **프론트엔드 실행**: `kor-travel-geo-ui`의 의존성 설치, `next dev`/`next start`, lint, type-check, unit test, build, React Doctor는 WSL ext4 테스트 미러의 Linux Node/npm에서 실행한다.
-- **Playwright**: e2e 실행과 브라우저 검증은 n150 Linux 환경에서 먼저 수행한다. n150에서 실행이 불가능한 경우에만 Windows Playwright를 fallback으로 쓰고, PR 설명이나 `docs/journal.md`에 fallback 사유와 실행 명령을 남긴다.
+- **Playwright**: e2e 실행과 브라우저 검증은 n150 Linux 환경에서 먼저 수행한다. n150에서 실행이 불가능한 경우에만 Windows Playwright를 fallback으로 쓰고, PR 설명이나 일지 조각에 fallback 사유와 실행 명령을 남긴다.
 
 ## 에이전트 공용 runbook (필독)
 
@@ -141,7 +141,7 @@ AI 에이전트는 같은 checkout을 번갈아 쓰지 않고, Linux에서 읽�
 1. `README.md` — 프로젝트 개요와 빠른 시작
 2. `SKILL.md` — DO NOT 룰, 자주 묻는 작업, 도메인 어휘
 3. `docs/architecture/architecture.md` — 두 패키지의 관계, 의존 방향
-4. `docs/resume.md` — 현재 진척도와 "다음 한 작업"
+4. 최신 일지 조각과 `docs/resume.md` — 현재 진척도와 "다음 한 작업"
 5. `docs/adr/README.md` — 관련 ADR 인덱스
 
 Windows 재설치, WSL 초기화, 새 세션에서 이어받는 상황이면 `docs/windows-reinstall-recovery.md`도 함께 읽는다. T-027 실 데이터 전체 적재는 이미 완료됐으므로 별도 금지선이 없다. 빈 DB가 필요하면 백업 복원(ADR-030/ADR-036) 또는 `scripts/fullload_test.sh` 재실행으로 처리한다. T-213/T-214 기준 원천과 산출물 경로는 `docs/t213-data-preservation.md`를 우선 참고하고, 과거 T-027 기준월 분리와 산출물 경로는 `docs/t027-fullload-plan.md`를 참고한다.
@@ -187,8 +187,8 @@ Windows 재설치, WSL 초기화, 새 세션에서 이어받는 상황이면 `do
 - [ ] `pytest -q` 통과
 - [ ] `ruff check .` / `mypy --strict` / `lint-imports` 통과
 - [ ] 프론트엔드 작업이면 `kor-travel-geo-ui`에서 `npm run doctor` 실행 후 경고를 수정하고 재실행
-- [ ] `docs/journal.md`에 작업 항목 추가 (역시간순)
-- [ ] `docs/resume.md`의 진척도 갱신
+- [ ] `docs/journal.d/<브랜치>.md` 새 조각 추가
+- [ ] 후속 작업은 조각의 `- 다음:` 줄에 기록
 - [ ] 의사결정이 있었다면 `docs/adr/`에 ADR 추가 + `docs/adr/README.md` 색인 갱신
 - [ ] 사용자 가시 변경이면 `CHANGELOG.md` 갱신
 - [ ] DTO/스키마 변경이면 `scripts/export_openapi.py` 재실행 → 프론트엔드 `gen:types`
@@ -224,3 +224,10 @@ lint-imports
 cd kor-travel-geo-ui && npm run lint && npm run type-check && npm run test && npm run build
 cd kor-travel-geo-ui && npm run doctor
 ```
+
+## 작업 기록과 인계
+
+[작업 기록 규칙](docs/journal-guide.md)에 따라 먼저 `python3 scripts/assemble_fragments.py --print journal`과
+`docs/resume.md`를 함께 읽는다. 일반 PR은 `docs/journal.d/<브랜치>.md`에 새 조각을 추가한다.
+브랜치의 `/`는 `-`로 바꾸고 후속 작업은 `- 다음:`에 쓴다. `docs/journal.md`는 접기 PR에서만,
+`docs/resume.md`는 접기 또는 소유자 우선순위 변경 때만 갱신한다.

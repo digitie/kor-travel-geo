@@ -11,10 +11,10 @@
 |------|------|
 | [`docs/tasks.md`](tasks.md) | 열린 `[ ]`(진행 중/대기/보류) 백로그 + 상단 포인터 |
 | [`docs/tasks-done.md`](tasks-done.md) | 완료 `[x]`·종료(no-go/no-action)·아카이브 history (newest-first) |
-| [`docs/resume.md`](resume.md) | 현재 진척 + "다음 한 작업" (진척 **정본**) |
+| [`docs/resume.md`](resume.md) | 현재 진척 + "다음 한 작업" (마지막 접기 기준) |
 
 - 현재 상태·세션 연속성의 최상위 정본은 [`CLAUDE.md`](../CLAUDE.md)이며, 진척 서술은
-  `resume.md`가 정본이다. `tasks.md`에 상태 스냅샷을 길게 중복하지 않는다.
+  [최신 조각](journal-guide.md)과 `resume.md`가 정본이다. `tasks.md`에 상태 스냅샷을 길게 중복하지 않는다.
 
 ## 2. tasks.md ↔ tasks-done.md 분리 규칙
 
@@ -22,7 +22,7 @@
   전부 닫혔으면(`[x]`/종료) `tasks-done.md`.
 - 완료 task를 `tasks.md`에 길게 남기지 않는다 — 완료 확인 후 `tasks-done.md`로
   옮긴다(이동 시 남은 열린 항목 count를 보존한다).
-- 진척 서술은 `resume.md`가 정본 — `tasks.md`에 상태 스냅샷을 중복하지 않는다.
+- 진척 서술은 [최신 조각](journal-guide.md)과 `resume.md`가 정본 — `tasks.md`에 상태 스냅샷을 중복하지 않는다.
 
 ## 3. task ID 스킴
 
@@ -74,5 +74,4 @@
 
 ## 7. 완료 처리 워크플로
 
-완료/종료 → `tasks-done.md` 상단에 요약 아카이브(완료/종료 일자 표기) + `journal.md`
-엔트리 + `resume.md` 갱신. 정본 리포트가 있으면 `docs/` 또는 `docs/reports/...`로 링크한다.
+완료/종료 → `tasks-done.md` 상단에 요약 아카이브(완료/종료 일자 표기) + [일지 조각](journal-guide.md) 추가. 정본 리포트가 있으면 `docs/` 또는 `docs/reports/...`로 링크한다.

@@ -102,7 +102,7 @@ T-213처럼 후속 benchmark의 기준 입력이 되는 live run 산출물은 �
   browser:  n150 Linux Playwright 우선, 불가 시 Windows fallback 사유 기록
         │
         ▼
-기록                         ── docs/journal.md(append) + docs/resume.md 갱신
+기록                         ── docs/journal.d/<브랜치>.md 추가 (docs/journal-guide.md)
 ```
 
 검증 명령은 `source scripts/agent_env.sh`를 먼저 했다면 `TMPDIR=...` 접두를 매번 붙일 필요가 없다.
@@ -125,7 +125,7 @@ npm run start --hostname 0.0.0.0 --port 12505
 npm run dev --hostname 0.0.0.0 --port 12505
 ```
 
-Playwright와 실제 브라우저 검증은 n150 Linux 환경에서 먼저 수행한다. PR 완료 전 e2e는 Chrome 기준 `chromium` project와 Firefox 기준 `firefox` project를 모두 실행한다. n150에서 실행할 수 없는 경우에만 Windows Playwright를 fallback으로 사용하고, fallback 사유와 명령을 PR 설명 또는 `docs/journal.md`에 남긴다.
+Playwright와 실제 브라우저 검증은 n150 Linux 환경에서 먼저 수행한다. PR 완료 전 e2e는 Chrome 기준 `chromium` project와 Firefox 기준 `firefox` project를 모두 실행한다. n150에서 실행할 수 없는 경우에만 Windows Playwright를 fallback으로 사용하고, fallback 사유와 명령을 PR 설명 또는 일지 조각에 남긴다.
 
 ```bash
 # n150 Linux 예시

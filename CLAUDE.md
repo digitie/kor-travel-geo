@@ -19,7 +19,7 @@
 DB `kor_travel_geo`). PostgreSQL+PostGIS 백엔드 + `kor-travel-geo-ui` 프론트엔드.
 v1(vworld 호환)·v2(자체 확장) API를 동시 운영하고, 전국 실 데이터 적재·검증을 완료했다(T-027).
 
-활발히 개발 중이다 — **현재 진행 중 작업과 다음 할 일은 `docs/resume.md`와 `docs/tasks.md`가
+활발히 개발 중이다 — **현재 진행 중 작업과 다음 할 일은 최신 일지 조각과 `docs/resume.md`와 `docs/tasks.md`가
 정본**이므로 세션 시작 시 이 둘을 먼저 읽는다. 완료 이력은 `docs/tasks-done.md`.
 이 Claude worktree는 idle 시 `agent/claude-idle`(origin/main 동기화)이며,
 새 작업은 여기서 작업 branch(`agent/claude-*`)를 새로 따서 진행한다.
@@ -109,8 +109,15 @@ codegraph sync && codegraph status
 
 ## 환경 복구 / 세션 연속성
 
-- 프로젝트 상태의 source of truth는 **Git branch와 PR, `docs/tasks.md`·`docs/resume.md`**다.
+- 프로젝트 상태의 source of truth는 **Git branch와 PR, 최신 일지 조각, `docs/tasks.md`·`docs/resume.md`**다.
 - Windows 재설치 후 복구 순서: `docs/windows-reinstall-recovery.md`, `docs/dev-environment-recovery.md`.
 - **Windows 네이티브 git 주의**: WSL에서 생성된 worktree는 `.git` 포인터가 `/mnt/f/...` 경로라
   Windows git이 인식하지 못할 수 있다. `git -C <main-repo> worktree repair <worktree>`로
   Windows 경로(`F:/...`)로 복구한다(다른 worktree에서 같은 증상이 보이면 동일 명령).
+
+## 작업 기록과 인계
+
+[작업 기록 규칙](docs/journal-guide.md)에 따라 먼저 `python3 scripts/assemble_fragments.py --print journal`과
+`docs/resume.md`를 함께 읽는다. 일반 PR은 `docs/journal.d/<브랜치>.md`에 새 조각을 추가한다.
+브랜치의 `/`는 `-`로 바꾸고 후속 작업은 `- 다음:`에 쓴다. `docs/journal.md`는 접기 PR에서만,
+`docs/resume.md`는 접기 또는 소유자 우선순위 변경 때만 갱신한다.
