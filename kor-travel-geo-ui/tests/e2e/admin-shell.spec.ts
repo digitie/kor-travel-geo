@@ -274,3 +274,33 @@ test("모바일 메뉴를 닫는 즉시 데스크톱으로 전환해도 메뉴�
   await page.getByRole("button", { name: "좌측 메뉴 접기" }).click();
   await expect(page.getByRole("link", { name: "GA — Geocoder Admin UI 관리 홈", exact: true })).toHaveText("GA");
 });
+
+test("좁은 화면에서 홈 링크와 운영 개요 카드가 화면 안에 들어온다", async ({ page }) => {
+  const name = "dependency_".repeat(10);
+  await page.route("**/v1/ops/overview*", (route) =>
+    route.fulfill({
+      json: {
+        data: { provided: ["dependencies"], dependencies: [{ name, status: "ok", checked_at: null }] },
+        meta: { request_id: "mobile", duration_ms: 1, sources: [] }
+      }
+    })
+  );
+  for (const [path, selector] of [
+    ["/admin", ".admin-nav-panel a"],
+    ["/admin/ops", '[data-slot="ops-overview-card"]']
+  ] as const) {
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    const items = page.locator(selector);
+    await expect(items.first()).toBeVisible();
+    if (path === "/admin/ops") await expect(page.getByText(name)).toBeVisible();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => items.evaluateAll((nodes) =>
+        nodes.length > 0 && nodes.every((node) => {
+          const box = node.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && node.scrollWidth <= node.clientWidth + 1;
+        })
+      )).toBe(true);
+    }
+  }
+});

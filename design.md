@@ -28,7 +28,7 @@
 ## 서체와 숫자
 
 - 표시: `Pretendard Variable` 우선의 굵은 한글 산세리프
-- 본문: `Noto Sans KR` 우선의 읽기용 산세리프
+- 본문: 공용 `--kt-font-sans`의 `Pretendard Variable` 우선, `Noto Sans KR` 대체, 기본 15px
 - 코드·JSON: `IBM Plex Mono` 우선의 고정폭 서체
 - 표와 시간·용량·카운트에는 `font-variant-numeric: tabular-nums`를 적용한다.
 
@@ -53,6 +53,6 @@
 - `Panel`, `Card`, `PageHeader`, `DocumentNavLink`가 공통 시각 계약의 중심이며, 개별 화면이
   이를 우회하는 새 카드 체계를 만들지 않는다.
 - 관리자 셸은 `@kor-travel/ui` `AdminShell`이 정본이다(`components/layout/AppShell.tsx`). 페이지 제목은
-  상단 바 h1 "지오 - 페이지" 한 줄이고(`PageHeader` → `AdminPageTitle`), 제목·설명 정본은 `lib/admin-pages.ts`다.
+  상단 바 h1 "Geocoder Admin UI - 페이지" 한 줄이고(`PageHeader` → `AdminPageTitle`), 제목·설명 정본은 `lib/admin-pages.ts`다.
 - 버튼은 공통 `Button`만 쓴다. `globals.css`에 `button`·`[data-slot="button"]` 상태 규칙(hover·active·focus)을
   unlayered로 두지 않는다. 전역 focus outline은 `@layer base`에만 둔다(common FS-7.8).
