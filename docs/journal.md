@@ -1,3 +1,7 @@
+## 2026-12-13 — Geo API·Dagster Common Python dev12 적용
+
+digitie/kor-travel-common#140 및 digitie/kor-travel-common#144 병합본을 반영한다. 종료 이벤트 조회 상한 1,000건과 실패 집계 재조회 동작을 확인한다. 기존 Geo 실패 원장과 운영 UI는 유지한다. 릴리스 검증은 digitie/kor-travel-common#145를 따른다.
+
 ## 2026-12-13 — 관리 메뉴 접근성 수정 채택
 
 Common UI 0.2.14의 닫기 처리를 적용하고 Geo 임시 CSS를 제거했다. [제작 기록](../kor-travel-geo-ui/vendor/COMMON-RELEASE.md)

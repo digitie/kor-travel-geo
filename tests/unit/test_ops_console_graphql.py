@@ -5,9 +5,15 @@ Dagster가 설치된 CI job(dagster)에서 돈다.
 
 from __future__ import annotations
 
-import pytest
+from unittest.mock import Mock
 
-from kortravelgeo.api.ops_bridge import GEO_OPERATIONS
+import pytest
+from kortravelcommon.ops.dagster_bridge import DagsterBridge
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import NullPool
+
+from kortravelgeo.api.ops_bridge import GEO_OPERATIONS, TAIL_EVENTS
+from kortravelgeo.api.ops_console import LEDGER
 from kortravelgeo.api.ops_rest import GEO_REST_OPERATIONS, _job_retry
 
 
@@ -27,3 +33,23 @@ def test_job_retry_distinguishes_explicit_zero_from_unknown() -> None:
     assert _job_retry({}) is None
     for value in ("", "-1", "1.5", "none", "9" * 5000):
         assert _job_retry({"dagster/max_retries": value}) is None
+
+
+def _bridge(page_limit: int) -> DagsterBridge:
+    engine = Mock(spec=AsyncEngine, pool=Mock(spec=NullPool))
+    return DagsterBridge(
+        engine=engine, leader_engine=engine, cfg=LEDGER, graphql=Mock(),
+        code_locations=["geo"], page_limit=page_limit, overlap_ids=0,
+    )
+
+
+def test_bridge_accepts_logs_for_run_boundaries() -> None:
+    assert TAIL_EVENTS == 1000
+    for limit in (1, TAIL_EVENTS):
+        assert _bridge(limit).page_limit == limit
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1001, True, 1.5, "500"])
+def test_bridge_rejects_invalid_logs_for_run_page_limit(limit: int) -> None:
+    with pytest.raises(ValueError, match="logsForRun page_limit"):
+        _bridge(limit)
