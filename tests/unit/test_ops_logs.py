@@ -325,17 +325,21 @@ def test_broad_search_redacts_only_page_and_lookahead(
     assert seen == [i["log_id"] for i in run["data"]["items"]] and len(seen) == 2
 
 
-def test_search_limit_never_returns_false_empty(api: tuple[TestClient, Connection]) -> None:
+def test_search_budget_independent_of_hidden_matches(
+    api: tuple[TestClient, Connection], monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client, conn = api
     conn.exec_driver_sql(
         "INSERT INTO ops.ops_log (log_id, at, level, logger, message) "
         "VALUES (?, ?, 'INFO', 'geo', 'token=timeout')",
         [(f"row{i}", str(datetime.now(UTC))) for i in range(257)],
     )
-    response = client.get(_LOGS, params={"q": "timeout"}, headers=_OPERATOR)
-    assert response.status_code == 422 and response.json()["code"] == "LOG_SEARCH_LIMIT"
-    assert "data" not in response.json()
-    conn.exec_driver_sql("DELETE FROM ops.ops_log WHERE log_id = 'row0'")
+    monkeypatch.setattr(ops_logs, "_SEARCH_WINDOW", 256)
+    for query in ("timeout", "missing"):
+        response = client.get(_LOGS, params={"q": query}, headers=_OPERATOR)
+        assert response.status_code == 422 and response.json()["code"] == "LOG_SEARCH_LIMIT"
+        assert "data" not in response.json()
+    monkeypatch.setattr(ops_logs, "_SEARCH_WINDOW", 300)
     page = client.get(_LOGS, params={"q": "timeout"}, headers=_OPERATOR).json()
     assert [row["log_id"] for row in page["data"]["items"]] == ["l_1"]
     assert page["meta"]["page"]["next_cursor"] is None

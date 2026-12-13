@@ -1070,7 +1070,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
     async def ops_logs(request: Request, response: Response, query: LogQuery = Query()) -> Any:
         """최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.
 
-        가림 후 탈락한 후보가 256건을 넘으면 422 LOG_SEARCH_LIMIT을 반환한다.
+        선택한 범위에서 1만 건을 읽어도 한 쪽을 확정할 수 없으면 422 LOG_SEARCH_LIMIT을 반환한다.
         """
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"

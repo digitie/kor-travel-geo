@@ -89,3 +89,17 @@ test("모바일 요청 ID 링크는 타임라인을 바로 열고 닫아도 검�
   await expect(detail).not.toBeVisible();
   await expect(page.getByLabel("로그 검색")).toHaveValue(requestId);
 });
+
+test("한도 초과는 조회 범위를 좁히도록 안내하고 새 검색에서 해제한다", async ({ page }) => {
+  await mockLogs(page);
+  await page.route("**/api/proxy/v1/ops/logs?**", route =>
+    new URL(route.request().url()).searchParams.get("q") === "limit"
+      ? route.fulfill({ status: 422, json: { code: "LOG_SEARCH_LIMIT" } })
+      : route.fallback());
+  await page.goto("/admin/ops/logs");
+  await page.getByLabel("로그 검색").fill("limit");
+  await expect(page.getByText(/조회 범위가 1만 건/)).toBeVisible();
+  await page.getByLabel("필터 초기화").click();
+  await expect(page.locator('[data-slot="ops-log-row"]')).toHaveCount(9);
+  await expect(page.getByText(/조회 범위가 1만 건/)).toHaveCount(0);
+});

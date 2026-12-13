@@ -69,13 +69,23 @@ WITH filtered AS NOT MATERIALIZED (
 SELECT totals.*, page.* FROM totals LEFT JOIN page ON true ORDER BY at DESC, log_id DESC
 """
 
+# 검색어와 무관하게 원천·기간·수준·커서로 조회량을 제한한다. 가리기 전
+# 일치 건수에 따라 한도 초과가 달라지면 가려진 값의 존재가 드러난다.
 _CANDIDATES = f"""
-SELECT * FROM ({_ROWS}) AS records
-WHERE {_FILTERS} AND {{seek}} AND (
-       lower(message) LIKE :pattern ESCAPE '!' OR lower(event) LIKE :pattern ESCAPE '!'
+WITH window_rows AS (
+    SELECT * FROM ({_ROWS}) AS records
+    WHERE {_FILTERS} AND {{seek}}
+    ORDER BY at DESC, log_id DESC LIMIT :budget
+), numbered AS (
+    SELECT *, row_number() OVER (ORDER BY at DESC, log_id DESC) AS position
+    FROM window_rows
+)
+SELECT * FROM numbered
+WHERE position = :budget
+    OR lower(message) LIKE :pattern ESCAPE '!' OR lower(event) LIKE :pattern ESCAPE '!'
     OR lower(logger) LIKE :pattern ESCAPE '!' OR lower(request_id) LIKE :pattern ESCAPE '!'
-    OR lower(run_id) LIKE :pattern ESCAPE '!')
-ORDER BY at DESC, log_id DESC LIMIT :limit
+    OR lower(run_id) LIKE :pattern ESCAPE '!'
+ORDER BY position
 """
 
 _TIMELINE = f"""
@@ -110,11 +120,11 @@ class LogQuery(BaseModel):
     cursor: str | None = None
 
 
-_MAX_REDACTED_SKIPS = 256
+_SEARCH_WINDOW = 10_000
 
 
 class LogSearchLimitError(Exception):
-    """가림 후 제외한 후보가 너무 많아 검색 결과를 확정할 수 없다."""
+    """조회 범위가 너무 넓어 검색 결과를 확정할 수 없다."""
 
 
 class _Anchor(BaseModel):
@@ -218,16 +228,13 @@ async def read_logs(
             params["pattern"] = (
                 "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
             )
-            # 한 쪽과 다음 쪽 유무를 판별할 한 건 외에는 가림으로 탈락하는 후보만 허용한다.
-            params["limit"] = limit + _MAX_REDACTED_SKIPS
-            skipped = 0
+            params["budget"] = _SEARCH_WINDOW + 1
             async with conn.stream(sql, params) as result:
                 async for row in result:
+                    if row.position > _SEARCH_WINDOW:
+                        raise LogSearchLimitError
                     item = _record(row, app)
                     if not _matches(item, q):
-                        skipped += 1
-                        if skipped > _MAX_REDACTED_SKIPS:
-                            raise LogSearchLimitError
                         continue
                     data.items.append(item)
                     if len(data.items) == limit:
