@@ -2298,6 +2298,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ops Resources */
+        get: operations["ops_resources_v1_ops_resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/readyz": {
         parameters: {
             query?: never;
@@ -4525,6 +4542,60 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
         };
+        /** OpsConcurrency */
+        OpsConcurrency: {
+            /** Active */
+            active: number;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @default unknown
+             * @enum {string}
+             */
+            kind: "pool" | "tag" | "unknown";
+            /** Pending Steps */
+            pending_steps: number;
+            /**
+             * Scope
+             * @default unknown
+             * @enum {string}
+             */
+            scope: "app" | "instance" | "unknown";
+            /** Slots */
+            slots: number | null;
+        };
+        /** OpsContainer */
+        OpsContainer: {
+            /** Cpu Pct */
+            cpu_pct: number | null;
+            /** Health */
+            health: string | null;
+            /** Host */
+            host: string;
+            /** Mem Bytes */
+            mem_bytes: number | null;
+            /** Mem Limit Bytes */
+            mem_limit_bytes: number | null;
+            /** Name */
+            name: string;
+            /** Net Rx Bps */
+            net_rx_bps: number | null;
+            /** Net Tx Bps */
+            net_tx_bps: number | null;
+            /**
+             * Sampled
+             * @default true
+             */
+            sampled: boolean;
+            /**
+             * Shared Network
+             * @default false
+             */
+            shared_network: boolean;
+            /** State */
+            state: string | null;
+        };
         /** OpsDagsterCatalog */
         OpsDagsterCatalog: {
             /**
@@ -4534,6 +4605,20 @@ export interface components {
             dagster_url?: string | null;
             /** Locations */
             locations: components["schemas"]["OpsCodeLocation"][];
+        };
+        /** OpsDatabase */
+        OpsDatabase: {
+            /** Dead Tuple Top */
+            dead_tuple_top: components["schemas"]["OpsDeadTuples"][];
+            /**
+             * Lock Waits
+             * @description 현재 DB에서 잠금을 기다리는 고유 세션 수
+             */
+            lock_waits: number;
+            /** Long Transactions */
+            long_transactions: components["schemas"]["OpsTransaction"][];
+            /** Size Bytes */
+            size_bytes: number;
         };
         /** OpsDatasetItem */
         OpsDatasetItem: {
@@ -4581,6 +4666,15 @@ export interface components {
             /** Items */
             items: components["schemas"]["OpsDatasetItem"][];
         };
+        /** OpsDeadTuples */
+        OpsDeadTuples: {
+            /** Last Autovacuum */
+            last_autovacuum: string | null;
+            /** N Dead Tup */
+            n_dead_tup: number;
+            /** Table */
+            table: string;
+        };
         /** OpsDependencyHealth */
         OpsDependencyHealth: {
             /** Checked At */
@@ -4594,6 +4688,17 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "stale" | "unavailable";
+        };
+        /** OpsDisk */
+        OpsDisk: {
+            /** Avail Bytes */
+            avail_bytes?: number | null;
+            /** Mount */
+            mount: string;
+            /** Total Bytes */
+            total_bytes: number | null;
+            /** Used Bytes */
+            used_bytes: number | null;
         };
         /** OpsEnvelope[OpsActionOutcome] */
         OpsEnvelope_OpsActionOutcome_: {
@@ -4643,6 +4748,11 @@ export interface components {
         /** OpsEnvelope[OpsOverviewData] */
         OpsEnvelope_OpsOverviewData_: {
             data: components["schemas"]["OpsOverviewData"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsResources] */
+        OpsEnvelope_OpsResources_: {
+            data: components["schemas"]["OpsResources"];
             meta: components["schemas"]["OpsMeta"];
         };
         /** OpsEnvelope[OpsRunDetail] */
@@ -4733,6 +4843,30 @@ export interface components {
             step_key?: string | null;
             /** Upstream */
             upstream?: string | null;
+        };
+        /** OpsHost */
+        OpsHost: {
+            /** Cpu Pct */
+            cpu_pct: number | null;
+            /** Disks */
+            disks: components["schemas"]["OpsDisk"][] | null;
+            /** Host */
+            host: string;
+            /** Load1 */
+            load1: number | null;
+            /** Mem Total Bytes */
+            mem_total_bytes: number | null;
+            /** Mem Used Bytes */
+            mem_used_bytes: number | null;
+            psi: components["schemas"]["OpsPressure"] | null;
+            /** Sampled At */
+            sampled_at: string;
+            /**
+             * Source
+             * @default prometheus
+             * @constant
+             */
+            source: "prometheus";
         };
         /** OpsJobDetail */
         OpsJobDetail: {
@@ -4946,6 +5080,28 @@ export interface components {
             total?: number | null;
         };
         /**
+         * OpsPressure
+         * @description 커널의 10초 이동평균과 수집기 누적 초의 2분 변화율을 구분한다.
+         */
+        OpsPressure: {
+            /** Cpu Some Avg10 */
+            cpu_some_avg10?: number | null;
+            /** Cpu Some Pct 2M */
+            cpu_some_pct_2m?: number | null;
+            /** Io Full Avg10 */
+            io_full_avg10?: number | null;
+            /** Io Full Pct 2M */
+            io_full_pct_2m?: number | null;
+            /** Io Some Avg10 */
+            io_some_avg10?: number | null;
+            /** Io Some Pct 2M */
+            io_some_pct_2m?: number | null;
+            /** Mem Some Avg10 */
+            mem_some_avg10?: number | null;
+            /** Mem Some Pct 2M */
+            mem_some_pct_2m?: number | null;
+        };
+        /**
          * OpsProblem
          * @description M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).
          */
@@ -4980,6 +5136,21 @@ export interface components {
             field: string;
             /** Message */
             message: string;
+        };
+        /**
+         * OpsResources
+         * @description GET {ops}/resources의 data. 제공하는 원천은 meta.sources에 선언한다.
+         */
+        OpsResources: {
+            /** Concurrency */
+            concurrency: components["schemas"]["OpsConcurrency"][] | null;
+            /** Containers */
+            containers: components["schemas"]["OpsContainer"][] | null;
+            db: components["schemas"]["OpsDatabase"] | null;
+            /** Hosts */
+            hosts: components["schemas"]["OpsHost"][] | null;
+            run_queue: components["schemas"]["OpsRunQueue"] | null;
+            valkey: components["schemas"]["OpsValkey"] | null;
         };
         /** OpsRun */
         OpsRun: {
@@ -5117,6 +5288,27 @@ export interface components {
              */
             status: "QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "CANCELING" | "SUCCESS" | "FAILURE" | "CANCELED";
             trigger?: components["schemas"]["OpsRunTrigger"] | null;
+        };
+        /** OpsRunQueue */
+        OpsRunQueue: {
+            /**
+             * Counts Scope
+             * @default unknown
+             * @enum {string}
+             */
+            counts_scope: "app" | "instance" | "unknown";
+            /** In Progress */
+            in_progress: number | null;
+            /**
+             * Limit Scope
+             * @default unknown
+             * @enum {string}
+             */
+            limit_scope: "app" | "instance" | "unknown";
+            /** Max Concurrent */
+            max_concurrent: number | null;
+            /** Queued */
+            queued: number | null;
         };
         /** OpsRunStallSummary */
         OpsRunStallSummary: {
@@ -5258,6 +5450,26 @@ export interface components {
             run_id?: string | null;
             /** Status */
             status: string;
+        };
+        /** OpsTransaction */
+        OpsTransaction: {
+            /** Application Name */
+            application_name: string | null;
+            /** Pid */
+            pid: number;
+            /** Query Fingerprint */
+            query_fingerprint: string | null;
+            /** State */
+            state: string | null;
+            /** Xact Age Ms */
+            xact_age_ms: number;
+        };
+        /** OpsValkey */
+        OpsValkey: {
+            /** Connected Clients */
+            connected_clients: number | null;
+            /** Used Memory */
+            used_memory: number | null;
         };
         /** PgStatStatementSnapshot */
         PgStatStatementSnapshot: {
@@ -12517,6 +12729,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpsEnvelope_OpsOverviewData_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_resources_v1_ops_resources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsResources_"];
                 };
             };
             /** @description Forbidden */

@@ -168,6 +168,15 @@ class Settings(BaseSettings):
     #: cursor 서명·동작 본문 지문)를 HMAC으로 파생한다. 없으면 요청 로그 client 해시는 프로세스마다
     #: 새 키다.
     ops_secret: SecretStr | None = None
+    ops_prometheus_url: str = Field(
+        default="", validation_alias=AliasChoices("KT_OPS_PROMETHEUS_URL", "KTG_OPS_PROMETHEUS_URL")
+    )
+    ops_resource_containers: str = (
+        "kor-travel-geo-api-latest,kor-travel-geo-ui-latest,"
+        "kor-travel-geo-dagster-code-server-latest,kor-travel-dagster-webserver,"
+        "kor-travel-dagster-daemon"
+    )
+    ops_host_network: bool = True
     #: 운영 콘솔 WS `/v1/ops/live`의 `Origin` 허용 목록(관리자 화면 origin, 쉼표 구분). Manager
     #: registry가 다섯 앱 공통 이름 `KT_OPS_LIVE_ALLOWED_ORIGINS`로 렌더한다(ADR-73) — `KTG_` 접두가
     #: 없다.

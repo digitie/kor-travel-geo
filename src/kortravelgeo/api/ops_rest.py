@@ -69,6 +69,7 @@ from kortravelcommon.ops.models import (
     OpsAllowedAction,
     OpsEnvelope,
     OpsProblem,
+    OpsResources,
     to_kst_iso,
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
@@ -83,6 +84,7 @@ from kortravelgeo.api.ops_console import (
     LEDGER,
     OPS_PREFIX,
     SCOPE_LOGS,
+    SCOPE_METRICS,
     SCOPE_READ,
     derive_ops_key,
     ops_scopes,
@@ -119,6 +121,7 @@ from kortravelgeo.api.ops_models import (
     OpsStep,
     OpsStepAttempt,
 )
+from kortravelgeo.api.ops_resources import resources
 from kortravelgeo.api.security import (
     ROLE_DESTRUCTIVE_ADMIN,
     ROLE_REBUILD_OPERATOR,
@@ -137,7 +140,7 @@ __all__ = [
 
 _LOGGER = logging.getLogger(__name__)
 
-OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "overview")
+OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "overview", "resources")
 
 GEO_REST_OPERATIONS: Mapping[str, str] = {
     "KtOpsGeoRepository": """
@@ -181,6 +184,12 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
     ... on RepositoryNotFoundError { message }
     ... on PythonError { message }
   }
+}
+""",
+    "KtGeoResourceCounts": """
+query KtGeoResourceCounts($queued: RunsFilter!, $running: RunsFilter!) {
+  queued: runsOrError(filter: $queued) { ... on Runs { count } }
+  running: runsOrError(filter: $running) { ... on Runs { count } }
 }
 """,
     "KtOpsGeoRuns": """
@@ -1026,6 +1035,14 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         request.state.actor = context.actor
         actor_var.set(context.actor)
         return Caller(actor=context.actor, roles=context.roles, scopes=scopes)
+
+    @router.get("/resources", response_model=OpsEnvelope[OpsResources], responses={403: problem})
+    async def ops_resources(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
+        if SCOPE_METRICS not in caller.scopes:
+            raise OpsHttpError(403, "METRICS_DENIED", "Forbidden")
+        started = time.monotonic()
+        payload, sources = await resources(rest)
+        return {"data": payload, "meta": _meta(request, started, sources=sources)}
 
     @router.get("/overview", response_model=OpsEnvelope[OpsOverviewData], responses={403: problem})
     async def ops_overview(request: Request, caller: Caller = Depends(caller_dep)) -> Any:

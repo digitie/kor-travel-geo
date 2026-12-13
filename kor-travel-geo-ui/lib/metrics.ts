@@ -51,6 +51,7 @@ const WEB_VITAL_STATIC_ROUTES = new Set([
   "/admin/ops",
   "/admin/ops/dagster",
   "/admin/ops/datasets",
+  "/admin/ops/resources",
   "/admin/ops/failures",
   "/admin/ops/schedules",
   "/admin/ops/x/history",

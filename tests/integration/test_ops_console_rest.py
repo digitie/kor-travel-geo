@@ -476,3 +476,28 @@ def test_stale_requery_cannot_resolve_a_newer_unknown_attempt(app: FastAPI) -> N
             await app.state.ops_rest.engine.dispose()
 
     asyncio.run(exercise())
+
+
+def test_resource_scope_and_partial_sources(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        calls.append(operation)
+        assert variables["queued"]["tags"] == [app.state.ops_rest.repository_tag]
+        assert variables["running"]["tags"] == variables["queued"]["tags"]
+        return {"queued": {"count": 2}, "running": {"count": 0}}
+
+    monkeypatch.setattr(app.state.ops_rest, "gql", fake_gql)
+    monkeypatch.setattr(app.state.ops_rest.settings, "ops_prometheus_url", "")
+    path = "/v1/ops/resources"
+    assert _call(app, "GET", path, headers=VIEWER).status_code == 403
+    assert not calls
+    result = _call(app, "GET", path, headers=ADMIN).json()
+    assert calls == ["KtGeoResourceCounts"]
+    assert result["data"]["run_queue"]["counts_scope"] == "app"
+    assert result["data"]["run_queue"]["queued"] == 2
+    assert result["data"]["run_queue"]["in_progress"] == 0
+    assert result["data"]["hosts"] is None
+    sources = {s["name"]: s["status"] for s in result["meta"]["sources"]}
+    assert sources["prometheus"] == "unavailable"
+    assert sources["dagster"] == "ok"

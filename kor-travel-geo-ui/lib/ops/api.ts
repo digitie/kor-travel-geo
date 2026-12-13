@@ -38,6 +38,7 @@ export class OpsRequestError extends Error {
 
 const ERROR_CODE_MESSAGES: Record<string, string> = {
   FORBIDDEN: "이 화면을 볼 권한이 없습니다.",
+  METRICS_DENIED: "자원 현황을 볼 권한(ops:metrics)이 없습니다.",
   SCOPE_DENIED: "로그를 볼 권한(ops:logs)이 없습니다.",
   SIGNATURE_NOT_FOUND: "실패 서명을 찾을 수 없습니다.",
   RUN_NOT_FOUND: "실행을 찾을 수 없습니다.",

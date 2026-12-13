@@ -7,6 +7,7 @@ export const OPS_PATHS = {
   dagster: "/admin/ops/dagster",
   failures: "/admin/ops/failures",
   schedules: "/admin/ops/schedules",
+  resources: "/admin/ops/resources",
   datasets: "/admin/ops/datasets",
   history: "/admin/ops/x/history"
 } as const;
