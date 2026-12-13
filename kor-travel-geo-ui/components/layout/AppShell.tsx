@@ -67,6 +67,14 @@ const NAV_GROUPS: NavGroup[] = [
     group: null,
     items: [{ href: ADMIN_PAGES.home.path, label: ADMIN_PAGES.home.title, icon: LayoutDashboard }]
   },
+  ...ADMIN_NAV_GROUPS.map((group) => ({
+    group: group.title,
+    items: group.keys.map((key) => ({
+      href: ADMIN_PAGES[key].path,
+      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
+      icon: adminIcons[key]
+    }))
+  })),
   {
     group: "조회·진단",
     items: [
@@ -75,15 +83,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: DEBUG_PAGES.normalize.path, label: DEBUG_PAGES.normalize.title, icon: Braces },
       { href: DEBUG_PAGES.explain.path, label: DEBUG_PAGES.explain.title, icon: TerminalSquare }
     ]
-  },
-  ...ADMIN_NAV_GROUPS.map((group) => ({
-    group: group.title,
-    items: group.keys.map((key) => ({
-      href: ADMIN_PAGES[key].path,
-      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
-      icon: adminIcons[key]
-    }))
-  }))
+  }
 ];
 
 const COMMON_MENU_GROUPS = NAV_GROUPS.map((group) => ({
@@ -172,6 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       menu={
         <AppMenu
+          selection="solid"
           groups={COMMON_MENU_GROUPS}
           activeItemId={activeHref ?? null}
           pathname={pathname}

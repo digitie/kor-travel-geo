@@ -1,5 +1,5 @@
 /* Hallmark · pre-emit critique: P5 H4 E5 S5 R5 V4 */
-/* Hallmark · macrostructure: Workbench · theme: custom blue · nav: N3 side rail · footer: rail operation footer · genre: modern-minimal · design-system: design.md · designed-as-app · tone: technical/austere · contrast: pass (40–41) · slop: pass (42–49) · mobile: pass (34, 49–56) */
+/* Hallmark · macrostructure: Workbench · theme: custom blue · nav: N3 side rail · footer: rail operation footer · genre: editorial-utilitarian · design-system: design.md · designed-as-app · tone: technical/austere · contrast: pass (40–41) · slop: pass (42–49) · mobile: pass (34, 49–56) */
 @import "maplibre-gl/dist/maplibre-gl.css";
 /* 자동 소스 감지를 끄고 소스 디렉터리를 명시한다 — CHANGELOG.md나
    playwright test-results의 프로즈 속 `shadow-[var(--…)]` 토큰이 클래스 후보로
