@@ -168,7 +168,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
     renderShell();
     expect(screen.getByRole("button", { name: "좌측 메뉴 펼치기" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: `${GEO_ADMIN_AREA} 관리 홈` })).toHaveTextContent("GA");
+    expect(screen.getByRole("link", { name: `GA — ${GEO_ADMIN_AREA} 관리 홈` })).toHaveTextContent("GA");
     expect(screen.getByRole("link", { name: "Geocode" })).toHaveAttribute("href", "/debug/geocode");
   });
 

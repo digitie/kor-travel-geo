@@ -159,7 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       }}
       brand={({ collapsed }) => (
         <DocumentNavLink
-          ariaLabel={`${GEO_ADMIN_AREA} 관리 홈`}
+          ariaLabel={`${collapsed ? "GA — " : ""}${GEO_ADMIN_AREA} 관리 홈`}
           title={GEO_ADMIN_AREA}
           href={ADMIN_PAGES.home.path}
           markCurrent={false}
