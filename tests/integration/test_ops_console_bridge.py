@@ -276,3 +276,41 @@ async def test_tail_error_retries_before_recording_failure(engine: AsyncEngine) 
             "SELECT s.components ->> 'root_error_class' FROM ops.ops_failure_signature s "
             "JOIN ops.ops_failure_occurrence o USING (signature) WHERE o.run_id = :r"
         ), {"r": run["runId"]}) == "ValueError"
+
+
+async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
+    engine: AsyncEngine,
+) -> None:
+    from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+
+    class NoTail(FakeGraphQL):
+        async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+            if operation == "KtOpsGeoRunTail":
+                raise DagsterUnavailable("HTTP_500")
+            return await super().execute(operation, variables)
+
+    fake = NoTail()
+    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    runs = []
+    for _ in range(2):
+        run_id = str(uuid.uuid4())
+        job = f"t329_job_{uuid.uuid4().hex[:8]}"
+        row = fake.runs[run_id] = _failed_run(run_id, job)
+        row.update(status="CANCELED", tags=[{"key": "dagster/max_runtime", "value": "10"}])
+        runs.append(BridgeRun(run_id, LOCATION, job, "CANCELED", row["endTime"],
+                              row["startTime"], row["endTime"]))
+    for _ in range(4):
+        with pytest.raises(DagsterUnavailable):
+            async with engine.begin() as conn:
+                for run in runs:
+                    await recorder(conn, run)
+    async with engine.begin() as conn:
+        for run in runs:
+            await recorder(conn, run)
+    recorder.batch_committed()
+    async with engine.connect() as conn:
+        for run in runs:
+            signature = await conn.scalar(text(
+                "SELECT signature FROM ops.ops_failure_occurrence WHERE run_id = :r"
+            ), {"r": run.run_id})
+            assert signature and not signature.startswith("CANCELED:manual:")
