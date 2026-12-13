@@ -410,6 +410,11 @@ jobs:
         run: npm run test
       - name: Frontend production build
         run: npm run build
+      - name: Check AdminShell in Chromium and Firefox
+        timeout-minutes: 8
+        run: |
+          node_modules/.bin/playwright install --with-deps chromium firefox
+          bash ../scripts/ci_admin_shell.sh
 
   psycopg-policy:
     permissions:
