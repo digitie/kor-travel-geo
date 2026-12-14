@@ -38,15 +38,19 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
+from kortravelcommon.ops.action_handler import ActionAccess
 from kortravelcommon.ops.calllog import QueueCallSink
 from kortravelcommon.ops.context import actor_var
+from kortravelcommon.ops.dagster_actions import DAGSTER_TARGETS
 from kortravelcommon.ops.events import LedgerConfig, purge_ledger
+from kortravelcommon.ops.failure_actions import FAILURE_TARGETS
 from kortravelcommon.ops.live import (
     DEFAULT_TOPICS,
     LiveHub,
     LiveLimits,
     Principal,
     build_live_router,
+    can_read_audit,
 )
 from kortravelcommon.ops.log_handler import OpsLogHandler, ops_log_writer
 from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsProblem
@@ -87,8 +91,10 @@ if TYPE_CHECKING:
     from kortravelgeo.settings import Settings
 
 __all__ = [
+    "GEO_ACTIONS",
     "LEDGER",
     "OPS_PREFIX",
+    "GeoActionAccess",
     "GeoOpsLogHandler",
     "GeoRequestLogMiddleware",
     "OpsLive",
@@ -96,6 +102,7 @@ __all__ = [
     "derive_ops_key",
     "install_ops_live",
     "install_ops_telemetry",
+    "ops_access",
     "ops_engine",
     "ops_scopes",
     "ops_subject",
@@ -481,6 +488,17 @@ _READ_ROLES = frozenset(
     }
 )
 _LOG_ROLES = frozenset({ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR, ROLE_DESTRUCTIVE_ADMIN})
+# Common에 동작이 추가되어도 Geo가 명시한 범위 밖의 권한을 자동으로 주지 않는다.
+_DAGSTER = {
+    name: DAGSTER_TARGETS[name] for name in (
+        "run.cancel", "run.force_terminate", "run.reexecute",
+        "schedule.start", "schedule.stop", "sensor.start", "sensor.stop",
+    )
+}
+_FAILURES = {
+    name: FAILURE_TARGETS[name] for name in ("failure.ack", "failure.mute", "failure.unmute")
+}
+GEO_ACTIONS = {**_DAGSTER, **_FAILURES}
 #: geo가 실제로 내는 원장·휘발 topic(capabilities와 구독 허용 목록이 같다 — 내지 않는 topic을
 #: 광고하지 않는다). 생산자가 붙을 때마다 여기에 더한다: `log.tail`(OpsLogHandler),
 #: `dagster.run`·`dagster.step`·`dagster.run_log`·`failure.signature`(Dagster 브리지).
@@ -531,6 +549,22 @@ def ops_scopes(roles: frozenset[str]) -> frozenset[str]:
     return frozenset(scopes)
 
 
+class GeoActionAccess(ActionAccess):
+    @property
+    def logs(self) -> bool:
+        return can_read_audit(self.scopes)
+
+
+def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
+    """인증된 현재 역할로 조회 범위와 동작을 함께 정한다."""
+    actions: set[str] = set()
+    if roles & {ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR, ROLE_DESTRUCTIVE_ADMIN}:
+        actions.update(_FAILURES)
+    if ROLE_DESTRUCTIVE_ADMIN in roles:
+        actions.update(_DAGSTER)
+    return GeoActionAccess(actor=actor, scopes=ops_scopes(roles), actions=frozenset(actions))
+
+
 def ops_subject(settings: Settings, actor: str) -> str:
     """ticket·연결 상한의 주체 — 관리자 로그인 이름이 아니라 앱 비밀 HMAC(설계 §10 불투명 id).
 
@@ -552,12 +586,15 @@ def _principal_dependency(
         if not live_enabled and request.url.path == f"{OPS_PREFIX}/live/ticket":
             raise OpsProblemError(404, "NOT_FOUND", "Not Found")
         context = resolve_request_context(request, settings)
-        scopes = ops_scopes(context.roles) if context is not None else frozenset()
-        if context is None or not scopes:
+        if context is None:
             raise OpsProblemError(403, "FORBIDDEN", "Forbidden")
+        access = ops_access(context.actor, context.roles)
+        if not access.scopes:
+            raise OpsProblemError(403, "FORBIDDEN", "Forbidden")
+        request.state.ops_access = access
         request.state.actor = context.actor
         actor_var.set(context.actor)
-        return Principal(sub=ops_subject(settings, context.actor), scopes=scopes)
+        return Principal(sub=ops_subject(settings, context.actor), scopes=access.scopes)
 
     return ops_principal
 
@@ -664,7 +701,11 @@ def install_ops_live(
         request: Request, _principal: Principal = Depends(principal)
     ) -> dict[str, Any]:
         data = offered.model_dump()
-        data["topics"] = sorted(t.name for t in topics if t.permits(_principal.scopes)) if live_enabled else []
+        access: GeoActionAccess = request.state.ops_access
+        data["actions"] = access.visible(offered.actions)
+        data["topics"] = (
+            sorted(t.name for t in topics if t.permits(_principal.scopes)) if live_enabled else []
+        )
         if SCOPE_LOGS not in _principal.scopes:
             data["capabilities"] = [name for name in data["capabilities"] if name != "logs"]
         if not can_read_resources(_principal.scopes):

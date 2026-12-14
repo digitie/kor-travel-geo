@@ -181,6 +181,65 @@ def test_unprefixed_ops_env_names_are_ignored(monkeypatch: pytest.MonkeyPatch) -
     assert Settings().ops_app == "geo2"
 
 
+def test_viewer_capabilities_and_ticket_exclude_audit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kortravelcommon.ops.ticket import verify_ticket
+
+    from kortravelgeo.api import ops_console
+
+    app = FastAPI()
+    origin = "https://admin.example.test"
+    settings = Settings(ops_live_allowed_origins=origin)
+    live = ops_console.install_ops_live(
+        app, settings, capabilities=("dagster", "logs", "resources"),
+    )
+    context = SimpleNamespace(actor="viewer", roles=frozenset({"source_file_viewer"}))
+    monkeypatch.setattr(ops_console, "resolve_request_context", lambda *_: context)
+    with TestClient(app) as client:
+        caps = client.get("/v1/ops/capabilities").json()["data"]
+        assert caps["capabilities"] == ["dagster", "live"]
+        assert {"action", "log.tail", "dagster.run_log"}.isdisjoint(caps["topics"])
+        data = client.post("/v1/ops/live/ticket", headers={"Origin": origin}).json()["data"]
+        claims = verify_ticket(
+            data["ticket"], live.hub.ticket_keys, aud=live.hub.audience, origin=origin,
+        )
+        assert claims.scopes == ("ops:read",)
+
+
+@pytest.mark.parametrize(
+    ("role", "audit"), [("source_file_viewer", False), ("rebuild_operator", True)]
+)
+def test_overview_audit_requires_logs(
+    monkeypatch: pytest.MonkeyPatch, role: str, audit: bool,
+) -> None:
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock, MagicMock
+
+    from kortravelgeo.api import ops_rest
+
+    app = FastAPI()
+    context = SimpleNamespace(actor="reader", roles=frozenset({role}))
+    monkeypatch.setattr(ops_rest, "resolve_request_context", lambda *_: context)
+    engine = MagicMock()
+    conn = engine.connect.return_value.__aenter__.return_value
+    action = (
+        "action-id", "run.cancel", "run", "run-id", "accepted", "audit-actor", datetime.now(UTC),
+    )
+    conn.execute.side_effect = [[], [action]]
+    rest = ops_rest.install_ops_rest(app, Settings(), engine)
+    monkeypatch.setattr(rest, "snapshot_meta", AsyncMock(return_value={}))
+    runs = {"runsOrError": {"__typename": "Runs", "results": []}}
+    monkeypatch.setattr(rest, "gql", AsyncMock(return_value=runs))
+    monkeypatch.setattr(ops_rest, "_datasets", AsyncMock(return_value=[]))
+
+    response = TestClient(app).get("/v1/ops/overview")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert ("recent_actions" in data["provided"]) is audit
+    assert ("audit-actor" in response.text) is audit
+    statements = [str(call.args[0]) for call in conn.execute.await_args_list]
+    assert any("ops.ops_action" in sql for sql in statements) is audit
+
+
 def test_disabled_websocket_keeps_polling_behind_authentication(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

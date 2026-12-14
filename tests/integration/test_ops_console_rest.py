@@ -124,9 +124,9 @@ def test_failure_actions_are_idempotent_tiered_and_role_gated(app: FastAPI) -> N
     assert sig["sample_message"] == "boom"
     plain = _call(app, "GET", f"/v1/ops/failures/{signature}", headers=VIEWER).json()["data"]
     assert plain["signature"]["sample_message"] is None  # ops:logs 없으면 자유 텍스트 없음
-    assert plain["signature"]["ack"]["memo"] is None
-    actions = {a["action"]: a["disabled_reason"] for a in plain["signature"]["allowed_actions"]}
-    assert actions["failure.ack"] == "FORBIDDEN"
+    # 감사 권한이 없으면 확인자와 메모를 함께 가린다(Common §10.1).
+    assert plain["signature"]["ack"] is None
+    assert plain["signature"]["allowed_actions"] == []
 
 
 def test_failure_list_cursor_is_signed(app: FastAPI) -> None:
@@ -207,10 +207,7 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     assert all(a["ended_at"] for a in step["attempts"])  # 시도 끝 시각도 싣는다
     assert data["run"]["trigger"]["kind"] == "schedule" and data["stall"]["suspected"] is False
     assert data["run"]["started_at"].endswith("+09:00")  # KST
-    reasons = {a["action"]: a["disabled_reason"] for a in data["allowed_actions"]}
-    assert reasons == {
-        "run.cancel": "FORBIDDEN", "run.force_terminate": "FORBIDDEN", "run.reexecute": "FORBIDDEN",
-    }
+    assert data["allowed_actions"] == []
     admin = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=ADMIN).json()["data"]
     reasons = {a["action"]: a["disabled_reason"] for a in admin["allowed_actions"]}
     assert reasons["run.force_terminate"] == "NOT_RUNNING" and reasons["run.reexecute"] is None
@@ -238,7 +235,9 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
 def test_capabilities_list_rest_surfaces(app: FastAPI) -> None:
     caps = _call(app, "GET", "/v1/ops/capabilities", headers=VIEWER).json()["data"]
     assert {"overview", "dagster", "failures", "datasets"} <= set(caps["capabilities"])
-    assert "failure.ack" in caps["actions"] and "run.reexecute" in caps["actions"]
+    assert caps["actions"] == []
+    admin = _call(app, "GET", "/v1/ops/capabilities", headers=ADMIN).json()["data"]
+    assert "failure.ack" in admin["actions"] and "run.reexecute" in admin["actions"]
 
 
 
@@ -460,6 +459,45 @@ def test_recover_of_a_sent_reexecute_accepts_its_own_replacement(app: FastAPI) -
     assert rec.status_code == 202
     assert rec.json()["data"]["result"] == "accepted"
     assert rec.json()["data"]["effect"] == {"run_id": replacement}
+
+
+def test_revoked_action_cannot_expire_a_lease(app: FastAPI) -> None:
+    actor, key = ADMIN["X-KTG-Actor"], str(uuid.uuid4())
+    store = app.state.ops_rest.actions
+    store.lease_seconds = 1
+
+    async def seed() -> None:
+        try:
+            begun = await store.begin(
+                actor=actor, action_id=key, tier=1,
+                body={"action": "run.reexecute",
+                      "target": {"kind": "run", "id": str(uuid.uuid4())}},
+            )
+            assert begun.kind == "new"
+            await asyncio.sleep(1.1)
+        finally:
+            await app.state.ops_engine.dispose()
+
+    async def check_lease() -> None:
+        try:
+            async with app.state.ops_engine.connect() as conn:
+                row = (await conn.execute(text(
+                    "SELECT state, result, lease_until < now() FROM ops.ops_action "
+                    "WHERE actor = :actor AND action_id = CAST(:key AS uuid)"
+                ), {"actor": actor, "key": key})).one()
+                assert tuple(row) == ("in_progress", None, True)
+        finally:
+            await app.state.ops_engine.dispose()
+
+    asyncio.run(seed())
+    url = f"/v1/ops/actions/{key}"
+    # 같은 작업자의 현재 권한은 실패 서명 조작뿐이다. 만료 처리도 쓰기에 해당한다.
+    revoked = {**OPERATOR, "X-KTG-Actor": actor}
+    assert _call(app, "GET", url, headers=revoked).status_code == 404
+    assert _call(app, "POST", url + "/recover", headers=revoked).status_code == 404
+    asyncio.run(check_lease())
+    restored = _call(app, "GET", url, headers=ADMIN)
+    assert restored.status_code == 200 and restored.json()["data"]["result"] == "unknown"
 
 
 def test_stale_requery_cannot_resolve_a_newer_unknown_attempt(app: FastAPI) -> None:
