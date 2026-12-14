@@ -42,23 +42,34 @@ export function RunDetailScreen({ runId }: { runId: string }) {
   return <RunScreen key={JSON.stringify([runId, sessionRoles, canRead])} runId={runId} canRead={canRead} />;
 }
 
-function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
+// 이벤트 권한만 회수된 경우 실행 정보는 남기고 로그와 동작은 즉시 차단한다.
+function useRunSnapshot(runId: string, canRead: boolean) {
   const [revoked, setRevoked] = useState(false);
+  const allowLogs = canRead && !revoked;
   const path = `/dagster/runs/${encodeURIComponent(runId)}`;
   const run = useQuery({
-    queryKey: ["ops", "run", runId, canRead && !revoked],
+    queryKey: ["ops", "run", runId, allowLogs],
     queryFn: async ({ signal }) => {
       const response = await opsGet<GeoOpsRunDetail>(path, undefined, signal);
-      return { ...response, data: projectOpsRunDetail(response.data, canRead && !revoked) };
+      return { ...response, data: projectOpsRunDetail(response.data, allowLogs) };
     },
     gcTime: 0, retry: false, staleTime: 0
   });
   const denied = isOpsAccessDenied(run.error);
-  const { events, data, stepKey, selectStep, refresh, denied: logsDenied } = useOpsRunEvents<GeoOpsRunEventList>({
-    get: opsGet, runId, status: run.data?.data?.run.status, allowed: canRead && !revoked && !denied, errorText: opsErrorText, stepFilter: false
+  const logs = useOpsRunEvents<GeoOpsRunEventList>({
+    get: opsGet, runId, status: run.data?.data?.run.status,
+    allowed: allowLogs && !denied, errorText: opsErrorText, stepFilter: false
   });
+  if (logs.denied && !revoked) setRevoked(true);
+  const detail = denied ? undefined : projectOpsRunDetail(run.data?.data, allowLogs && !logs.denied);
+  const actionsAllowed = !run.isError && !revoked && !logs.denied;
+  return { run, logs, detail, denied, actionsAllowed };
+}
+
+function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
+  const { run, logs, detail, denied, actionsAllowed } = useRunSnapshot(runId, canRead);
+  const { events, data, stepKey, selectStep, refresh } = logs;
   const refetchRun = run.refetch;
-  if (logsDenied && !revoked) setRevoked(true);
   const live = useOpsScreenLive({
     enabled: !denied,
     topics: [
@@ -76,7 +87,6 @@ function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
     void refetchRun();
     refresh();
   });
-  const detail = denied ? undefined : projectOpsRunDetail(run.data?.data, canRead && !revoked && !logsDenied);
   return (
     <OpsScreenFrame
       title="실행 상세"
@@ -96,7 +106,7 @@ function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
         meta={denied ? undefined : run.data?.meta}
         events={events}
         links={LINKS}
-        actions={run.isError || revoked || logsDenied ? undefined : actions}
+        actions={actionsAllowed ? actions : undefined}
         loading={run.isPending}
         error={opsErrorText(run.error)}
         onRetry={() => void refetchRun()}
