@@ -1074,8 +1074,6 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         """
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
-        if query.minutes not in (15, 60, 1440):
-            raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
         try:
             payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
         except LogSearchLimitError as exc:

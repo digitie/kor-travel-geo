@@ -307,8 +307,9 @@ describe("Geo 로그와 Common 콘솔 연동", () => {
     const requestId = "01JQFWTZFP2T9K7F5DVPF4Y1CR";
     const at = "2026-12-12T01:02:03.123Z";
     routeFetch({
+      "/api/auth/session": { roles: ["source_file_manager"], revision: "test-revision" },
       "/api/proxy/v1/ops/logs": {
-        data: { items: [{
+        data: { first_cursor: "anchor", items: [{
           source: "request", level: "INFO", log_id: "request:42", at, request_id: requestId,
           message: "주소 조회 요청", raw: "private", detail: { sql: "private" }
         }] },
