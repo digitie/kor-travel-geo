@@ -1079,13 +1079,15 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         """
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
+        # 목록을 읽는 도중 기록된 이벤트는 같은 log_id로 중복 제거한다.
+        position = await rest.snapshot_meta() if query.source == "system" and not query.cursor else None
         try:
             payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
         except LogSearchLimitError as exc:
             raise OpsHttpError(422, "LOG_SEARCH_LIMIT", "Unprocessable Entity") from exc
         except CursorTampered as exc:
             raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
-        return {"data": payload, "meta": _meta(request, started, page=page)}
+        return {"data": payload, "meta": _meta(request, started, page=page, extra=position)}
 
     @logs.get("/timeline/{request_id}", response_model=OpsEnvelope[GeoTimelineData],
               responses={403: problem, 422: problem})
@@ -1556,6 +1558,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             params.update(k0=key[0], k1=key[1])
         async with engine.connect() as conn:
             live = await read_live_cursor(conn, LEDGER.schema)
+            _, ledger_id = await read_watermark(conn, LEDGER.schema)
             rows = [dict(r._mapping) for r in await conn.execute(text(
                 f"SELECT {_SIGNATURE_COLUMNS} FROM ops.ops_failure_signature WHERE "
                 + " AND ".join(clauses) + " ORDER BY last_seen_at DESC, signature DESC LIMIT :n"),
@@ -1570,7 +1573,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                                rows[-1]["signature"]])
                        if len(rows) == page_size else None)
         return {"data": OpsFailureList(items=items).model_dump(mode="json"),
-                "meta": _meta(request, started, extra={"live_cursor": live},
+                "meta": _meta(request, started, extra={"live_cursor": live, "ledger_id": ledger_id},
                               page={"page_size": page_size, "next_cursor": next_cursor})}
 
     @router.get("/failures/{signature}", response_model=OpsEnvelope[OpsFailureDetail],
@@ -1580,6 +1583,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         started = time.monotonic()
         async with engine.connect() as conn:
             live = await read_live_cursor(conn, LEDGER.schema)
+            _, ledger_id = await read_watermark(conn, LEDGER.schema)
             row = (await conn.execute(text(
                 f"SELECT {_SIGNATURE_COLUMNS} FROM ops.ops_failure_signature WHERE signature = :s"),
                 {"s": signature})).first()
@@ -1597,7 +1601,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                  deliveries.get(signature)),
             occurrences=occurrences)
         return {"data": payload.model_dump(mode="json"),
-                "meta": _meta(request, started, extra={"live_cursor": live})}
+                "meta": _meta(request, started, extra={"live_cursor": live, "ledger_id": ledger_id})}
 
     @router.get("/datasets", response_model=OpsEnvelope[OpsDatasetList], responses={403: problem})
     async def ops_datasets(request: Request, caller: Caller = Depends(caller_dep)) -> Any:

@@ -116,3 +116,14 @@ def install_log_redaction() -> None:
         # Keep a level an operator set through --log-config; the filter still masks httpx.
         if logger.level == logging.NOTSET:
             logger.setLevel(logging.WARNING)
+
+
+# 풀 대기 초과 등의 기존 메시지에 경로 또는 키로 남은 멱등 UUID도 가린다.
+_ACTION_KEY = re.compile(
+    r"""(?i)(/ops/actions/|(?:action_id|idempotency-key)["']?\s*[:=]\s*["']?)[0-9a-f-]{36}"""
+)
+
+
+def redact_geo_log(value: str) -> str:
+    masked = _ACTION_KEY.sub(r"\1[REDACTED]", value)
+    return redact_secret_query_params(masked)

@@ -106,7 +106,11 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
 
                 yield rows()
 
+        async def position() -> dict[str, str]:
+            return {"live_cursor": "10", "ledger_id": _RID}
+
         monkeypatch.setattr(app.state.ops_rest, "engine", LocalDB())
+        monkeypatch.setattr(app.state.ops_rest, "snapshot_meta", position)
         client = TestClient(app, client=("127.0.0.1", 40000))
         yield client, conn
         client.close()

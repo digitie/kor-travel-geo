@@ -92,6 +92,15 @@ async def test_request_that_ends_without_a_response_is_499() -> None:
     assert [r["status"] for r in sink.records] == [499, 500]
 
 
+def test_live_log_masks_action_before_write() -> None:
+    key = "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77"
+    record = logging.LogRecord(
+        "api", logging.WARNING, __file__, 1, "GET /ops/actions/%s?serviceKey=abc", (key,), None
+    )
+    message = GeoOpsLogHandler().build_record(record)["message"]
+    assert key not in message and "abc" not in message
+
+
 def test_statement_errors_keep_no_sql_or_parameters() -> None:
     try:
         raise DBAPIError(

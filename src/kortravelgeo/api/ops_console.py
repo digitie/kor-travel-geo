@@ -56,7 +56,7 @@ from kortravelcommon.ops.request_log import RequestLogMiddleware, request_log_wr
 from kortravelcommon.ops.store import call_log_writer
 from sqlalchemy import text
 
-from kortravelgeo.api.log_redaction import redact_secret_query_params
+from kortravelgeo.api.log_redaction import redact_geo_log
 from kortravelgeo.api.security import (
     ROLE_DESTRUCTIVE_ADMIN,
     ROLE_REBUILD_OPERATOR,
@@ -215,7 +215,7 @@ class GeoOpsLogHandler(OpsLogHandler):
             )
         else:
             built = super().build_record(record)
-        built["message"] = redact_secret_query_params(built["message"])
+        built["message"] = redact_geo_log(built["message"])
         return built
 
 
