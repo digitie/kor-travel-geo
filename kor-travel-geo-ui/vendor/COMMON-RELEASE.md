@@ -1,68 +1,64 @@
-# Common 1.0.0 운영 콘솔
+# Common 1.0.0 운영 콘솔 후보
+
+Geo가 사용하는 후보는 `ops-console-ui-1.0.0-main-c0001652f24c`이며, [패키지 원장](../common-artifacts.json)의 상태는 `CANDIDATE_NOT_RELEASED`다.
+
+- Geo API와 Dagster의 Python 의존성, 프런트 패키지 `@kor-travel/ui`, `@kor-travel/tokens`, `@kor-travel/toast`의 제작 커밋은 `c0001652f24c51ab06c81183c116f28db0c7470e`다.
+- [Common 제작 실행 49301033805](https://github.com/digitie/kor-travel-common/actions/runs/49301033805)의 [산출물 16759318640](https://github.com/digitie/kor-travel-common/actions/runs/49301033805/artifacts/16759318640)에 기록된 `SOURCE_SHA`, `SHA256SUMS`, SHA-512 SRI를 Geo의 보관 파일과 원장, 잠금 파일에 대조했다. 직전 후보에서 파일 내용이 바뀐 패키지는 `@kor-travel/ui`다.
+- [무결성 카탈로그](https://github.com/digitie/kor-travel-common/blob/2a2fbb8cab5ab21e5c19d117e9d9deba3d56d746/docs/evidence/releases/ops-console-ui-1.0.0-catalog.md)와 Geo CI의 프런트 정책 워크플로, `common-ref`, 별도 정책 체크아웃은 `2a2fbb8cab5ab21e5c19d117e9d9deba3d56d746`에 고정했다.
+
+[Common #193](https://github.com/digitie/kor-travel-common/pull/193)은 관측 행에서 형식을 검증한 최상위 식별자를 보존한다. 메시지와 중첩 상세에는 기존 가림 규칙을 적용한다.
+
+[Common #194](https://github.com/digitie/kor-travel-common/pull/194)의 정상 종료 절차는 Geo 운영 화면의 `/v1/ops/live` WebSocket에 적용된다. 서버가 `hello.disconnect_supported`를 `true`로 알린 연결에서만 공용 클라이언트가 `stop()` 호출 시 `disconnect`를 보낸다. 서버는 `bye`를 보낸 뒤 코드 `1000`으로 닫는다. HTTP 폴링에는 이 절차가 없다.
+
+## 이전 판
+
+### Common 1.0.0 운영 콘솔 후보 (제작 실행 49276334371)
 
 - [프런트 패키지 세 개의 main 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49276334371)은 `63d28add0daaac53ea8d0a176ea3b08c068536ea`에서 생성했다.
 - [무결성 기록](https://github.com/digitie/kor-travel-common/blob/be929120f1453d571458eaab53e4732bb3f9305c/docs/evidence/releases/ops-console-ui-1.0.0-catalog.md)과 CI 정책 고정 커밋은 `be929120f1453d571458eaab53e4732bb3f9305c`이다.
 - Python 소스는 `459a50724984e2c7e5df5d9cabded11d997f8abd`이다. 별도 CI checkout의 고정값과 세 패키지의 원장·잠금·실물을 확인했다.
 
-## 이전 판
-
-# Common 개별 호출 목록의 첫 오류 표시 수정
+### Common 개별 호출 목록의 첫 오류 표시 수정
 
 - UI 0.2.25, tokens 0.1.26, toast 0.1.25를 [main 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49228666984) `0689ffcd3b2c98af6c7743b85529bf5722be0407`와 대조했다.
 - 카탈로그·정책 커밋은 `a55eddf19a8640a244261c1919ddc775e2d89515`다. Common 갱신 도구로 패키지·원장·lock·guard 참조를 맞추고 별도 Python 정책 checkout도 같은 커밋에 고정했다.
 
-## 이전 판
-
-# Common API 호출 화면과 브라우저 검사
+### Common API 호출 화면과 브라우저 검사
 
 - UI 0.2.24, tokens 0.1.25, toast 0.1.24를 [main 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49217907729) `00ea61cfd209264378d31938acfd9a7209b566dd`와 대조했다.
 - 카탈로그·정책 커밋은 `4da82514e3ffedcbdad0408f650a09e59e108a52`다. Common 갱신 도구로 패키지·원장·lock·guard 참조를 맞추고 별도 Python 정책 checkout도 같은 커밋에 고정했다.
 
-## 이전 판
-
-# Common 로그 조회와 세션 재검증
+### Common 로그 조회와 세션 재검증
 
 - UI 0.2.23, tokens 0.1.24, toast 0.1.23의 제작 커밋은 `293a5750026664e80058393563d7068b95cc4b91`다.
 - 정책과 카탈로그를 `275070b6d234bc85ffd14f30bc83383234307a10`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49213505848)의 산출물 16718315546에서 ZIP 해시 `sha256:101d3a655d70702d2076e7a7ff348d8493f97661da3bd836e54d5072e99b3ada`, SOURCE_SHA, SHA256SUMS와 각 패키지의 SHA-512 SRI를 확인했다.
 
-## 이전 판
-
-# Common 로그 검색과 원천 버튼
+### Common 로그 검색과 원천 버튼
 
 - UI 0.2.22, tokens 0.1.23, toast 0.1.22의 제작 커밋은 `a781d0a9523eca69ffcb4568f791158e4dd521ae`다.
 - 정책과 카탈로그를 `623bf8404d3bf622da95255b094b98f7d01bfd2b`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49194536713)의 산출물 16709664295에서 ZIP 해시 `sha256:f974a0778ba0f13f2ceaba0ed3ceb4cd7fad48066f1060978d9325cc367305e6`, SOURCE_SHA, SHA256SUMS와 각 패키지의 SHA-512 SRI를 확인했다.
 
-## 이전 판
-
-# Common 로그·요청 타임라인
+### Common 로그·요청 타임라인
 
 - UI 0.2.21, tokens 0.1.22, toast 0.1.21의 제작 커밋은 `c71064ee134916223e3c8af4af7900c935ec8548`다.
 - 정책과 카탈로그를 `31b25e96593f1e0ba1191dd384e32361fafc29f0`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49177574940)의 산출물 16702778924에서 ZIP 해시 `sha256:05110fe456dd28ea7edd4ab6a6341060ebd02da72ef393b19a9b5bc70c9a1ed3`, SOURCE_SHA, SHA256SUMS와 각 패키지의 SHA-512 SRI를 확인했다.
 
-## 이전 판
-
-# Common 단일 프로젝트 운영 개요
+### Common 단일 프로젝트 운영 개요 (UI 0.2.20)
 
 - UI 0.2.20, tokens 0.1.21, toast 0.1.20의 제작 커밋은 `8837ce33cd305f53b59ea19e5e3c1caca1d1726c`다.
 - 카탈로그와 정책을 `5a8ebcc43f6668d7e97840bd495cab78b24ddb09`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49122452280)의 산출물 `16680121210`에서 ZIP 해시 `sha256:437ea07f262d6ac2bc50543e7e6d0832de3e9dbfd0c2cfcf18ec106ad54f166c`와 각 패키지의 SHA256SUMS 및 SRI를 대조했다.
 
-## 이전 판
-
-# Common 단일 프로젝트 운영 개요
+### Common 단일 프로젝트 운영 개요 (UI 0.2.19)
 
 - UI 0.2.19, tokens 0.1.20, toast 0.1.19의 제작 커밋은 `0eb9c01e7f859b08491a1a89f67c26a3256d9b6d`다.
 - 카탈로그와 정책을 `45b6783707711fe8c73121171630b65e7e6dc386`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49117598837)의 산출물 `16678355188`에서 ZIP 해시 `sha256:b3fe0e8ec3d5b3af029711bdb3f7e5d6ffa02e94504bba0af8408f7d96019fcd`와 각 패키지의 SHA256SUMS 및 SRI를 대조했다.
 
-## 이전 판
-
-# Common 자원 화면 배포본
+### Common 자원 화면 배포본
 
 - UI 0.2.15와 tokens 0.1.16의 제작 커밋은 `4afdeb4c59e9a380c3f59dabbb6940a02ea2bfbf`다.
 - 카탈로그와 정책은 `29f83d06f6b0aae8974d3d051ba639f9f95fc2b6`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49080515305)의 산출물 16661574042를 SHA256SUMS와 대조했다.
 
-## 이전 판
-
-# Common 정본 산출물 채택
+### Common 정본 산출물 채택
 
 - Python 0.1.0.dev12 제작 커밋은 60630ba77514cca51330f52975485543ae51abc1다.
 - UI 0.2.14, tokens 0.1.15, toast 0.1.14 제작 커밋은 ce983eb8420c7197474569f500108b6e224ac57b다.
