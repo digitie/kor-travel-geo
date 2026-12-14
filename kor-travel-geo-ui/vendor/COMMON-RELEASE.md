@@ -1,7 +1,7 @@
 # Common API 호출 화면과 브라우저 검사
 
 - UI 0.2.24, tokens 0.1.25, toast 0.1.24를 [main 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49217907729) `00ea61cfd209264378d31938acfd9a7209b566dd`와 대조했다.
-- 카탈로그·정책 커밋은 `61152d6062a44ba9db22b6037bcc7d1b23e21a13`다. Common 갱신 도구로 패키지·원장·lock·guard 참조를 맞추고 별도 Python 정책 checkout도 같은 커밋에 고정했다.
+- 카탈로그·정책 커밋은 `4da82514e3ffedcbdad0408f650a09e59e108a52`다. Common 갱신 도구로 패키지·원장·lock·guard 참조를 맞추고 별도 Python 정책 checkout도 같은 커밋에 고정했다.
 
 ## 이전 판
 
