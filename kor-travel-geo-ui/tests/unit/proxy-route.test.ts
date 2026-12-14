@@ -222,7 +222,7 @@ describe("BFF proxy route handler", () => {
       vi.unstubAllEnvs();
     });
 
-    it.each(["logs", "timeline/01JQFWTZFP2T9K7F5DVPF4Y1CR"])(
+    it.each(["logs", "calls/outbound", "calls/inbound", "timeline/01JQFWTZFP2T9K7F5DVPF4Y1CR"])(
       "운영 로그 %s는 세션이 필요하고 브라우저의 역할을 무시하며 API의 403을 유지한다",
       async (path) => {
         const ctx = { params: Promise.resolve({ path: ["v1", "ops", ...path.split("/")] }) };
@@ -241,7 +241,7 @@ describe("BFF proxy route handler", () => {
         expect(target.pathname).toBe(`/v1/ops/${path}`);
         expect(init.headers.get("x-ktg-roles")).toBe("source_file_viewer");
         expect(recordProxyUpstream).toHaveBeenCalledWith(expect.objectContaining({
-          backendRoute: path === "logs" ? "/v1/ops/logs" : "/v1/ops/timeline/:id"
+          backendRoute: path.startsWith("timeline/") ? "/v1/ops/timeline/:id" : `/v1/ops/${path}`
         }));
       }
     );

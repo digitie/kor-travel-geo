@@ -19,6 +19,7 @@ export type AdminPageKey =
   | "opsSchedules"
   | "opsResources"
   | "opsDatasets"
+  | "opsCalls"
   | "opsLogs"
   | "opsHistory"
   | "opsLoadLogs"
@@ -106,6 +107,12 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     title: opsNavLabel("datasets"),
     description: "갱신 주기 · SLA · 연속 실패"
   },
+  opsCalls: {
+    key: "opsCalls",
+    path: OPS_PATHS.calls,
+    title: opsNavLabel("calls"),
+    description: "최근 24시간 외부 API 집계 · 인바운드 요청"
+  },
   opsLogs: {
     key: "opsLogs",
     path: OPS_PATHS.logs,
@@ -161,7 +168,7 @@ export interface AdminNavGroup {
 const extensions: AdminPageKey[] = ["sourceFiles", "opsHistory", "opsLoadLogs", "cache"];
 const byPath = new Map(Object.values(ADMIN_PAGES).map(page => [page.path, page.key]));
 const opsGroups = opsMenuGroups({
-  capabilities: ["overview", "dagster", "failures", "datasets", "resources", "logs"],
+  capabilities: ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"],
   routes: OPS_PATHS,
   extensions: extensions.map(id => {
     const page = ADMIN_PAGES[id];
@@ -182,7 +189,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
 
 /** 조회 전용 세션에서도 테이블 통계와 앱 확장 메뉴는 유지한다. */
 export function isViewerPage(href: string): boolean {
-  return href !== OPS_PATHS.resources && href !== OPS_PATHS.logs;
+  return href !== OPS_PATHS.resources && href !== OPS_PATHS.calls && href !== OPS_PATHS.logs;
 }
 
 /** 관리자 셸 상단 바의 영역 이름. 제목은 "Geocoder Admin UI - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */

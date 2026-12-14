@@ -3,8 +3,9 @@
 "use client";
 
 import { type ReactNode, useCallback } from "react";
-import { OpsSessionBoundary } from "@kor-travel/ui/ops";
+import { OpsScreenFallback, OpsSessionBoundary } from "@kor-travel/ui/ops";
 import { useAdminRuntime } from "@/lib/admin-runtime";
+import { opsErrorMessage } from "@/lib/ops/api";
 import { subscribeGeoLogout } from "@/lib/ops/session-events";
 import { canReadLogsAndMetrics } from "@/lib/roles";
 
@@ -30,6 +31,13 @@ export function GeoOpsSession({ children }: { children: ReactNode }) {
     if (!Array.isArray(roles) || !canReadLogsAndMetrics(roles) || roleKey(roles) !== scopeKey) return null;
     return typeof revision === "string" && revision.trim() ? revision : null;
   }, [scopeKey]);
+
+  if (!scopeKey) {
+    const error = sessionRolesError
+      ? opsErrorMessage(500, "ADMIN_SESSION_ROLES_INVALID")
+      : opsErrorMessage(403, "SCOPE_DENIED");
+    return <OpsScreenFallback slot="geo-ops-session" error={error} />;
+  }
 
   return (
     <OpsSessionBoundary scopeKey={scopeKey} verify={verify} subscribe={subscribeGeoLogout}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
-import { OpsLiveBadge, OpsStatusProvider, opsSafeHref } from "@kor-travel/ui/ops";
+import { OpsLiveBadge, OpsLiveRejection, OpsStatusProvider, opsSafeHref } from "@kor-travel/ui/ops";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { geoOpsStatusRegistry } from "@/lib/ops/registry";
 import type { OpsScreenLiveResult } from "@/lib/ops/use-ops-live";
@@ -51,11 +51,7 @@ export function OpsScreenFrame({
         actions={compact ? undefined : headerActions}
         meta={compact ? headerActions : undefined}
       />
-      {live?.rejected ? (
-        <p role="status" data-slot="ops-live-rejected" className="mb-3 text-xs text-muted-foreground">
-          서버가 실시간 구독을 거절했습니다({live.rejected.replace(/^error:/, "")}). 새로 고침해야 최신 상태가 보입니다.
-        </p>
-      ) : null}
+      <OpsLiveRejection reason={live?.rejected} className="mb-3" />
       {children}
     </OpsStatusProvider>
   );
