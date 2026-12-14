@@ -4,6 +4,7 @@ import { OpsLogConsole } from "@kor-travel/ui/ops";
 import OpsLogsPage from "@/app/admin/ops/logs/page";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 
+vi.mock("@/components/admin/ops/GeoOpsSession", () => ({ GeoOpsSession: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@kor-travel/ui/ops", async (importOriginal) => ({
   ...await importOriginal<typeof import("@kor-travel/ui/ops")>(),
   OpsLogConsole: vi.fn(() => null)
@@ -56,7 +57,7 @@ describe("Geo 로그·요청 타임라인", () => {
       source, at, request_id: requestId, log_id: source + ":1", message: "처리 지연", level: "WARNING"
     }));
     const envelope = {
-      data: { items, counts: { all: 12, request: 3, audit: 2, run: 6, system: 1 } },
+      data: { first_cursor: "anchor", items, counts: { all: 12, request: 3, audit: 2, run: 6, system: 1 } },
       meta: { request_id: requestId, duration_ms: 7, page: { page_size: 9, total: 12, next_cursor: "c2" } }
     };
     fetchMock.mockResolvedValueOnce(Response.json(envelope));
@@ -78,7 +79,7 @@ describe("Geo 로그·요청 타임라인", () => {
       logger: "dagster", event: "SUCCESS", run_id: "run-1", request_id: null
     };
     fetchMock.mockResolvedValueOnce(Response.json({
-      data: { items: [{ ...safe, actor: "private", detail: { sql: "private" }, raw: "private" }] },
+      data: { first_cursor: "anchor", items: [{ ...safe, actor: "private", detail: { sql: "private" }, raw: "private" }] },
       meta: { request_id: requestId, duration_ms: 1 }
     }));
     const { data } = await loadLogs({ source: "run", minutes: 60, page_size: 9 }, new AbortController().signal);

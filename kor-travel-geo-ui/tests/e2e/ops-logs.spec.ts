@@ -33,7 +33,7 @@ async function mockLogs(page: Page) {
     const start = searchParams.get("cursor") === cursor ? 9 : 0;
     const next = start + 9 < rows.length ? cursor : null;
     return route.fulfill({ json: {
-      data: { items: rows.slice(start, start + 9), counts: { all: 10, system: 7, run: 1, audit: 1, request: 1 } },
+      data: { first_cursor: "anchor", items: rows.slice(start, start + 9), counts: { all: 10, system: 7, run: 1, audit: 1, request: 1 } },
       meta: { ...meta, page: { page_size: 9, total: rows.length, next_cursor: next } }
     } });
   });
@@ -122,7 +122,7 @@ test.describe("모바일 로그 검색", () => {
     await page.route("**/api/proxy/v1/ops/logs?**", async route => {
       if (!new URL(route.request().url()).searchParams.has("q")) return route.fallback();
       await pending;
-      return route.fulfill({ json: { data: { items: [logs[0]] }, meta: { ...meta, page: { page_size: 9 } } } });
+      return route.fulfill({ json: { data: { first_cursor: "anchor", items: [logs[0]] }, meta: { ...meta, page: { page_size: 9 } } } });
     });
     await page.goto("/admin/ops/logs");
     const rows = page.locator('[data-slot="ops-log-row"]');
@@ -159,4 +159,85 @@ test.describe("모바일 로그 검색", () => {
     await expect(rows).toHaveCount(9);
     await checkPosition();
   });
+});
+
+test("로그아웃 알림과 복귀 시 권한 거부가 이전 행과 상세 조회를 제거한다", async ({ page }) => {
+  await mockLogs(page);
+  await page.goto("/admin/ops/logs");
+  const rows = page.locator('[data-slot="ops-log-row"]');
+  await expect(rows).toHaveCount(9);
+  await rows.nth(3).click();
+  await expect(page.getByText("주소 조회 완료")).toBeVisible();
+  await page.route("**/api/auth/session", route => route.fulfill({ status: 401, json: { error: "AUTH_REQUIRED" } }));
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "kor-travel-geo:logout" })));
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByText("주소 조회 완료")).toHaveCount(0);
+  const verified = page.waitForResponse("**/api/auth/session");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect((await verified).status()).toBe(401);
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('[data-slot="ops-log-console"]')).toHaveCount(0);
+});
+
+test("타임라인 권한을 거부하면 먼저 허용된 목록과 선택 행도 사라진다", async ({ page }) => {
+  await mockLogs(page);
+  await page.route("**/api/proxy/v1/ops/timeline/**", route =>
+    route.fulfill({ status: 403, json: { code: "SCOPE_DENIED" } }));
+  await page.goto("/admin/ops/logs");
+  const rows = page.locator('[data-slot="ops-log-row"]');
+  await expect(rows).toHaveCount(9);
+  await rows.nth(3).click();
+  await expect(page.getByText(/세션 또는 권한을 확인할 수 없습니다/)).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('[data-slot="ops-log-console"]')).toHaveCount(0);
+});
+
+test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 복귀 후 뒤로 가기는 상세만 닫는다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await mockLogs(page);
+  await page.goto("/admin/ops");
+  await page.goto("/admin/ops/logs");
+  const rows = page.locator('[data-slot="ops-log-row"]');
+  const dialog = page.getByRole("dialog", { name: "선택 로그 상세" });
+  await rows.first().click();
+  await expect(dialog).toBeVisible();
+  const back = await page.evaluate(() => {
+    let calls = 0;
+    const original = history.back;
+    history.back = () => { calls++; };
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    return new Promise<number>(resolve => requestAnimationFrame(() => {
+      history.back = original;
+      resolve(calls);
+    }));
+  });
+  expect(back).toBe(0);
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(rows).toHaveCount(9);
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.opsLogSheet))).toBe(false);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/ops$/);
+  await page.goto("/admin/ops/logs");
+  await rows.first().click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(rows).toHaveCount(9);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/ops$/);
+});
+
+test("모바일 상세에서 권한이 거부돼도 뒤로 가기는 이전 화면으로 돌아간다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await mockLogs(page);
+  await page.goto("/admin/ops");
+  await page.goto("/admin/ops/logs");
+  await page.route("**/api/proxy/v1/ops/timeline/**", route =>
+    route.fulfill({ status: 403, json: { code: "SCOPE_DENIED" } }));
+  await page.locator('[data-slot="ops-log-row"]').nth(3).click();
+  await expect(page.getByText(/세션 또는 권한을 확인할 수 없습니다/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.opsLogSheet))).toBe(false);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/ops$/);
 });
