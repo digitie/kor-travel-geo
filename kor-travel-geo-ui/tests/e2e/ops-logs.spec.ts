@@ -227,3 +227,17 @@ test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 �
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/ops$/);
 });
+
+test("모바일 상세에서 권한이 거부돼도 뒤로 가기는 이전 화면으로 돌아간다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await mockLogs(page);
+  await page.goto("/admin/ops");
+  await page.goto("/admin/ops/logs");
+  await page.route("**/api/proxy/v1/ops/timeline/**", route =>
+    route.fulfill({ status: 403, json: { code: "SCOPE_DENIED" } }));
+  await page.locator('[data-slot="ops-log-row"]').nth(3).click();
+  await expect(page.getByText(/세션 또는 권한을 확인할 수 없습니다/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.opsLogSheet))).toBe(false);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/ops$/);
+});
