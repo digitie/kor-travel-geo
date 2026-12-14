@@ -13,19 +13,22 @@ from kortravelcommon.ops.request_id import is_valid_request_id
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import text
 
-from kortravelgeo.api.ops_logs import REQUEST_ROUTE_SQL, redact_geo_log
+from kortravelgeo.api.ops_logs import (
+    CALL_FAILED_SQL,
+    CALL_TARGET_SQL,
+    REQUEST_ROUTE_SQL,
+    redact_geo_log,
+)
 from kortravelgeo.api.ops_models import GeoInboundRequest, GeoInboundRequestList
 
 if TYPE_CHECKING:
     from kortravelcommon.ops.cursor import CursorCodec
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-# 호출 대상은 Geo가 지정한 서비스 식별자다. 과거에 URL 등이 들어간 행은 한 그룹으로 합친다.
-# HTTP 200 이후 본문을 읽다가 실패해도 error_class가 기록된다. 일반 4xx는 제외한다.
-_OUTBOUND = text("""
-SELECT CASE WHEN target ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,63}$' THEN target ELSE 'unknown' END AS target,
+_OUTBOUND = text(f"""
+SELECT {CALL_TARGET_SQL} AS target,
        count(*) AS calls,
-       count(*) FILTER (WHERE status IS NULL OR status >= 500 OR error_class IS NOT NULL) AS errors,
+       count(*) FILTER (WHERE {CALL_FAILED_SQL}) AS errors,
        percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms,
        max(started_at) AS last_call_at
 FROM ops.ops_call_log

@@ -303,8 +303,9 @@ async def test_ops_calls_runtime_columns(owner: AsyncEngine) -> None:
                 INSERT INTO ops.ops_call_log
                     (call_id, request_id, target, direction, started_at, ended_at, method,
                      url, status, duration_ms, error_class)
-                SELECT CAST(:rid AS text) || CAST(n AS text), :rid, :target, direction,
-                       now() + shift, now() + shift,
+                SELECT CAST(:rid AS text) || CAST(n AS text), :rid,
+                       CASE WHEN n = 9 THEN 'https://hidden.invalid/history' ELSE :target END,
+                       direction, now() + shift, now() + shift,
                        'GET', 'https://hidden.invalid/', status, n * 10, error_class
                 FROM (VALUES
                     (1, 'outbound', interval '-1 minute', 200, NULL),
@@ -314,7 +315,8 @@ async def test_ops_calls_runtime_columns(owner: AsyncEngine) -> None:
                     (5, 'outbound', interval '-1 minute', 200, 'ReadError'),
                     (6, 'outbound', interval '-25 hours', 503, NULL),
                     (7, 'outbound', interval '1 hour', 503, NULL),
-                    (8, 'inbound', interval '-1 minute', 503, NULL)
+                    (8, 'inbound', interval '-1 minute', 503, NULL),
+                    (9, 'outbound', interval '-1 minute', 200, NULL)
                 ) AS sample(n, direction, shift, status, error_class)
             """),
             {"rid": rid, "target": target},
@@ -325,8 +327,9 @@ async def test_ops_calls_runtime_columns(owner: AsyncEngine) -> None:
                     (request_log_id, request_id, at, method, route, status, duration_ms,
                      actor, client, bytes_out)
                 SELECT CAST(:rid AS text) || CAST(n AS text), :rid, now(),
-                       'GET', '/v2/search?key=hidden', 503, 10,
-                       'hidden', 'hidden', 100
+                       'GET', CASE WHEN n = 2 THEN 'https://hidden.invalid/history'
+                                   ELSE '/v2/search?key=hidden' END,
+                       503, 10, 'hidden', 'hidden', 100
                 FROM generate_series(1, 2) AS ids(n)
             """),
             {"rid": rid},
@@ -353,12 +356,25 @@ async def test_ops_calls_runtime_columns(owner: AsyncEngine) -> None:
             (stats,) = [row for row in rows if row["target"] == target]
             assert (stats["calls"], stats["errors"], stats["p95_ms"]) == (5, 3, 48)
             assert "error_class" not in stats and "url" not in stats
+            assert any(row["target"] == "unknown" for row in rows)
+            timeline = await client.get(f"/v1/ops/timeline/{rid}")
+            assert timeline.status_code == 200 and "hidden" not in timeline.text
+            assert "ReadError" not in timeline.text
+            items = timeline.json()["data"]["items"]
+            calls = {row["ref"]: row for row in items if row["kind"] == "call"}
+            assert calls[rid + "1"]["level"] == "INFO"
+            assert calls[rid + "2"]["level"] == "WARNING"
+            assert calls[rid + "5"]["level"] == "ERROR"
+            assert calls[rid + "5"]["summary"] == f"GET {target} 200 (50ms)"
+            assert calls[rid + "9"]["summary"] == "GET unknown 200 (90ms)"
+            assert any(row["summary"] == "GET — 503 (10ms)" for row in items)
             params = {"page_size": "1", "request_id": rid, "method": "get", "min_status": "500"}
             for n in ("2", "1"):
                 inbound = await client.get("/v1/ops/calls/inbound", params=params)
                 assert inbound.status_code == 200 and "hidden" not in inbound.text
                 (item,) = inbound.json()["data"]["items"]
-                assert item["request_log_id"] == rid + n and item["route"] == "/v2/search"
+                assert item["request_log_id"] == rid + n
+                assert item["route"] == ("—" if n == "2" else "/v2/search")
                 assert not {"actor", "client", "bytes_out"}.intersection(item)
                 cursor = inbound.json()["meta"]["page"]["next_cursor"]
                 if n == "2":

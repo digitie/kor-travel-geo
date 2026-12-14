@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -40,6 +41,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
     db = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     with db.connect() as conn:
         conn.connection.create_function("split_part", 3, lambda s, delim, i: s.split(delim)[i - 1])
+        conn.connection.create_function(
+            "regexp_like", 2, lambda value, pattern: re.search(pattern, value) is not None
+        )
         conn.exec_driver_sql("ATTACH DATABASE ':memory:' AS ops")
         for ddl in (
             "ops_log(log_id, at, level, logger, event, message, request_id, run_id, actor, detail)",
@@ -49,7 +53,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
             "params, reason, effect)",
             "ops_run_summary(run_id, job_key, status, ended_at)",
             "ops_call_log(call_id, request_id, started_at, target, method, status, "
-            "duration_ms, url)",
+            "duration_ms, url, error_class)",
         ):
             conn.exec_driver_sql("CREATE TABLE ops." + ddl)
         at = datetime.now(UTC) - timedelta(minutes=1)
@@ -77,7 +81,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
         )
         conn.exec_driver_sql(
             "INSERT INTO ops.ops_call_log VALUES "
-            "('c_1', ?, ?, 'vworld', 'GET', 200, 5, 'https://hidden/')",
+            "('c_1', ?, ?, 'vworld', 'GET', 200, 5, 'https://hidden/', NULL)",
             (_RID, str(at + timedelta(seconds=1))),
         )
 
@@ -492,3 +496,67 @@ def test_calls_outbound_window_and_contract(
     assert target["target"] == "juso" and target["p95_ms"] == 30
     assert target["calls"] == 4 and target["errors"] == 2
     assert target["last_call_at"].endswith("+09:00") and target.get("quota") is None
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "https://private.invalid/history?key=hidden",
+        "//private.invalid/history",
+        "private.invalid/history",
+        "https:private",
+        "/https://private.invalid/history",
+        r"/\private.invalid/history",
+        "/%2fprivate.invalid/history",
+        "/\t/private.invalid/history",
+    ],
+)
+def test_unsafe_routes_are_not_displayed_or_searchable(
+    api: tuple[TestClient, Connection],
+    route: str,
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql("UPDATE ops.ops_request_log SET route = ?", (route,))
+    for path in (_INBOUND, _LOGS, _TIMELINE):
+        response = client.get(path, headers=_OPERATOR)
+        assert response.status_code == 200 and "private" not in response.text
+        data = response.json()["data"]
+        if path == _INBOUND:
+            assert data["items"][0]["route"] == "—"
+        elif path == _TIMELINE:
+            assert data["http"]["route"] == "—"
+    for path, field in ((_INBOUND, "route"), (_LOGS, "q")):
+        search = client.get(path, params={field: "private"}, headers=_OPERATOR)
+        assert search.json()["data"]["items"] == []
+
+
+def test_timeline_restricts_call_target_and_marks_body_failure(
+    api: tuple[TestClient, Connection],
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql(
+        "UPDATE ops.ops_call_log SET target = 'https://private.invalid/history', "
+        "error_class = 'ReadError' WHERE status = 200"
+    )
+    response = client.get(_TIMELINE, headers=_OPERATOR)
+    (call,) = [row for row in response.json()["data"]["items"] if row["kind"] == "call"]
+    assert call["level"] == "ERROR"
+    assert call["summary"] == "GET unknown 200 (5ms)"
+    assert "private" not in response.text and "ReadError" not in response.text
+    conn.exec_driver_sql(
+        "UPDATE ops.ops_call_log SET target = 'backup-callback', status = 404, error_class = NULL"
+    )
+    data = client.get(_TIMELINE, headers=_OPERATOR).json()["data"]
+    (call,) = [row for row in data["items"] if row["kind"] == "call"]
+    assert call["level"] == "WARNING" and "backup-callback" in call["summary"]
+
+
+@pytest.mark.parametrize("path", ["/", "/v2/search", "/v1/ops/runs/{run_id}", "/v1/x-y_z.json/"])
+def test_relative_route_templates_survive_redaction(
+    api: tuple[TestClient, Connection],
+    path: str,
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql("UPDATE ops.ops_request_log SET route = ?", (path + "?key=hidden",))
+    data = client.get(_INBOUND, headers=_OPERATOR).json()["data"]
+    assert data["items"][0]["route"] == path

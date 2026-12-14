@@ -10,7 +10,13 @@ from kortravelgeo.api.log_redaction import redact_secret_query_params
 from kortravelgeo.api.ops_models import GeoLogListData, GeoTimelineData
 
 __all__ = [
-    "REQUEST_ROUTE_SQL", "LogQuery", "LogSearchLimitError", "read_logs", "read_timeline",
+    "CALL_FAILED_SQL",
+    "CALL_TARGET_SQL",
+    "REQUEST_ROUTE_SQL",
+    "LogQuery",
+    "LogSearchLimitError",
+    "read_logs",
+    "read_timeline",
     "redact_geo_log",
 ]
 
@@ -22,7 +28,20 @@ FROM ops.ops_log
 """
 _REQUEST_LEVEL = """CASE WHEN status >= 500 THEN 'ERROR'
     WHEN status >= 400 OR duration_ms >= 1000 THEN 'WARNING' ELSE 'INFO' END"""
-REQUEST_ROUTE_SQL = "split_part(split_part(route, '?', 1), '#', 1)"
+# 과거 원장에 남은 절대 URL·호스트·역슬래시 등을 검색이나 요약에 노출하지 않는다.
+# Geo 경로 템플릿은 /로 시작하며 각 구간은 식별자·점·붙임표·중괄호로 구성된다.
+_PATH = "split_part(split_part(route, '?', 1), '#', 1)"
+_ROUTE_PATTERN = r"^/([A-Za-z0-9_.{}-]+/)*[A-Za-z0-9_.{}-]*$"
+REQUEST_ROUTE_SQL = (
+    f"CASE WHEN regexp_like({_PATH}, '{_ROUTE_PATTERN}') THEN {_PATH} ELSE '—' END"
+)
+# 집계와 타임라인은 같은 대상 이름과 실패 기준을 쓴다. 응답 본문을 읽다가 실패해도
+# HTTP 상태는 200일 수 있다. 오류 클래스 자체는 응답에 싣지 않는다.
+CALL_TARGET_SQL = (
+    "CASE WHEN regexp_like(target, '^[a-zA-Z][a-zA-Z0-9_-]{0,63}$') "
+    "THEN target ELSE 'unknown' END"
+)
+CALL_FAILED_SQL = "status IS NULL OR status >= 500 OR error_class IS NOT NULL"
 _REQUEST_MESSAGE = f"""method || ' ' || {REQUEST_ROUTE_SQL} || ' ' || CAST(status AS text)
     || ' (' || CAST(duration_ms AS text) || 'ms)'"""
 _ACTION_LEVEL = """CASE WHEN result IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"""
@@ -56,9 +75,9 @@ SELECT created_at, 'action', 'audit:' || CAST(id AS text), {_ACTION_LEVEL},
 FROM ops.ops_action WHERE request_id = :rid
 UNION ALL
 SELECT started_at, 'call', call_id,
-       CASE WHEN status IS NULL OR status >= 500 THEN 'ERROR'
+       CASE WHEN {CALL_FAILED_SQL} THEN 'ERROR'
             WHEN status >= 400 THEN 'WARNING' ELSE 'INFO' END,
-       method || ' ' || target || ' ' || coalesce(CAST(status AS text), 'ERROR')
+       method || ' ' || {CALL_TARGET_SQL} || ' ' || coalesce(CAST(status AS text), 'ERROR')
            || ' (' || CAST(duration_ms AS text) || 'ms)', NULL, NULL, NULL, NULL
 FROM ops.ops_call_log WHERE request_id = :rid
 """
