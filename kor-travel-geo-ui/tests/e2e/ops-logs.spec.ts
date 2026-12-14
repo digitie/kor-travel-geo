@@ -91,15 +91,72 @@ test("모바일 요청 ID 링크는 타임라인을 바로 열고 닫아도 검�
 });
 
 test("한도 초과는 조회 범위를 좁히도록 안내하고 새 검색에서 해제한다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
   await mockLogs(page);
   await page.route("**/api/proxy/v1/ops/logs?**", route =>
     new URL(route.request().url()).searchParams.get("q") === "limit"
       ? route.fulfill({ status: 422, json: { code: "LOG_SEARCH_LIMIT" } })
       : route.fallback());
   await page.goto("/admin/ops/logs");
-  await page.getByLabel("로그 검색").fill("limit");
-  await expect(page.getByText(/조회 범위가 1만 건/)).toBeVisible();
+  await expect(page.locator('[data-slot="ops-log-row"]')).toHaveCount(9);
+  await page.evaluate(() => document.fonts.ready);
+  const input = page.getByLabel("로그 검색");
+  const position = await input.boundingBox();
+  await input.fill("limit");
+  const notice = page.getByText(/조회 범위가 1만 건/);
+  await expect(notice).toBeInViewport();
+  expect(await input.boundingBox()).toEqual(position);
   await page.getByLabel("필터 초기화").click();
   await expect(page.locator('[data-slot="ops-log-row"]')).toHaveCount(9);
-  await expect(page.getByText(/조회 범위가 1만 건/)).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  expect(await input.boundingBox()).toEqual(position);
+});
+
+test.describe("모바일 로그 검색", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 850 } });
+
+  test("집계와 목록이 사라져도 스크롤과 검색 터치 위치를 유지한다", async ({ page }) => {
+    await mockLogs(page);
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/proxy/v1/ops/logs?**", async route => {
+      if (!new URL(route.request().url()).searchParams.has("q")) return route.fallback();
+      await pending;
+      return route.fulfill({ json: { data: { items: [logs[0]] }, meta: { ...meta, page: { page_size: 9 } } } });
+    });
+    await page.goto("/admin/ops/logs");
+    const rows = page.locator('[data-slot="ops-log-row"]');
+    const sources = page.getByRole("group", { name: "로그 원천" });
+    const input = page.getByLabel("로그 검색");
+    await expect(rows).toHaveCount(9);
+    await expect(sources.getByRole("button").first()).toContainText("10");
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => window.scrollTo({ top: 100, behavior: "instant" }));
+    const before = (await input.boundingBox())!;
+    const checkPosition = async () => {
+      expect(await page.evaluate(() => window.scrollY)).toBe(100);
+      expect(await input.boundingBox()).toEqual(before);
+      await input.blur();
+      await page.touchscreen.tap(before.x + 6, before.y + 6);
+      await expect(input).toBeFocused();
+    };
+    try {
+      await input.fill("기록 0");
+      await expect(rows).toHaveCount(0);
+      await expect(sources.locator("span")).toHaveCount(0);
+      await checkPosition();
+    } finally {
+      release();
+    }
+    await expect(rows).toHaveCount(1);
+    await checkPosition();
+    await expect(sources.getByRole("button")).toHaveCount(5);
+    for (const control of [input, ...await sources.getByRole("button").all()]) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
+    }
+    await page.getByLabel("필터 초기화").tap();
+    await expect(rows).toHaveCount(9);
+    await checkPosition();
+  });
 });
