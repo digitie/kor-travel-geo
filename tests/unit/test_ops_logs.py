@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
-import kortravelgeo.api.ops_logs as ops_logs
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
 
@@ -93,6 +92,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
             async def stream(self, statement: Any, params: Any) -> AsyncIterator[Any]:
                 async def rows() -> AsyncIterator[Any]:
                     for row in await self.execute(statement, params):
+                        conn.info.setdefault("streamed", []).append(row.log_id)
                         yield row
 
                 yield rows()
@@ -121,7 +121,10 @@ def test_logs_scope_and_validation_before_sql(api: tuple[TestClient, Connection]
         "q=%00",
         "q=" + "a" * 201,
     ):
-        assert client.get(f"{_LOGS}?{query}", headers=_OPERATOR).status_code == 422, query
+        response = client.get(f"{_LOGS}?{query}", headers=_OPERATOR)
+        assert response.status_code == 422, query
+        if query == "minutes=30":
+            assert response.json()["code"] == "BAD_FILTER"
     assert client.get("/v1/ops/timeline/bad", headers=_OPERATOR).status_code == 422
     caps = client.get("/v1/ops/capabilities", headers=_OPERATOR).json()["data"]
     assert "logs" in caps["capabilities"]
@@ -134,7 +137,8 @@ def test_logs_filters_and_counts(api: tuple[TestClient, Connection]) -> None:
         response = client.get(f"{_LOGS}?{query}", headers=_OPERATOR)
         assert response.status_code == 200 and "hidden" not in response.text
         assert response.headers["cache-control"] == "no-store"
-        return response.json()
+        body: dict[str, Any] = response.json()
+        return body
 
     body = read("minutes=15&source=request")
     assert body["data"]["counts"] == {"all": 5, "system": 1, "request": 1, "audit": 1, "run": 2}
@@ -146,6 +150,7 @@ def test_logs_filters_and_counts(api: tuple[TestClient, Connection]) -> None:
     assert read("min_level=ERROR")["data"]["counts"]["all"] == 2
     assert [r["source"] for r in read("q=tiMEout")["data"]["items"]] == ["system"]
     assert [r["log_id"] for r in read("q=%25")["data"]["items"]] == ["l_2"]
+    assert [r["log_id"] for r in read("q=redacted")["data"]["items"]] == ["l_1"]
     assert read("q=hidden")["data"]["items"] == []
     assert [r["source"] for r in read("q=failure.ack")["data"]["items"]] == ["audit"]
     assert read("minutes=1440")["meta"]["page"]["total"] == 6
@@ -166,7 +171,7 @@ def test_search_uses_only_display_fields(api: tuple[TestClient, Connection]) -> 
 def test_logs_signed_anchor_and_ties(api: tuple[TestClient, Connection]) -> None:
     client, conn = api
     params = {"minutes": "15", "page_size": "2"}
-    ids = []
+    ids: list[str] = []
     for page in range(3):
         response = client.get(_LOGS, params=params, headers=_OPERATOR)
         assert response.status_code == 200
@@ -293,9 +298,8 @@ def test_first_cursor_replays_anchor(api: tuple[TestClient, Connection], q: str)
         assert bad.status_code == 422 and bad.json()["code"] == "CURSOR_TAMPERED"
 
 
-def test_broad_search_redacts_only_page_and_lookahead(
+def test_broad_search_streams_only_page_and_lookahead(
     api: tuple[TestClient, Connection],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, conn = api
     conn.exec_driver_sql(
@@ -303,14 +307,7 @@ def test_broad_search_redacts_only_page_and_lookahead(
         "VALUES (?, ?, 'INFO', 'geo', 'test')",
         [(f"row{i:03}", str(datetime.now(UTC))) for i in range(500)],
     )
-    seen = []
-    record = ops_logs._record
-
-    def track(row: Any, app: str) -> Any:
-        seen.append(row.log_id)
-        return record(row, app)
-
-    monkeypatch.setattr(ops_logs, "_record", track)
+    seen: list[str] = conn.info.setdefault("streamed", [])
     params = {"q": "geo", "source": "system", "page_size": "9"}
     first = client.get(_LOGS, params=params, headers=_OPERATOR).json()
     ids = [i["log_id"] for i in first["data"]["items"]]
@@ -326,20 +323,23 @@ def test_broad_search_redacts_only_page_and_lookahead(
 
 
 def test_search_budget_independent_of_hidden_matches(
-    api: tuple[TestClient, Connection], monkeypatch: pytest.MonkeyPatch,
+    api: tuple[TestClient, Connection],
 ) -> None:
     client, conn = api
+    at = str(datetime.now(UTC))
     conn.exec_driver_sql(
         "INSERT INTO ops.ops_log (log_id, at, level, logger, message) "
         "VALUES (?, ?, 'INFO', 'geo', 'token=timeout')",
-        [(f"row{i}", str(datetime.now(UTC))) for i in range(257)],
+        [(f"row{i}", at) for i in range(10_001)],
     )
-    monkeypatch.setattr(ops_logs, "_SEARCH_WINDOW", 256)
     for query in ("timeout", "missing"):
         response = client.get(_LOGS, params={"q": query}, headers=_OPERATOR)
         assert response.status_code == 422 and response.json()["code"] == "LOG_SEARCH_LIMIT"
         assert "data" not in response.json()
-    monkeypatch.setattr(ops_logs, "_SEARCH_WINDOW", 300)
+    # 원래 여섯 건과 합쳐 한도와 정확히 같을 때도 가린 일치는 건너뛴다.
+    conn.exec_driver_sql(
+        "DELETE FROM ops.ops_log WHERE log_id = ?", [(f"row{i}",) for i in range(7)]
+    )
     page = client.get(_LOGS, params={"q": "timeout"}, headers=_OPERATOR).json()
     assert [row["log_id"] for row in page["data"]["items"]] == ["l_1"]
     assert page["meta"]["page"]["next_cursor"] is None

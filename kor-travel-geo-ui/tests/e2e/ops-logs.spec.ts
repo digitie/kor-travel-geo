@@ -33,7 +33,7 @@ async function mockLogs(page: Page) {
     const start = searchParams.get("cursor") === cursor ? 9 : 0;
     const next = start + 9 < rows.length ? cursor : null;
     return route.fulfill({ json: {
-      data: { items: rows.slice(start, start + 9), counts: { all: 10, system: 7, run: 1, audit: 1, request: 1 } },
+      data: { first_cursor: "anchor", items: rows.slice(start, start + 9), counts: { all: 10, system: 7, run: 1, audit: 1, request: 1 } },
       meta: { ...meta, page: { page_size: 9, total: rows.length, next_cursor: next } }
     } });
   });
@@ -122,7 +122,7 @@ test.describe("모바일 로그 검색", () => {
     await page.route("**/api/proxy/v1/ops/logs?**", async route => {
       if (!new URL(route.request().url()).searchParams.has("q")) return route.fallback();
       await pending;
-      return route.fulfill({ json: { data: { items: [logs[0]] }, meta: { ...meta, page: { page_size: 9 } } } });
+      return route.fulfill({ json: { data: { first_cursor: "anchor", items: [logs[0]] }, meta: { ...meta, page: { page_size: 9 } } } });
     });
     await page.goto("/admin/ops/logs");
     const rows = page.locator('[data-slot="ops-log-row"]');
@@ -159,4 +159,22 @@ test.describe("모바일 로그 검색", () => {
     await expect(rows).toHaveCount(9);
     await checkPosition();
   });
+});
+
+test("로그아웃 알림과 복귀 시 권한 거부가 이전 행과 상세 조회를 제거한다", async ({ page }) => {
+  await mockLogs(page);
+  await page.goto("/admin/ops/logs");
+  const rows = page.locator('[data-slot="ops-log-row"]');
+  await expect(rows).toHaveCount(9);
+  await rows.nth(3).click();
+  await expect(page.getByText("주소 조회 완료")).toBeVisible();
+  await page.route("**/api/auth/session", route => route.fulfill({ status: 401, json: { error: "AUTH_REQUIRED" } }));
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "kor-travel-geo:logout" })));
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByText("주소 조회 완료")).toHaveCount(0);
+  const verified = page.waitForResponse("**/api/auth/session");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect((await verified).status()).toBe(401);
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('[data-slot="ops-log-console"]')).toHaveCount(0);
 });

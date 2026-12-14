@@ -38,6 +38,7 @@ import {
   pageMetaForPath,
   type AdminPageKey
 } from "@/lib/admin-pages";
+import { notifyGeoLogout } from "@/lib/ops/session-events";
 import { cn } from "@/lib/utils";
 
 const adminIcons: Record<AdminPageKey, typeof Search> = {
@@ -222,6 +223,7 @@ function ButtonLogout({
         signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) throw new Error("logout failed");
+      notifyGeoLogout();
       // 인증 컨텍스트와 클라이언트 캐시를 폐기하려 전체 문서를 새로 연다.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/login");
