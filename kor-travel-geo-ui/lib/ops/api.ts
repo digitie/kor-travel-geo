@@ -11,6 +11,7 @@ import type {
   OpsProblem
 } from "@kor-travel/ui/ops";
 import { API_BASE } from "@/lib/api";
+import { invalidateGeoOpsSession } from "@/lib/ops/session-events";
 
 export const OPS_API_PREFIX = "/v1/ops";
 
@@ -99,7 +100,10 @@ function problemCode(body: unknown): string | null {
 }
 
 async function failure(response: Response): Promise<OpsRequestError> {
-  if (response.status === 401) redirectToLogin();
+  if (response.status === 401) {
+    invalidateGeoOpsSession();
+    redirectToLogin();
+  }
   const body = await readJson(response);
   const requestId = response.headers.get("x-request-id") ?? asProblem(body).request_id ?? null;
   return new OpsRequestError(response.status, problemCode(body), requestId);
@@ -124,26 +128,44 @@ export async function opsGet<T>(
 // ── 동작(§4.9) ──────────────────────────────────────────────────────────
 
 /** Geo는 BFF 경로·로그인 이동·오류 형식을 맡고 멱등 요청과 결과 조회는 공용 계약을 따른다. */
+function geoActionAdapter(getSignal?: () => AbortSignal) {
+  return createOpsActionAdapter({
+    failureTargetKind: "failure_signature",
+    request: async (path, init) => {
+      const signal = getSignal?.();
+      signal?.throwIfAborted();
+      const response = await fetch(opsUrl(path), { ...init, signal });
+      signal?.throwIfAborted();
+      if (response.status === 403) invalidateGeoOpsSession();
+      return response;
+    },
+    onUnauthorized: () => {
+      if (getSignal?.().aborted) return;
+      invalidateGeoOpsSession();
+      redirectToLogin();
+    },
+    createError: (status, code, requestId) => new OpsRequestError(status, code, requestId)
+  });
+}
+
 export const {
   requestBody: actionRequestBody,
   readResponse: actionResponse,
   run: submitOpsAction,
   checkStatus: checkOpsAction
-} = createOpsActionAdapter({
-  request: (path, init) => fetch(opsUrl(path), init),
-  onUnauthorized: redirectToLogin,
-  createError: (status, code, requestId) => new OpsRequestError(status, code, requestId)
-});
+} = geoActionAdapter();
 
 /**
  * 화면에 넘길 동작 처리기. 결과가 `accepted`·`unchanged`면 `refresh`로 스냅샷을 다시 읽는다 — 새 스냅샷
  * (`meta.generated_at`)이 와야 버튼의 "반영 대기"가 풀린다(설계 §13.1-14).
  */
-export function createOpsActionHandlers(refresh: () => void): OpsActionHandlers {
+export function createOpsActionHandlers(refresh: () => void, getSignal?: () => AbortSignal): OpsActionHandlers {
+  const { run, checkStatus } = geoActionAdapter(getSignal);
   return {
-    run: submitOpsAction,
-    checkStatus: checkOpsAction,
+    run,
+    checkStatus,
     onResult: (response) => {
+      if (getSignal?.().aborted) return;
       if (response.result === "accepted" || response.result === "unchanged") refresh();
     }
   };

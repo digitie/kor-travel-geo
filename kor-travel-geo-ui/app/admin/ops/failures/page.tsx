@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
 import { FailureInboxScreen } from "@/components/admin/ops/FailureInboxScreen";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
 
@@ -15,5 +16,9 @@ export default async function OpsFailuresPage({
   const { signature } = await searchParams;
   const value = typeof signature === "string" && signature ? signature : null;
   // 서명마다 화면 상태(필터·cursor)를 새로 시작한다.
-  return <FailureInboxScreen key={value ?? ""} signature={value} />;
+  return (
+    <GeoOpsSession access="read">
+      <FailureInboxScreen key={value ?? ""} signature={value} />
+    </GeoOpsSession>
+  );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   JobDetail,
@@ -11,7 +11,7 @@ import {
   type OpsRunListItem
 } from "@kor-travel/ui/ops";
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
-import { createOpsActionHandlers, opsErrorText, opsGet } from "@/lib/ops/api";
+import { opsErrorText, opsGet } from "@/lib/ops/api";
 import { opsRunHref, opsSignatureHref, OPS_PATHS } from "@/lib/ops/links";
 import { useOpsScreenLive } from "@/lib/ops/use-ops-live";
 
@@ -47,14 +47,6 @@ export function JobDetailScreen({ jobKey }: { jobKey: string }) {
       return next.isSuccess ? next.data.meta : null;
     }
   });
-  const actions = useMemo(
-    () =>
-      createOpsActionHandlers(() => {
-        void refetchJob();
-        void refetchRuns();
-      }),
-    [refetchJob, refetchRuns]
-  );
   const history: JobRunHistory = {
     items: runs.data?.data.items ?? [],
     nextCursor: runs.data?.meta.page?.next_cursor,
@@ -77,7 +69,6 @@ export function JobDetailScreen({ jobKey }: { jobKey: string }) {
         meta={job.data?.meta}
         runs={history}
         links={LINKS}
-        actions={actions}
         loading={job.isPending}
         error={opsErrorText(job.error)}
         onRetry={() => void refetchJob()}

@@ -326,7 +326,7 @@ describe("자원 화면", () => {
     fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
     expect(screen.queryByText("private-node")).toBeNull();
     fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
-    await screen.findByText(/ops:metrics/);
+    expect(await screen.findByRole("button", { name: "세션 다시 확인" })).toBeVisible();
     expect(screen.queryByText("private-node")).toBeNull();
     await waitFor(() => expect(JSON.stringify(client.getQueriesData({ queryKey: ["ops", "resources"] }))).not.toContain("private-node"));
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();

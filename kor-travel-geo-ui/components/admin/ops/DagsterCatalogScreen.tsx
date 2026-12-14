@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { DagsterCatalog, type DagsterCatalogLinks } from "@kor-travel/ui/ops";
 import { DagsterOpenLink, OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
-import { createOpsActionHandlers, opsErrorText, opsGet } from "@/lib/ops/api";
+import { opsErrorText, opsGet } from "@/lib/ops/api";
 import { OPS_PATHS, opsJobHref, opsRunHref } from "@/lib/ops/links";
 import type { GeoOpsCatalog } from "@/lib/ops/types";
 import { useOpsScreenLive, type OpsScreenLiveTopic } from "@/lib/ops/use-ops-live";
@@ -35,7 +35,6 @@ export function DagsterCatalogScreen() {
     meta: query.data?.meta,
     refetch: async () => (await refetch({ throwOnError: true })).data?.meta
   });
-  const actions = useMemo(() => createOpsActionHandlers(() => void refetch()), [refetch]);
   const retry = useMemo(() => () => void refetch(), [refetch]);
   return (
     <OpsScreenFrame
@@ -48,7 +47,6 @@ export function DagsterCatalogScreen() {
         data={query.data?.data ?? null}
         meta={query.data?.meta}
         links={LINKS}
-        actions={actions}
         loading={query.isPending}
         error={opsErrorText(query.error)}
         onRetry={retry}

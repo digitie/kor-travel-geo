@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   useOpsRunEvents,
@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { useAdminRuntime } from "@/lib/admin-runtime";
 import { canReadLogsAndMetrics } from "@/lib/roles";
 import { backupDownloadHref } from "@/lib/backup-workflow";
-import { createOpsActionHandlers, opsErrorText, opsGet } from "@/lib/ops/api";
+import { useGeoOpsActions } from "@/lib/ops/use-geo-ops-actions";
+import { opsErrorText, opsGet } from "@/lib/ops/api";
 import { opsJobHref, opsRunHref, opsSignatureHref } from "@/lib/ops/links";
 import type { GeoOpsBackupArtifact, GeoOpsRunDetail, GeoOpsRunEventList } from "@/lib/ops/types";
 import { useOpsScreenLive } from "@/lib/ops/use-ops-live";
@@ -71,14 +72,10 @@ function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
       return next.isSuccess ? next.data.meta : null;
     }
   });
-  const actions = useMemo(
-    () =>
-      createOpsActionHandlers(() => {
-        void refetchRun();
-        refresh();
-      }),
-    [refetchRun, refresh]
-  );
+  const actions = useGeoOpsActions("dagster", () => {
+    void refetchRun();
+    refresh();
+  });
   const detail = denied ? undefined : projectOpsRunDetail(run.data?.data, canRead && !revoked && !logsDenied);
   return (
     <OpsScreenFrame
@@ -99,7 +96,7 @@ function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
         meta={denied ? undefined : run.data?.meta}
         events={events}
         links={LINKS}
-        actions={actions}
+        actions={run.isError || revoked || logsDenied ? undefined : actions}
         loading={run.isPending}
         error={opsErrorText(run.error)}
         onRetry={() => void refetchRun()}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   FailureInbox,
@@ -22,7 +22,8 @@ import {
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { Button } from "@/components/ui/button";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
-import { createOpsActionHandlers, opsErrorMessage, opsErrorText, opsGet } from "@/lib/ops/api";
+import { useGeoOpsActions } from "@/lib/ops/use-geo-ops-actions";
+import { opsErrorMessage, opsErrorText, opsGet } from "@/lib/ops/api";
 import { OPS_PATHS, opsJobHref, opsRunHref, opsSignatureHref } from "@/lib/ops/links";
 import type { GeoOpsFailureDetail } from "@/lib/ops/types";
 import { useOpsScreenLive, type OpsScreenLiveTopic } from "@/lib/ops/use-ops-live";
@@ -98,21 +99,17 @@ function FailureInboxContent({ signature, onDenied }: { signature: string | null
   const refetchDetail = detail.refetch;
   const live = useOpsScreenLive({
     topics: LIVE_TOPICS,
-    onDenied,
     meta: list.data?.meta,
     refetch: async () => {
       if (signature !== null) void refetchDetail();
       return (await refetchList({ throwOnError: true })).data?.meta;
     }
   });
-  const actions = useMemo(
-    () =>
-      createOpsActionHandlers(() => {
-        void refetchList();
-        if (signature !== null) void refetchDetail();
-      }),
-    [refetchList, refetchDetail, signature]
-  );
+  const handlers = useGeoOpsActions("failure", () => {
+    void refetchList();
+    if (signature !== null) void refetchDetail();
+  });
+  const actions = list.isError || detail.isError ? undefined : handlers;
   const meta = list.data?.meta;
   const visibleMeta = list.isPlaceholderData && meta?.page
     ? { ...meta, page: { ...meta.page, next_cursor: null } }
@@ -171,7 +168,7 @@ function SignatureDetail({
 }: {
   signature: string;
   data: GeoOpsFailureDetail | null;
-  actions: OpsActionHandlers;
+  actions: OpsActionHandlers | undefined;
   actionStore: ReturnType<typeof createOpsActionStateStore>;
   meta: OpsMeta | undefined;
   loading: boolean;
