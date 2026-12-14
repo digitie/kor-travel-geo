@@ -214,6 +214,11 @@ test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 �
   expect(back).toBe(0);
   await expect(dialog).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(rows).toHaveCount(9);
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.opsLogSheet))).toBe(false);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/ops$/);
+  await page.goto("/admin/ops/logs");
   await rows.first().click();
   await expect(dialog).toBeVisible();
   await page.goBack();
