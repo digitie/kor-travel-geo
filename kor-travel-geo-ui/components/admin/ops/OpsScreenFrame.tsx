@@ -24,12 +24,14 @@ const serverSnapshot = () => false;
 export function OpsScreenFrame({
   title,
   description,
+  section,
   live,
   actions,
   children
 }: {
   title: string;
   description?: string;
+  section?: string;
   /** 실시간 갱신을 쓰는 화면만 준다. */
   live?: OpsScreenLiveResult;
   actions?: ReactNode;
@@ -47,6 +49,7 @@ export function OpsScreenFrame({
     <OpsStatusProvider registry={geoOpsStatusRegistry}>
       <PageHeader
         title={title}
+        section={section}
         description={description}
         actions={compact ? undefined : headerActions}
         meta={compact ? headerActions : undefined}

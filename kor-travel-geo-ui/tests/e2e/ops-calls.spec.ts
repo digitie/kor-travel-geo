@@ -44,7 +44,7 @@ async function mockCalls(page: Page) {
   return calls;
 }
 
-for (const width of [390, 1440]) {
+for (const width of [320, 390, 768, 1440]) {
   test(`API 호출 집계·요청 표본과 로그 이동 · ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const calls = await mockCalls(page);
@@ -57,15 +57,26 @@ for (const width of [390, 1440]) {
     await expect(explorer.getByText("juso")).toBeVisible();
     expect(calls).toEqual(["/calls/outbound"]);
     const fits = () => explorer.evaluate(element => element.scrollWidth <= element.clientWidth + 1
-      && element.getBoundingClientRect().right <= innerWidth + 1);
+      && element.getBoundingClientRect().right <= innerWidth + 1
+      && Array.from(element.querySelectorAll('[data-slot="table-container"]')).every(
+        el => el.scrollWidth <= el.clientWidth + 1));
     expect(await fits()).toBe(true);
     await explorer.getByRole("tab", { name: "인바운드 요청" }).click();
     await expect(explorer.getByText("GET /v2/geocode")).toBeVisible();
     expect(calls.at(-1)).toBe("/calls/inbound?page_size=50");
     expect(await fits()).toBe(true);
-    await explorer.getByRole("button", { name: /JSON 보기/ }).click();
+    const json = explorer.getByRole("button", { name: /JSON 보기/ });
+    for (const control of [json, explorer.getByRole("link", { name: requestId })]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
+    }
+    await json.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("r_1");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true);
     await expect(dialog).not.toContainText(/PRIVATE_CLIENT|private\.invalid/);
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();

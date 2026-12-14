@@ -37,9 +37,10 @@ const fetchInbound: NonNullable<CallExplorerProps["fetchInbound"]> = async ({ pa
 export function OpsCallsScreen() {
   const { title, description } = ADMIN_PAGES.opsCalls;
   return (
-    <OpsScreenFrame title={title} description={description}>
+    <OpsScreenFrame title={title} description={description} section="">
       <GeoOpsSession>
-        <p className="mb-3 text-sm text-muted-foreground">{REQUEST_SAMPLE_NOTE}</p>
+        <h2 className="mb-4 text-[22px] leading-[1.3] font-extrabold tracking-tight sm:text-[28px]">{title}</h2>
+        <p className="mb-3 text-[13px] text-text-secondary">{REQUEST_SAMPLE_NOTE}</p>
         <CallExplorer
           className="min-w-0 grid-cols-1"
           fetchOutbound={fetchOutbound}
