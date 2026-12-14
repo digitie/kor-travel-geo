@@ -69,7 +69,7 @@ function renderPanel() {
   );
 }
 
-function mockConsistencyApi() {
+function mockConsistencyApi(total = 1) {
   apiMocks.requestJson.mockImplementation(async (path: string) => {
     if (path === "/admin/consistency") {
       return [
@@ -122,10 +122,10 @@ function mockConsistencyApi() {
       return {
         report_id: "consistency_1",
         case_code: caseCode,
-        total: 1,
-        page: 1,
+        total,
+        page: Number(new URL(path, "http://localhost").searchParams.get("page")),
         page_size: 50,
-        items: [
+        items: total === 0 ? [] : [
           {
             sample_id: `sample-${caseCode}`,
             report_id: "consistency_1",
@@ -167,6 +167,48 @@ beforeEach(() => {
 });
 
 describe("ConsistencyPanel", () => {
+  it("표본은 이전·다음만 표시하고 50건씩 마지막 쪽까지 왕복한다", async () => {
+    mockConsistencyApi(101);
+    renderPanel();
+    const pager = await screen.findByRole("navigation", { name: /정합성 표본/ });
+    expect(pager).toHaveAttribute("data-slot", "pager");
+    expect(pager).toHaveClass("pager", "[&>div]:contents");
+    const controls = within(pager);
+    await controls.findByText("1 / 3 · 101건");
+    const previous = controls.getByRole("button", { name: "이전" });
+    const next = controls.getByRole("button", { name: "다음" });
+    expect(controls.getAllByRole("button")).toEqual([previous, next]);
+    expect(previous).toHaveClass("order-first");
+    expect(next).not.toHaveClass("order-first");
+    for (const button of [previous, next]) {
+      expect(button).toHaveAttribute("data-variant", "outline");
+      expect(button).toHaveAttribute("data-size", "sm");
+    }
+    expect(previous).toBeDisabled();
+    for (const page of [2, 3]) {
+      fireEvent.click(next);
+      await controls.findByText(`${page} / 3 · 101건`);
+      expect(apiMocks.requestJson).toHaveBeenCalledWith(expect.stringContaining(`page=${page}&page_size=50`));
+    }
+    expect(next).toBeDisabled();
+    fireEvent.click(previous);
+    await controls.findByText("2 / 3 · 101건");
+    expect(next).toBeEnabled();
+    fireEvent.click(previous);
+    await controls.findByText("1 / 3 · 101건");
+    expect(previous).toBeDisabled();
+  });
+
+  it.each([0, 50])("표본이 %i건이면 한 쪽만 표시하고 양쪽 이동을 막는다", async total => {
+    mockConsistencyApi(total);
+    renderPanel();
+    await screen.findByText("consistency_1");
+    await screen.findByText(`1 / 1 · ${total}건`);
+    expect(screen.getByRole("button", { name: "이전" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "다음" })).toBeDisabled();
+  });
+
+
   it("샘플을 선택하기 전에는 무거운 지도 컴포넌트를 로드하지 않는다", async () => {
     renderPanel();
 

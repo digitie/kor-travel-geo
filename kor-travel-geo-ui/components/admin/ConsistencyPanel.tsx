@@ -1,5 +1,6 @@
 "use client";
 
+import { createPaginationBar } from "@kor-travel/ui/pagination-bar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Clock, Download, Play, RotateCw, X } from "lucide-react";
 import {
@@ -91,6 +92,29 @@ type SampleFilters = {
 };
 
 const PAGE_SIZE = 50;
+
+// 정합성 표는 첫 쪽 바로가기 없이 이전 · 건수 · 다음 순서와 기존 .pager 색상을 유지한다.
+const { CursorPager: SamplePager } = createPaginationBar({
+  Button: ({ children, disabled, loading, onClick, size, type, variant }) =>
+    children === "첫 페이지" ? null : (
+      <Button
+        className={children === "이전" ? "order-first" : undefined}
+        disabled={disabled}
+        loading={loading}
+        onClick={onClick}
+        size={size}
+        type={type}
+        variant={variant}
+      >
+        {children}
+      </Button>
+    ),
+  cn: () => "pager [&>div]:contents",
+  summaryClassName: "",
+  formatCount: (count) => count?.toLocaleString() ?? "—",
+  nullGlyph: "—"
+});
+
 const SIG_CD_DEBOUNCE_MS = 300;
 const REVIEWER_STORAGE_KEY = "kortravelgeo.consistencyReviewer";
 
@@ -414,6 +438,8 @@ function ReportWorkbenchPanel({ controller }: { controller: ConsistencyPanelCont
 }
 
 function ConsistencyAnalysisSection({ controller }: { controller: ConsistencyPanelController }) {
+  const { filters: { page }, totalSamples, onPage } = controller;
+  const totalPages = Math.max(1, Math.ceil(totalSamples / PAGE_SIZE));
   return (
     <>
       <CriteriaPanel
@@ -456,11 +482,14 @@ function ConsistencyAnalysisSection({ controller }: { controller: ConsistencyPan
             rowKey={(sample) => sample.sample_id}
             rows={controller.samples}
           />
-          <Pager
-            onPage={controller.onPage}
-            page={controller.filters.page}
-            pageSize={PAGE_SIZE}
-            total={controller.totalSamples}
+          <SamplePager
+            navAriaPrefix="정합성 표본"
+            isFirst={page <= 1}
+            onFirst={() => onPage(1)}
+            previous={{ available: page > 1, onActivate: () => onPage(page - 1) }}
+            hasNext={page < totalPages}
+            onNext={() => onPage(page + 1)}
+            summary={`${page.toLocaleString()} / ${totalPages.toLocaleString()} · ${totalSamples.toLocaleString()}건`}
           />
         </div>
 
@@ -1030,39 +1059,6 @@ function DecisionBadge({ value }: { value: ConsistencyDecisionState }) {
     <Badge className={`decision-badge ${value}`} tone={decisionTones[value] ?? "neutral"}>
       {decisionLabels[value]}
     </Badge>
-  );
-}
-
-function Pager({
-  page,
-  pageSize,
-  total,
-  onPage
-}: {
-  page: number;
-  pageSize: number;
-  total: number;
-  onPage: (page: number) => void;
-}) {
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  return (
-    <div className="pager">
-      <Button disabled={page <= 1} onClick={() => onPage(page - 1)} size="sm" type="button" variant="outline">
-        이전
-      </Button>
-      <span>
-        {page.toLocaleString()} / {totalPages.toLocaleString()} · {total.toLocaleString()}건
-      </span>
-      <Button
-        disabled={page >= totalPages}
-        onClick={() => onPage(page + 1)}
-        size="sm"
-        type="button"
-        variant="outline"
-      >
-        다음
-      </Button>
-    </div>
   );
 }
 
