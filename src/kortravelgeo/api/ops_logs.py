@@ -9,7 +9,10 @@ from kortravelcommon.ops.log_query import LogQuery, LogQueryEngine, LogSearchLim
 from kortravelgeo.api.log_redaction import redact_secret_query_params
 from kortravelgeo.api.ops_models import GeoLogListData, GeoTimelineData
 
-__all__ = ["LogQuery", "LogSearchLimitError", "read_logs", "read_timeline"]
+__all__ = [
+    "REQUEST_ROUTE_SQL", "LogQuery", "LogSearchLimitError", "read_logs", "read_timeline",
+    "redact_geo_log",
+]
 
 # 읽는 열을 제한한다. 동작의 행 번호는 멱등 키(action_id)와 무관하다.
 _LOG = """
@@ -19,8 +22,8 @@ FROM ops.ops_log
 """
 _REQUEST_LEVEL = """CASE WHEN status >= 500 THEN 'ERROR'
     WHEN status >= 400 OR duration_ms >= 1000 THEN 'WARNING' ELSE 'INFO' END"""
-_ROUTE = "split_part(split_part(route, '?', 1), '#', 1)"
-_REQUEST_MESSAGE = f"""method || ' ' || {_ROUTE} || ' ' || CAST(status AS text)
+REQUEST_ROUTE_SQL = "split_part(split_part(route, '?', 1), '#', 1)"
+_REQUEST_MESSAGE = f"""method || ' ' || {REQUEST_ROUTE_SQL} || ' ' || CAST(status AS text)
     || ' (' || CAST(duration_ms AS text) || 'ms)'"""
 _ACTION_LEVEL = """CASE WHEN result IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"""
 _ACTION_MESSAGE = """action || ' → ' || coalesce(result, state)"""
@@ -42,7 +45,7 @@ FROM ops.ops_run_summary
 
 _TIMELINE = f"""
 SELECT at, 'request' AS kind, request_log_id AS ref, {_REQUEST_LEVEL} AS level,
-       {_REQUEST_MESSAGE} AS summary, method, {_ROUTE} AS route, status, duration_ms
+       {_REQUEST_MESSAGE} AS summary, method, {REQUEST_ROUTE_SQL} AS route, status, duration_ms
 FROM ops.ops_request_log WHERE request_id = :rid
 UNION ALL
 SELECT at, 'log', log_id, level, message, NULL, NULL, NULL, NULL
@@ -67,7 +70,7 @@ _ACTION_KEY = re.compile(
 )
 
 
-def _redact_geo(value: str) -> str:
+def redact_geo_log(value: str) -> str:
     masked = _ACTION_KEY.sub(r"\1[REDACTED]", value)
     return redact_secret_query_params(masked)
 
@@ -75,7 +78,7 @@ def _redact_geo(value: str) -> str:
 _LOGS = LogQueryEngine(
     rows_sql=_STRUCTURED + " UNION ALL " + _LOG,
     timeline_sql=_TIMELINE,
-    redact_extra=_redact_geo,
+    redact_extra=redact_geo_log,
     logs_model=GeoLogListData,
     timeline_model=GeoTimelineData,
 )

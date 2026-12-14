@@ -168,7 +168,7 @@ async def test_ops_rest_and_live_use_runtime_role(owner: AsyncEngine) -> None:
             with pytest.raises(DBAPIError) as error:
                 async with engine.begin() as conn:
                     await conn.execute(text(sql), {"value": value})
-            assert error.value.orig.sqlstate == "42501"
+            assert getattr(error.value.orig, "sqlstate", None) == "42501"
     finally:
         await engine.dispose()
         async with owner.begin() as conn:
@@ -286,3 +286,92 @@ async def test_in_place_restore_requires_matching_revision(
             )
     with pytest.raises(InvalidInputError, match="must match the current Alembic revision"):
         await check_in_place_ops_revision(owner, previous)
+
+
+@pytest.mark.asyncio
+async def test_ops_calls_runtime_columns(owner: AsyncEngine) -> None:
+    """실제 런타임 역할에서 허용 열로만 집계하고 동시각 요청 표본을 순서대로 조회한다."""
+    await grant_ops_console_runtime(owner)
+    app = create_app()
+    engine: AsyncEngine = app.state.ops_engine
+    rid = str(uuid.uuid4())
+    target = f"probe-{uuid.uuid4().hex}"
+    headers = {"X-KTG-Actor": "runtime-calls", "X-KTG-Roles": "rebuild_operator"}
+    async with owner.begin() as conn:
+        await conn.execute(
+            text("""
+                INSERT INTO ops.ops_call_log
+                    (call_id, request_id, target, direction, started_at, ended_at, method,
+                     url, status, duration_ms, error_class)
+                SELECT CAST(:rid AS text) || CAST(n AS text), :rid, :target, direction,
+                       now() + shift, now() + shift,
+                       'GET', 'https://hidden.invalid/', status, n * 10, error_class
+                FROM (VALUES
+                    (1, 'outbound', interval '-1 minute', 200, NULL),
+                    (2, 'outbound', interval '-1 minute', 404, NULL),
+                    (3, 'outbound', interval '-1 minute', 503, NULL),
+                    (4, 'outbound', interval '-1 minute', NULL, 'TimeoutError'),
+                    (5, 'outbound', interval '-1 minute', 200, 'ReadError'),
+                    (6, 'outbound', interval '-25 hours', 503, NULL),
+                    (7, 'outbound', interval '1 hour', 503, NULL),
+                    (8, 'inbound', interval '-1 minute', 503, NULL)
+                ) AS sample(n, direction, shift, status, error_class)
+            """),
+            {"rid": rid, "target": target},
+        )
+        await conn.execute(
+            text("""
+                INSERT INTO ops.ops_request_log
+                    (request_log_id, request_id, at, method, route, status, duration_ms,
+                     actor, client, bytes_out)
+                SELECT CAST(:rid AS text) || CAST(n AS text), :rid, now(),
+                       'GET', '/v2/search?key=hidden', 503, 10,
+                       'hidden', 'hidden', 100
+                FROM generate_series(1, 2) AS ids(n)
+            """),
+            {"rid": rid},
+        )
+    try:
+        async with engine.connect() as conn:
+            assert await conn.scalar(text("SELECT current_user")) == RUNTIME_ROLE
+            for table, columns in (
+                ("ops_call_log", ("url", "operation", "result_code", "bytes_in")),
+                ("ops_request_log", ("actor", "client", "bytes_out")),
+            ):
+                for column in columns:
+                    assert not await conn.scalar(
+                        text("SELECT has_column_privilege(:t, :c, 'SELECT')"),
+                        {"t": "ops." + table, "c": column},
+                    )
+        transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 40000))
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://geo", headers=headers
+        ) as client:
+            outbound = await client.get("/v1/ops/calls/outbound")
+            assert outbound.status_code == 200 and "hidden.invalid" not in outbound.text
+            rows = outbound.json()["data"]["targets"]
+            (stats,) = [row for row in rows if row["target"] == target]
+            assert (stats["calls"], stats["errors"], stats["p95_ms"]) == (5, 3, 48)
+            assert "error_class" not in stats and "url" not in stats
+            params = {"page_size": "1", "request_id": rid, "method": "get", "min_status": "500"}
+            for n in ("2", "1"):
+                inbound = await client.get("/v1/ops/calls/inbound", params=params)
+                assert inbound.status_code == 200 and "hidden" not in inbound.text
+                (item,) = inbound.json()["data"]["items"]
+                assert item["request_log_id"] == rid + n and item["route"] == "/v2/search"
+                assert not {"actor", "client", "bytes_out"}.intersection(item)
+                cursor = inbound.json()["meta"]["page"]["next_cursor"]
+                if n == "2":
+                    assert cursor
+                    params["cursor"] = cursor
+                else:
+                    assert cursor is None
+    finally:
+        await engine.dispose()
+        async with owner.begin() as conn:
+            await conn.execute(
+                text("DELETE FROM ops.ops_request_log WHERE request_id = :rid"), {"rid": rid}
+            )
+            await conn.execute(
+                text("DELETE FROM ops.ops_call_log WHERE request_id = :rid"), {"rid": rid}
+            )

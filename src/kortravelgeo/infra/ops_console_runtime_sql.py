@@ -11,7 +11,8 @@ RUNTIME_GRANTS = (
     "SELECT (log_id, at, level, logger, event, message, request_id, run_id) ON TABLE ops.ops_log",
     "SELECT (request_log_id, request_id, at, method, route, status, duration_ms, error_code) "
     "ON TABLE ops.ops_request_log",
-    "SELECT (call_id, request_id, started_at, target, method, status, duration_ms) "
+    "SELECT (call_id, request_id, started_at, target, method, status, duration_ms, "
+    "direction, error_class) "
     "ON TABLE ops.ops_call_log",
     "SELECT, DELETE ON TABLE ops.ops_action",
     "INSERT (actor, action_id, action, target_kind, target_id, tier, reason, params, dry_run, "
