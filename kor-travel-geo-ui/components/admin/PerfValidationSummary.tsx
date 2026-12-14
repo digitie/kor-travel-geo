@@ -12,7 +12,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
-import { getErrorMessage, type OpsArtifact, requestJson } from "@/lib/api";
+import { useAdminRuntime } from "@/lib/admin-runtime";
+import { getErrorMessage, type OpsArtifact } from "@/lib/api";
+import { useGeoOpsRequest } from "@/lib/ops/use-geo-ops-signal";
+import { sessionHasAnyRole } from "@/lib/roles";
 import { formatTimestamp } from "@/lib/format";
 import {
   type BenchmarkMetrics,
@@ -88,6 +91,9 @@ const BENCHMARK_COLUMNS: VirtualColumn<BenchmarkSummaryRow>[] = [
 ];
 
 export function PerfValidationSummary() {
+  const request = useGeoOpsRequest();
+  const { sessionRoles } = useAdminRuntime();
+  const canReadMatches = sessionHasAnyRole(sessionRoles ?? [], ["source_file_viewer", "source_file_manager"]);
   const [state, setState] = useState<SummaryState>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -96,9 +102,9 @@ export function PerfValidationSummary() {
     setBusy(true);
     try {
       const [artifacts, reports, matchSets] = await Promise.all([
-        requestJson<OpsArtifact[]>("/admin/ops/artifacts?artifact_type=benchmark&limit=50"),
-        requestJson<ConsistencyReportSummary[]>(sourceFilesPaths.consistency()),
-        requestJson<SourceMatchSet[]>(sourceFilesPaths.matchSets())
+        request<OpsArtifact[]>("/admin/ops/artifacts?artifact_type=benchmark&limit=50"),
+        request<ConsistencyReportSummary[]>(sourceFilesPaths.consistency()),
+        canReadMatches ? request<SourceMatchSet[]>(sourceFilesPaths.matchSets()) : []
       ]);
       setState({
         benchmarks: summarizeBenchmarkArtifacts(artifacts),
@@ -112,7 +118,7 @@ export function PerfValidationSummary() {
       setBusy(false);
       setLoading(false);
     }
-  }, []);
+  }, [canReadMatches, request]);
 
   useEffect(() => {
     void load();
@@ -142,7 +148,7 @@ export function PerfValidationSummary() {
 
           <ConsistencySummarySection reports={state.reports} />
 
-          <MatchSetSummarySection matchSets={state.matchSets} />
+          {canReadMatches && <MatchSetSummarySection matchSets={state.matchSets} />}
         </>
       )}
     </Panel>

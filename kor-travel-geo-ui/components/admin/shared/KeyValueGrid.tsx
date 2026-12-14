@@ -1,3 +1,4 @@
+import { DetailPair } from "@kor-travel/ui/detail-list";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { cn } from "@/lib/utils";
 
@@ -24,15 +25,17 @@ export function KeyValueGrid({
   return (
     <dl className={cn("criteria-grid", className)}>
       {items.map((item) => (
-        <div key={item.label}>
-          <dt className="flex items-center gap-1">
-            {item.label}
-            {item.help ? (
-              <HelpTip label={item.helpLabel ?? "도움말"}>{item.help}</HelpTip>
-            ) : null}
-          </dt>
-          <dd className="break-all">{item.value}</dd>
-        </div>
+        <DetailPair
+          key={item.label}
+          label={item.label}
+          help={item.help}
+          helpLabel={item.helpLabel ?? "도움말"}
+          HelpTip={HelpTip}
+          titleClassName="flex items-center gap-1"
+          valueClassName="break-all"
+        >
+          {item.value}
+        </DetailPair>
       ))}
     </dl>
   );

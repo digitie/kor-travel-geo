@@ -128,6 +128,26 @@ def test_resolve_parses_actor_and_roles_from_trusted_proxy() -> None:
     assert ctx.has_any_role(frozenset({"rebuild_operator"})) is True
 
 
+def test_proxy_fallback_preserves_geo_address_parsing_and_requires_secret() -> None:
+    settings = Settings(
+        _env_file=None,
+        admin_trusted_proxy_cidrs=(),
+        geoip_trusted_proxies="2001:db8::/64",
+        admin_proxy_secret="proxy-secret",
+        geoip_gate_mode="off",
+    )
+    headers = {
+        "X-KTG-Actor": "alice",
+        "X-KTG-Roles": "source_file_viewer",
+        "X-KTG-Admin-Proxy-Secret": " proxy-secret ",
+    }
+    request = _FakeRequest("[2001:db8::1]:443", headers)
+    ctx = resolve_request_context(request, settings)  # type: ignore[arg-type]
+    assert ctx is not None and ctx.actor == "alice"
+    request.headers["x-ktg-admin-proxy-secret"] = "é"
+    assert resolve_request_context(request, settings) is None  # type: ignore[arg-type]
+
+
 def test_resolve_ignores_unrecognized_roles() -> None:
     ctx = _resolve(
         _TRUSTED,

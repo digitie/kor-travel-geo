@@ -54,7 +54,7 @@ export function OpsScreenFrame({
         actions={compact ? undefined : headerActions}
         meta={compact ? headerActions : undefined}
       />
-      <OpsLiveRejection reason={live?.rejected} className="mb-3" />
+      <OpsLiveRejection reason={live?.rejected} retry={live?.retry} className="mb-3" />
       {children}
     </OpsStatusProvider>
   );

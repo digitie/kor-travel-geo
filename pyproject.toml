@@ -39,7 +39,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common[ops] @ git+https://github.com/digitie/kor-travel-common.git@e065093d218bbf7ebb59ae4e83d0f20b7c1a2b1a#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[ops] @ git+https://github.com/digitie/kor-travel-common.git@459a50724984e2c7e5df5d9cabded11d997f8abd#subdirectory=packages/py/kor-travel-common",
   "fastapi==0.165.0",
   "uvicorn[standard]==0.54.0",
   "prometheus-client>=0.21",

@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import ORJSONResponse
 from kortravelcommon.pg_errors import pg_error_info
+from kortravelcommon.validation import safe_validation_errors
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -24,6 +25,7 @@ from kortravelgeo.api.vworld import (
     vworld_validation_error_payload,
 )
 from kortravelgeo.dto.common import KOREA_LON_LAT_BOUNDS_MESSAGE
+from kortravelgeo.dto.region import REGION_HINT_MISMATCH, REGION_HINT_MISMATCH_MESSAGE
 from kortravelgeo.exceptions import (
     DatabaseError,
     DatabaseTimeoutError,
@@ -37,6 +39,7 @@ from kortravelgeo.infra.metrics import (
     record_db_pool_checkout_timeout,
 )
 
+_PUBLIC_VALUE_ERRORS = {REGION_HINT_MISMATCH: REGION_HINT_MISMATCH_MESSAGE}
 _COORDINATE_BOUNDS_ERROR = "kor_travel_geo.coordinate_bounds"
 _COORDINATE_BOUNDS_MESSAGE = KOREA_LON_LAT_BOUNDS_MESSAGE
 _HTTP_404_MESSAGE = "요청 경로를 찾을 수 없습니다."
@@ -236,29 +239,30 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request,
         exc: RequestValidationError,
     ) -> ORJSONResponse:
+        errors = safe_validation_errors(
+            exc.errors(), request=request, public_value_errors=_PUBLIC_VALUE_ERRORS
+        )
         operation = vworld_operation_for_path(request.url.path)
         if operation is not None:
             return ORJSONResponse(
-                vworld_validation_error_payload(exc.errors(), operation=operation),
+                vworld_validation_error_payload(errors, operation=operation),
                 status_code=400,
             )
-        domain_error = _validation_errors_to_domain(exc.errors())
-        return ORJSONResponse(
-            error_payload(
-                domain_error, path=request.url.path, field=_validation_field(exc.errors())
-            ),
-            status_code=domain_error.http_status,
-        )
+        return _validation_response(request, errors)
 
     @app.exception_handler(ValidationError)
     async def handle_pydantic_error(request: Request, exc: ValidationError) -> ORJSONResponse:
-        domain_error = _validation_error_to_domain(exc)
-        return ORJSONResponse(
-            error_payload(
-                domain_error, path=request.url.path, field=_validation_field(exc.errors())
-            ),
-            status_code=domain_error.http_status,
+        return _validation_response(
+            request, safe_validation_errors(exc.errors(), public_value_errors=_PUBLIC_VALUE_ERRORS)
         )
+
+
+def _validation_response(request: Request, errors: list[dict[str, Any]]) -> ORJSONResponse:
+    domain_error = _validation_errors_to_domain(errors)
+    return ORJSONResponse(
+        error_payload(domain_error, path=request.url.path, field=_validation_field(errors)),
+        status_code=domain_error.http_status,
+    )
 
 
 def _dbapi_error_to_domain(exc: DBAPIError) -> tuple[str, DatabaseError]:
@@ -308,10 +312,6 @@ def _classify_operational_error(orig: BaseException | None) -> _DbErrorClass | N
     return None
 
 
-def _validation_error_to_domain(exc: ValidationError) -> KorTravelGeoError:
-    return _validation_errors_to_domain(exc.errors())
-
-
 def _http_exception_message(exc: StarletteHTTPException) -> str:
     if exc.status_code == 404:
         return _HTTP_404_MESSAGE
@@ -323,13 +323,10 @@ def _http_exception_message(exc: StarletteHTTPException) -> str:
 def _validation_field(errors: Sequence[Mapping[str, Any]]) -> str | None:
     """First offending field path for the v2 error envelope ``error.field`` (ADR-060 §4).
 
-    Drops the FastAPI container segment (``body``/``query``) and the user-supplied
-    ``extra_forbidden`` key leaf so the field path doesn't reflect arbitrary input.
+    공용 검증 오류에서 FastAPI 컨테이너 이름을 뺀다.
     """
     for error in errors:
         loc = tuple(error.get("loc", ()))
-        if error.get("type") == "extra_forbidden":
-            loc = loc[:-1]
         parts = [str(piece) for piece in loc if piece not in ("body", "query")]
         if parts:
             return ".".join(parts)
@@ -349,16 +346,13 @@ def _summarize_validation_errors(errors: Sequence[Mapping[str, Any]]) -> str | N
     ``input`` value and internal ``url``/``ctx`` — into the response. Keep only the field
     location and the (template) message so the hint is useful without echoing input.
 
-    The DTOs are ``extra='forbid'``, so an ``extra_forbidden`` error's ``loc`` leaf is the
-    user-supplied key name; drop that leaf so the key is not reflected back. Deduplicate and
-    cap the count/length so a request stuffed with bogus keys can't amplify the response.
+    공용 함수가 미등록 키를 제거한 뒤 중복과 응답 길이를 제한한다.
     """
     parts: list[str] = []
     for error in errors:
         loc = tuple(error.get("loc", ()))
         msg = str(error.get("msg") or "invalid value")
         if error.get("type") == "extra_forbidden":
-            loc = loc[:-1]  # leaf is the user-supplied key name — do not reflect it
             msg = "unexpected field"
         field = ".".join(str(piece) for piece in loc) or "request"
         part = f"{field}: {msg}"

@@ -28,7 +28,6 @@ from collections import Counter, OrderedDict
 from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
@@ -38,13 +37,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from kortravelcommon.dagster_ops import (
-    RunAction,
-    RunControlError,
-    execute_run_action,
-    run_allowed_actions,
-    supports_full_reexecution,
-)
+from kortravelcommon.dagster_ops import RunControlError
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
@@ -53,16 +46,29 @@ from kortravelcommon.ops.action_store import (
     params_need_operator,
 )
 from kortravelcommon.ops.actions import (
+    DEFAULT_ACTION_TIERS,
     IDEMPOTENCY_IN_PROGRESS,
     IDEMPOTENCY_KEY_MISMATCH,
     check_confirmation,
     force_terminate_phrase,
     parse_idempotency_key,
+    result_http_status,
 )
 from kortravelcommon.ops.context import actor_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
+from kortravelcommon.ops.dagster_actions import (
+    DagsterActions,
+    switch_allowed_actions,
+    validate_dagster_action,
+)
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
-from kortravelcommon.ops.events import emit_event, read_live_cursor, read_watermark
+from kortravelcommon.ops.events import emit_event, read_live_position
+from kortravelcommon.ops.failure_actions import (
+    FAILURE_TARGETS,
+    failure_allowed_actions,
+    validate_failure_action,
+)
+from kortravelcommon.ops.log_query import timeline_source
 from kortravelcommon.ops.models import (
     OpsActionOutcome,
     OpsActionRequest,
@@ -76,7 +82,9 @@ from kortravelcommon.ops.models import (
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
 from kortravelcommon.ops.request_id import is_valid_request_id
-from kortravelcommon.ops.resource_snapshot import read_resources
+from kortravelcommon.ops.resource_reader import ResourceReader
+from kortravelcommon.ops.resource_reader import resource_client as make_resource_client
+from kortravelcommon.ops.resource_router import can_read_resources
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -86,14 +94,14 @@ from kortravelgeo.api._dagster_client import _dagster_urls
 from kortravelgeo.api.ops_bridge import GeoDagsterGraphQL, run_trigger
 from kortravelgeo.api.ops_calls import InboundQuery, read_inbound, read_outbound
 from kortravelgeo.api.ops_console import (
+    GEO_ACTIONS,
     LEDGER,
     OPS_PREFIX,
-    SCOPE_LOGS,
-    SCOPE_METRICS,
     SCOPE_READ,
     derive_ops_key,
-    ops_scopes,
+    ops_access,
 )
+from kortravelgeo.api.ops_console import GeoActionAccess as Caller
 from kortravelgeo.api.ops_logs import LogQuery, LogSearchLimitError, read_logs, read_timeline
 from kortravelgeo.api.ops_models import (
     GeoInboundRequestList,
@@ -130,12 +138,7 @@ from kortravelgeo.api.ops_models import (
     OpsStep,
     OpsStepAttempt,
 )
-from kortravelgeo.api.security import (
-    ROLE_DESTRUCTIVE_ADMIN,
-    ROLE_REBUILD_OPERATOR,
-    ROLE_SOURCE_FILE_MANAGER,
-    resolve_request_context,
-)
+from kortravelgeo.api.security import resolve_request_context
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
@@ -258,38 +261,6 @@ query KtOpsGeoRunLogs($runId: ID!, $afterCursor: String, $limit: Int!) {
   }
 }
 """,
-    "KtOpsGeoStartSchedule": """
-mutation KtOpsGeoStartSchedule($selector: ScheduleSelector!) {
-  startSchedule(scheduleSelector: $selector) {
-    __typename
-    ... on PythonError { message }
-  }
-}
-""",
-    "KtOpsGeoStopSchedule": """
-mutation KtOpsGeoStopSchedule($id: String!) {
-  stopRunningSchedule(id: $id) {
-    __typename
-    ... on PythonError { message }
-  }
-}
-""",
-    "KtOpsGeoStartSensor": """
-mutation KtOpsGeoStartSensor($selector: SensorSelector!) {
-  startSensor(sensorSelector: $selector) {
-    __typename
-    ... on PythonError { message }
-  }
-}
-""",
-    "KtOpsGeoStopSensor": """
-mutation KtOpsGeoStopSensor($id: String!) {
-  stopSensor(id: $id) {
-    __typename
-    ... on PythonError { message }
-  }
-}
-""",
 }
 
 _JOB_ID_TAG = "kor_travel_geo.job_id"
@@ -297,15 +268,9 @@ _TERMINAL = frozenset({"SUCCESS", "FAILURE", "CANCELED"})
 _ACTIVE = frozenset({"QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING"})
 _STALL_SECONDS = 600
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-_FAILURE_ROLES = frozenset(
-    {ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR, ROLE_DESTRUCTIVE_ADMIN}
-)
-_DESTRUCTIVE = frozenset({ROLE_DESTRUCTIVE_ADMIN})
-_MUTE_MAX_HOURS = 168
 _ACTION_DEADLINE_SECONDS = 40.0
 _ACTION_TOTAL_SECONDS = 50.0
 _RUN_STATUSES = frozenset({*_ACTIVE, "SUCCESS", "FAILURE", "CANCELED"})
-_INSTIGATION_SUCCESS = frozenset({"ScheduleStateResult", "Sensor", "StopSensorMutationResult"})
 _MEMO_LIMIT = 500
 #: common `execute_run_action`이 대체 run에 다는 원본 run tag(원본 run당 재실행 1회 고정 키).
 _SOURCE_RUN_TAG = "kortravel/operator-source-run"
@@ -323,39 +288,6 @@ _PREFLIGHT_UNAVAILABLE = "DAGSTER_UNAVAILABLE"
 _SENT_UNKNOWN = "DAGSTER_UNKNOWN"
 #: Dagster run 생성 시각과 원장 시각(DB now())의 시계 차 허용.
 _CLOCK_SLACK_SECONDS = 2.0
-
-
-@dataclass(frozen=True)
-class ActionSpec:
-    tier: int
-    roles: frozenset[str]
-    target_kind: str
-
-
-GEO_ACTIONS: Mapping[str, ActionSpec] = {
-    "run.cancel": ActionSpec(2, _DESTRUCTIVE, "run"),
-    "run.force_terminate": ActionSpec(3, _DESTRUCTIVE, "run"),
-    "run.reexecute": ActionSpec(1, _DESTRUCTIVE, "run"),
-    "schedule.start": ActionSpec(1, _DESTRUCTIVE, "schedule"),
-    "schedule.stop": ActionSpec(1, _DESTRUCTIVE, "schedule"),
-    "sensor.start": ActionSpec(1, _DESTRUCTIVE, "sensor"),
-    "sensor.stop": ActionSpec(1, _DESTRUCTIVE, "sensor"),
-    # 대상 종류는 common 실패 알림 부품이 보내는 값(`failure_signature`)과 같다.
-    "failure.ack": ActionSpec(0, _FAILURE_ROLES, "failure_signature"),
-    "failure.mute": ActionSpec(2, _FAILURE_ROLES, "failure_signature"),
-    "failure.unmute": ActionSpec(0, _FAILURE_ROLES, "failure_signature"),
-}
-
-
-@dataclass(frozen=True)
-class Caller:
-    actor: str
-    roles: frozenset[str]
-    scopes: frozenset[str]
-
-    @property
-    def logs(self) -> bool:
-        return SCOPE_LOGS in self.scopes
 
 
 class OpsHttpError(Exception):
@@ -469,11 +401,16 @@ class OpsRest:
         self.engine = engine
         self.location = settings.dagster_repository_location_name
         self.repository = settings.dagster_repository_name
+        self.controls = DagsterActions(
+            location=self.location, repository=self.repository,
+            app_state_tags=frozenset({_JOB_ID_TAG}),
+        )
         self.cursor = CursorCodec({"k1": derive_ops_key(settings, "cursor")}, "k1")
         self.actions = GeoActionStore(
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
         self._resource_http: httpx.AsyncClient | None = None
+        self._resource_reader: ResourceReader | None = None
         self._http: httpx.AsyncClient | None = None
         #: `unknown` 재확인 간격 기록(actor:action_id → monotonic) — 크기 상한 있는 LRU.
         self.probe_memo: OrderedDict[str, float] = OrderedDict()
@@ -494,7 +431,7 @@ class OpsRest:
         return await graphql.execute(operation, variables)
 
     async def raw_gql(self, query: str, variables: Mapping[str, Any]) -> dict[str, Any]:
-        """common `execute_run_action`이 보내는 문서용 — 같은 상한(4 MiB·10초, redirect 금지)."""
+        """common `DagsterActions`가 보내는 문서용 — 같은 상한(4 MiB·10초, redirect 금지)."""
         response = await bounded_request(
             self._client(), "POST", _dagster_urls(self.settings).graphql_url,
             json={"query": query, "variables": dict(variables)},
@@ -505,13 +442,14 @@ class OpsRest:
 
     def resource_client(self) -> httpx.AsyncClient:
         if self._resource_http is None:
-            self._resource_http = httpx.AsyncClient(trust_env=False, follow_redirects=False)
+            self._resource_http = make_resource_client()
         return self._resource_http
 
     async def aclose(self) -> None:
         if self._resource_http is not None:
             await self._resource_http.aclose()
             self._resource_http = None
+            self._resource_reader = None
         if self._http is not None:
             await self._http.aclose()
             self._http = None
@@ -540,8 +478,7 @@ class OpsRest:
     # meta ----------------------------------------------------------------------
     async def snapshot_meta(self) -> dict[str, Any]:
         async with self.engine.connect() as conn:
-            live_cursor = await read_live_cursor(conn, LEDGER.schema)
-            _, ledger_id = await read_watermark(conn, LEDGER.schema)
+            live_cursor, ledger_id = await read_live_position(conn, LEDGER.schema)
         return {"live_cursor": live_cursor, "ledger_id": ledger_id}
 
 
@@ -641,41 +578,29 @@ def _step(stat: Mapping[str, Any]) -> OpsStep:
                    attempts=rows)
 
 
-def _allowed(action: str, caller: Caller, disabled: str | None = None, **extra: Any
-             ) -> OpsAllowedAction:
-    spec = GEO_ACTIONS[action]
-    reason = "FORBIDDEN" if not caller.roles & spec.roles else disabled
-    return OpsAllowedAction(action=action, tier=cast("Any", spec.tier), disabled_reason=reason,
-                         **extra)
+def _run_actions(
+    rest: OpsRest, node: Mapping[str, Any], caller: Caller,
+) -> list[OpsAllowedAction]:
+    # 공용 판정 중 재실행 제한은 Geo의 작업 화면과 같은 사유 코드로 구분한다.
+    actions = rest.controls.run_allowed(caller, dict(node))
+    for item in actions:
+        if item.action == "run.reexecute" and item.disabled_reason:
+            if node.get("status") != "FAILURE":
+                item.disabled_reason = "RUN_NOT_FAILED"
+            elif _JOB_ID_TAG in _tags(node):
+                item.disabled_reason = "APP_STATE_RUN"
+            else:
+                item.disabled_reason = "PARTIAL_SELECTION"
+    return actions
 
 
-def _run_actions(node: Mapping[str, Any], caller: Caller) -> list[OpsAllowedAction]:
-    status = str(node.get("status"))
-    tags = _tags(node)
-    shared_actions = run_allowed_actions(
-        status, run_id=str(node.get("runId")),
-        can_terminate=bool(node.get("canTerminate")), has_app_state=_JOB_ID_TAG in tags,
-    )
-    by_name = {str(item["action"]): item for item in shared_actions}
-    if status != "FAILURE":
-        reexecute: str | None = "RUN_NOT_FAILED"
-    elif _JOB_ID_TAG in tags:
-        reexecute = "APP_STATE_RUN"  # 적재·복원 상태를 가진 run은 그 작업 화면에서 다시 돌린다
-    elif not supports_full_reexecution(dict(node), set(tags)):
-        reexecute = "PARTIAL_SELECTION"  # 선택 범위·파티션을 잃을 수 있어 전체 재실행 대상이 아니다
-    else:
-        reexecute = None
-    return [
-        _allowed(
-            "run.cancel", caller, cast("str | None", by_name["run.cancel"]["disabled_reason"]),
-        ),
-        _allowed(
-            "run.force_terminate", caller,
-            cast("str | None", by_name["run.force_terminate"]["disabled_reason"]),
-            confirm_phrase=force_terminate_phrase(str(node.get("runId"))),
-        ),
-        _allowed("run.reexecute", caller, reexecute),
-    ]
+def _failure_actions(caller: Caller, state: str, muted: bool) -> list[OpsAllowedAction]:
+    # Geo는 확인 상태와 음소거 기한이 독립이다. 확인한 서명도 음소거·해제할 수 있다.
+    actions = failure_allowed_actions(caller, "muted" if muted else "open")
+    for item in actions:
+        if item.action == "failure.ack" and state == "acked":
+            item.disabled_reason = "ALREADY_ACKED"
+    return actions
 
 
 def _signature(row: Mapping[str, Any], caller: Caller, count_24h: int,
@@ -685,9 +610,9 @@ def _signature(row: Mapping[str, Any], caller: Caller, count_24h: int,
     state = "muted" if muted and row["state"] != "resolved" else row["state"]
     components = row["components"] if isinstance(row["components"], Mapping) else {}
     ack = None
-    if row["ack_at"] is not None:
+    if caller.logs and row["ack_at"] is not None:
         ack = {"by": row["ack_by"], "at": to_kst_iso(row["ack_at"]),
-               "memo": row["ack_memo"] if caller.logs else None}
+               "memo": row["ack_memo"]}
     return OpsFailureSignature(
         signature=row["signature"],
         state=state,
@@ -706,11 +631,7 @@ def _signature(row: Mapping[str, Any], caller: Caller, count_24h: int,
         ack=ack,
         mute_until=row["mute_until"] if muted else None,
         delivery=dict(delivery) if delivery else None,
-        allowed_actions=[
-            _allowed("failure.ack", caller, "ALREADY_ACKED" if row["state"] == "acked" else None),
-            _allowed("failure.mute", caller),
-            _allowed("failure.unmute", caller, None if muted else "NOT_MUTED"),
-        ],
+        allowed_actions=_failure_actions(caller, row["state"], muted),
     )
 
 
@@ -789,26 +710,25 @@ async def _attributable(rest: OpsRest, origin: ActionRecord, replacement: str,
     return claimed is None
 
 
-async def _run_action(rest: OpsRest, caller: Caller, req: OpsActionRequest, action: RunAction,
-                      origin: ActionRecord | None
-                      ) -> tuple[str, int, dict[str, Any] | None, str | None]:
-    try:
-        run_id = UUID(req.target.id)
-    except ValueError as exc:
-        raise OpsHttpError(422, "BAD_TARGET", "Unprocessable Entity", result="rejected") from exc
+async def _run_preflight(
+    rest: OpsRest, caller: Caller, req: OpsActionRequest, origin: ActionRecord | None,
+) -> tuple[str, int, dict[str, Any] | None, str | None] | None:
+    run_id = req.target.id
     # 막힘 이유는 `allowed_actions.disabled_reason`과 같은 코드로 돌려준다(§4.9).
     try:
         node = (await rest.gql("KtOpsGeoRunDetail", {"runId": str(run_id)})).get("runOrError") or {}
     except DagsterUnavailable:
         return "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
-    if node.get("__typename") != "Run" or (
-        (node.get("repositoryOrigin") or {}).get("repositoryLocationName") != rest.location
-    ):
+    repository = node.get("repositoryOrigin") or {}
+    if (node.get("__typename") != "Run" or node.get("runId") != run_id
+            or repository.get("repositoryLocationName") != rest.location
+            or repository.get("repositoryName") != rest.repository):
         raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found", result="rejected")
-    reason = next(a.disabled_reason for a in _run_actions(node, caller) if a.action == req.action)
+    actions = _run_actions(rest, node, caller)
+    reason = next((a.disabled_reason for a in actions if a.action == req.action), "FORBIDDEN")
     if reason is not None:
         return "blocked", 409, None, reason
-    if action is RunAction.REEXECUTE:
+    if req.action == "run.reexecute":
         # 원본 run당 재실행은 한 번이다(common 고정 키). 다른 action_id로 다시 눌러도 새 run을
         # 만들지 않고 이미 있는 대체 run을 가리키는 `unchanged`로 답한다(§4.9).
         # recover(`origin`이 있다)는 첫 시도가 만든 run을 찾은 것일 수 있다 — 이 동작의 것이면
@@ -823,69 +743,7 @@ async def _run_action(rest: OpsRest, caller: Caller, req: OpsActionRequest, acti
             if mine:
                 return "accepted", 202, {"run_id": existing[0]}, None
             return "unchanged", 200, {"run_id": existing[0]}, None
-    mutation_sent = False
-
-    async def traced_graphql(document: str, variables: Mapping[str, Any]) -> Any:
-        nonlocal mutation_sent
-        if document.lstrip().startswith("mutation "):
-            mutation_sent = True
-        return await rest.raw_gql(document, dict(variables))
-
-    try:
-        async with asyncio.timeout(_ACTION_DEADLINE_SECONDS):  # lease(60초) 안에 끝나게
-            controlled = await execute_run_action(
-                traced_graphql, run_id=run_id, action=action, location_name=rest.location,
-                repository_name=rest.repository, app_state_tags={_JOB_ID_TAG},
-            )
-    except RunControlError as exc:
-        if exc.code == "run_not_found":
-            raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found", result="rejected") from exc
-        if exc.code == "action_unavailable":
-            return "blocked", 409, None, "ACTION_UNAVAILABLE"
-        return ("unknown", 202, None, _SENT_UNKNOWN) if mutation_sent else (
-            "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
-        )
-    except (httpx.HTTPError, ValueError, TimeoutError):
-        # 보냈는지 모른다(요청이 나간 뒤 끊겼을 수 있다) — 재확인 대상.
-        return ("unknown", 202, None, _SENT_UNKNOWN) if mutation_sent else (
-            "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
-        )
-    effect = {"run_id": str(controlled)} if action is RunAction.REEXECUTE else None
-    return "accepted", 202, effect, None
-
-
-async def _instigation(rest: OpsRest, req: OpsActionRequest, start: bool
-                       ) -> tuple[str, int, dict[str, Any] | None, str | None]:
-    kind = req.target.kind  # schedule | sensor
-    data = await rest.gql("KtOpsGeoRepository",
-                          {"location": rest.location, "repository": rest.repository})
-    repo = data.get("repositoryOrError") or {}
-    items = repo.get("schedules" if kind == "schedule" else "sensors") or []
-    item = next((i for i in items if i.get("name") == req.target.id), None)
-    if item is None:
-        raise OpsHttpError(404, "NOT_FOUND", "Not Found", result="rejected")
-    state = item.get("scheduleState" if kind == "schedule" else "sensorState") or {}
-    if (state.get("status") == "RUNNING") == start:
-        return "unchanged", 200, None, None
-    selector_key = "scheduleName" if kind == "schedule" else "sensorName"
-    if start:
-        op = "KtOpsGeoStartSchedule" if kind == "schedule" else "KtOpsGeoStartSensor"
-        variables: dict[str, Any] = {"selector": {"repositoryLocationName": rest.location,
-                                                  "repositoryName": rest.repository,
-                                                  selector_key: req.target.id}}
-    else:
-        op = "KtOpsGeoStopSchedule" if kind == "schedule" else "KtOpsGeoStopSensor"
-        variables = {"id": state.get("id")}
-    try:
-        result = await rest.gql(op, variables)
-    except DagsterUnavailable:
-        return "unknown", 202, None, _SENT_UNKNOWN  # 보낸 뒤 답이 없다 — 재확인 대상
-    payload: Any = next(iter(result.values()), {}) if result else {}
-    typename = payload.get("__typename") if isinstance(payload, Mapping) else None
-    if typename not in _INSTIGATION_SUCCESS:
-        # UnauthorizedError·*NotFoundError·PythonError·null — Dagster가 바꾸지 않았다.
-        return "blocked", 409, None, "DAGSTER_REJECTED"
-    return "accepted", 200, None, None
+    return None
 
 
 async def _failure(rest: OpsRest, caller: Caller, req: OpsActionRequest
@@ -910,8 +768,6 @@ async def _failure(rest: OpsRest, caller: Caller, req: OpsActionRequest
             state = "acked"
         elif req.action == "failure.mute":
             hours = req.params.get("hours", 24)
-            if type(hours) is not int or not 1 <= hours <= _MUTE_MAX_HOURS:
-                raise OpsHttpError(422, "BAD_PARAMS", "Unprocessable Entity", result="rejected")
             await conn.execute(
                 text("UPDATE ops.ops_failure_signature SET mute_until = now() + "
                      "make_interval(hours => :h) WHERE signature = :s"),
@@ -933,18 +789,31 @@ async def _failure(rest: OpsRest, caller: Caller, req: OpsActionRequest
 async def _execute(rest: OpsRest, caller: Caller, req: OpsActionRequest,
                    origin: ActionRecord | None = None
                    ) -> tuple[str, int, dict[str, Any] | None, str | None]:
-    if req.action == "run.cancel":
-        return await _run_action(rest, caller, req, RunAction.CANCEL, origin)
-    if req.action == "run.force_terminate":
-        return await _run_action(rest, caller, req, RunAction.FORCE_CANCEL, origin)
-    if req.action == "run.reexecute":
-        return await _run_action(rest, caller, req, RunAction.REEXECUTE, origin)
-    if req.action.startswith(("schedule.", "sensor.")):
-        try:
-            return await _instigation(rest, req, req.action.endswith(".start"))
-        except DagsterUnavailable:
-            return "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
-    return await _failure(rest, caller, req)
+    if req.action in FAILURE_TARGETS:
+        # 확인 상태와 mute_until을 서로 덮어쓰지 않는 Geo 원장에 같은 트랜잭션으로 기록한다.
+        return await _failure(rest, caller, req)
+    if req.target.kind == "run":
+        previous = await _run_preflight(rest, caller, req, origin)
+        if previous is not None:
+            return previous
+
+    # 공용 실행기가 변경 요청 전후의 실패를 구별하도록 제한 시간도 전송 함수에 둔다.
+    deadline = asyncio.get_running_loop().time() + _ACTION_DEADLINE_SECONDS
+
+    async def graphql(document: str, variables: dict[str, object]) -> dict[str, Any]:
+        async with asyncio.timeout_at(deadline):
+            return await rest.raw_gql(document, variables)
+
+    decision = await rest.controls.execute(graphql, caller, req)
+    if decision.result == "rejected":
+        raise OpsHttpError(decision.rejected_status, decision.code or "BAD_REQUEST",
+                           "Action rejected", result="rejected")
+    # 기존 Geo 계약에서 실행 동작은 모두 202이고 재실행만 대체 run ID를 반환한다.
+    effect = decision.effect if req.action == "run.reexecute" else None
+    status = result_http_status(
+        decision.result, asynchronous=req.target.kind == "run",
+    )
+    return decision.result, status, effect, decision.code
 
 
 async def _probe_unknown(rest: OpsRest, record: ActionRecord
@@ -973,24 +842,17 @@ async def _probe_unknown(rest: OpsRest, record: ActionRecord
     # 가능성은 남는다(감사 기록에 재조회 확정임이 resolved_by·resolved_request_id로 남는다).
     if record.action in {"run.cancel", "run.force_terminate"}:
         node = (await rest.gql("KtOpsGeoRunDetail", {"runId": target})).get("runOrError") or {}
-        if node.get("__typename") == "Run" and (
-            (node.get("repositoryOrigin") or {}).get("repositoryLocationName") == rest.location
-        ) and node.get("status") == "CANCELED":
+        repository = node.get("repositoryOrigin") or {}
+        if (node.get("__typename") == "Run" and node.get("runId") == target
+                and repository.get("repositoryLocationName") == rest.location
+                and repository.get("repositoryName") == rest.repository
+                and node.get("status") == "CANCELED"):
             return "accepted", 202, None
         return None
     if record.action.startswith(("schedule.", "sensor.")):
-        kind = record.target_kind
-        data = await rest.gql("KtOpsGeoRepository",
-                              {"location": rest.location, "repository": rest.repository})
-        items = (data.get("repositoryOrError") or {}).get(
-            "schedules" if kind == "schedule" else "sensors") or []
-        item = next((i for i in items if i.get("name") == target), None)
-        if item is None:
-            return None
-        state = item.get("scheduleState" if kind == "schedule" else "sensorState") or {}
-        if (state.get("status") == "RUNNING") == record.action.endswith(".start"):
+        observed = await rest.controls.observe(rest.raw_gql, record)
+        if observed and observed.result == "unchanged":
             return "accepted", 200, None
-        return None
     return None  # 실패 서명 동작은 DB 한 transaction이라 Dagster에 물을 것이 없다
 
 
@@ -1057,12 +919,12 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
 
     async def caller_dep(request: Request) -> Caller:
         context = resolve_request_context(request, settings)
-        scopes = ops_scopes(context.roles) if context is not None else frozenset()
-        if context is None or SCOPE_READ not in scopes:
+        caller = ops_access(context.actor, context.roles) if context else None
+        if caller is None or SCOPE_READ not in caller.scopes:
             raise OpsHttpError(403, "FORBIDDEN", "Forbidden")
-        request.state.actor = context.actor
-        actor_var.set(context.actor)
-        return Caller(actor=context.actor, roles=context.roles, scopes=scopes)
+        request.state.actor = caller.actor
+        actor_var.set(caller.actor)
+        return caller
 
     async def logs_dep(caller: Caller = Depends(caller_dep)) -> None:
         if not caller.logs:
@@ -1079,13 +941,17 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         """
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
+        # 목록을 읽는 도중 기록된 이벤트는 같은 log_id로 중복 제거한다.
+        position = (
+            await rest.snapshot_meta() if query.source == "system" and not query.cursor else None
+        )
         try:
             payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
         except LogSearchLimitError as exc:
             raise OpsHttpError(422, "LOG_SEARCH_LIMIT", "Unprocessable Entity") from exc
         except CursorTampered as exc:
             raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
-        return {"data": payload, "meta": _meta(request, started, page=page)}
+        return {"data": payload, "meta": _meta(request, started, page=page, extra=position)}
 
     @logs.get("/timeline/{request_id}", response_model=OpsEnvelope[GeoTimelineData],
               responses={403: problem, 422: problem})
@@ -1096,9 +962,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if not is_valid_request_id(request_id):
             raise OpsHttpError(422, "BAD_REQUEST_ID", "Unprocessable Entity")
         payload, truncated = await read_timeline(rest.engine, settings.ops_app, request_id)
-        source = _source(settings.ops_app, True)
-        if truncated:
-            source.update(status="stale", reason="TIMELINE_TRUNCATED")
+        source = timeline_source(settings.ops_app, truncated).model_dump(exclude_none=True)
         return {"data": payload, "meta": _meta(request, started, sources=[source])}
 
     @logs.get("/calls/outbound", response_model=OpsEnvelope[OpsOutboundCallsData],
@@ -1133,32 +997,42 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
 
     router.include_router(logs)
 
-    @router.get("/resources", response_model=OpsEnvelope[OpsResources], responses={403: problem})
+    @router.get(
+        "/resources", response_model=OpsEnvelope[OpsResources],
+        responses={403: problem, 503: problem},
+    )
     async def ops_resources(
         request: Request, response: Response, caller: Caller = Depends(caller_dep),
     ) -> Any:
-        if SCOPE_METRICS not in caller.scopes:
+        if not can_read_resources(caller.scopes):
             raise OpsHttpError(403, "METRICS_DENIED", "Forbidden")
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
-        targets = tuple(
-            ("odroid", name.strip()) for name in rest.settings.ops_resource_containers.split(",")
-            if name.strip()
-        )
+        if rest._resource_reader is None:
+            targets = tuple(
+                ("odroid", name.strip())
+                for name in rest.settings.ops_resource_containers.split(",")
+                if name.strip()
+            )
+            try:
+                dagster = _dagster_urls(rest.settings).graphql_url.removesuffix("/graphql")
+            except ValueError:
+                dagster = ""
+            rest._resource_reader = ResourceReader(
+                lambda: rest.engine, client=rest.resource_client(),
+                prometheus_url=rest.settings.ops_prometheus_url, dagster_url=dagster,
+                container_targets=targets,
+                shared_network_targets=targets if rest.settings.ops_host_network else (),
+                mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
+                psi_unsupported_hosts=("odroid",),
+            )
         try:
-            dagster = _dagster_urls(rest.settings).graphql_url.removesuffix("/graphql")
-        except ValueError:
-            dagster = ""  # 잘못된 주소는 공용 수집기에서 해당 원천만 비가용 처리한다.
-        payload, sources = await read_resources(
-            rest.engine, rest.resource_client(),
-            prometheus_url=rest.settings.ops_prometheus_url, dagster_url=dagster,
-            container_targets=targets,
-            shared_network_targets=targets if rest.settings.ops_host_network else (),
-            mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
-            psi_unsupported_hosts=("odroid",),  # 해당 호스트 커널은 PSI를 제공하지 않는다.
-        )
+            payload, sources, generated_at = await rest._resource_reader.read()
+        except TimeoutError as exc:
+            raise OpsHttpError(503, "RESOURCES_TIMEOUT", "Service Unavailable") from exc
         return {"data": payload, "meta": _meta(
             request, started, sources=[source.model_dump() for source in sources],
+            extra={"generated_at": to_kst_iso(generated_at)},
         )}
 
     @router.get("/overview", response_model=OpsEnvelope[OpsOverviewData], responses={403: problem})
@@ -1209,13 +1083,14 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
                     "FROM ops.ops_action WHERE state = 'done' ORDER BY created_at DESC LIMIT 10"))
-            ]
+            ] if caller.logs else None
         datasets = await _datasets(rest)
         late = [d for d in datasets if d.state in ("stale", "failing")]
         dagster_ok = running is not None
         payload = OpsOverviewData(
             provided=["open_signatures", "running_runs", "stalled_runs",
-                      "sla_exceeded_datasets", "dependencies", "recent_actions"],
+                      "sla_exceeded_datasets", "dependencies",
+                      *(["recent_actions"] if caller.logs else [])],
             open_signatures={"count": len(open_rows), "items": [
                 {"signature": r["signature"], "job_keys": list(r["job_keys"] or []),
                  "count_24h": counts.get(r["signature"], 0),
@@ -1420,20 +1295,24 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         stall = _stall(_status(node.get("status")), started_at, tags, end)
         artifact = await _backup_artifact(rest, tags.get(_JOB_ID_TAG))
         public = rest.public_url()
-        actions = _run_actions(node, caller)
-        for i, allowed in enumerate(actions):
+        actions = _run_actions(rest, node, caller)
+        for allowed in actions:
             if allowed.action == "run.reexecute" and allowed.disabled_reason is None:
                 # 원본 run당 재실행은 한 번 — 대체 run이 있으면 버튼을 막는다(눌러도 unchanged).
                 with suppress(DagsterUnavailable, httpx.HTTPError):
                     if await _replacement_run(rest, run_id) is not None:
-                        actions[i] = _allowed("run.reexecute", caller, "ALREADY_REEXECUTED")
+                        allowed.disabled_reason = "ALREADY_REEXECUTED"
         payload = OpsRunDetail(
             run=OpsRun(
                 run_id=run_id, job_key=rest.job_key(str(node.get("jobName"))),
                 status=_status(node.get("status")), started_at=started_at,
                 ended_at=ended_at, elapsed_ms=elapsed, max_runtime_ms=max_runtime_ms,
                 trigger=_trigger(tags), parent_run_id=node.get("parentRunId"),
-                root_run_id=tags.get("dagster/root_run_id"), tags=redact_value(tags),
+                root_run_id=tags.get("dagster/root_run_id"),
+                tags=redact_value({
+                    key: value for key, value in tags.items()
+                    if caller.logs or key not in {"kortravel/actor", "kortravel/action_id"}
+                }),
                 src_ver=f"{float(node['updateTime']):.3f}" if node.get("updateTime") else None),
             steps=steps, stall=stall, failure=failure, signature=signature,
             same_signature_count_30d=same_30d, allowed_actions=actions,
@@ -1555,7 +1434,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             clauses.append("(last_seen_at, signature) < (CAST(:k0 AS timestamptz), :k1)")
             params.update(k0=key[0], k1=key[1])
         async with engine.connect() as conn:
-            live = await read_live_cursor(conn, LEDGER.schema)
+            live, ledger_id = await read_live_position(conn, LEDGER.schema)
             rows = [dict(r._mapping) for r in await conn.execute(text(
                 f"SELECT {_SIGNATURE_COLUMNS} FROM ops.ops_failure_signature WHERE "
                 + " AND ".join(clauses) + " ORDER BY last_seen_at DESC, signature DESC LIMIT :n"),
@@ -1570,7 +1449,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                                rows[-1]["signature"]])
                        if len(rows) == page_size else None)
         return {"data": OpsFailureList(items=items).model_dump(mode="json"),
-                "meta": _meta(request, started, extra={"live_cursor": live},
+                "meta": _meta(request, started, extra={"live_cursor": live, "ledger_id": ledger_id},
                               page={"page_size": page_size, "next_cursor": next_cursor})}
 
     @router.get("/failures/{signature}", response_model=OpsEnvelope[OpsFailureDetail],
@@ -1579,7 +1458,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                           ) -> Any:
         started = time.monotonic()
         async with engine.connect() as conn:
-            live = await read_live_cursor(conn, LEDGER.schema)
+            live, ledger_id = await read_live_position(conn, LEDGER.schema)
             row = (await conn.execute(text(
                 f"SELECT {_SIGNATURE_COLUMNS} FROM ops.ops_failure_signature WHERE signature = :s"),
                 {"s": signature})).first()
@@ -1597,7 +1476,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                  deliveries.get(signature)),
             occurrences=occurrences)
         return {"data": payload.model_dump(mode="json"),
-                "meta": _meta(request, started, extra={"live_cursor": live})}
+                "meta": _meta(request, started,
+                              extra={"live_cursor": live, "ledger_id": ledger_id})}
 
     @router.get("/datasets", response_model=OpsEnvelope[OpsDatasetList], responses={403: problem})
     async def ops_datasets(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
@@ -1628,24 +1508,43 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                action_id=action_id) from exc
         return await _submit(request, started, caller, action_id, req)
 
+    def _checked_record(caller: Caller, key: str, record: ActionRecord | None) -> ActionRecord:
+        if (record is None or record.action_id != key or not caller.can_read(record)
+                or GEO_ACTIONS.get(record.action) != record.target_kind):
+            raise OpsHttpError(404, "NOT_FOUND", "Not Found")
+        if record.state != "done":
+            raise OpsHttpError(409, IDEMPOTENCY_IN_PROGRESS, "Conflict", result="blocked",
+                               action_id=key)
+        return record
+
+    async def _lookup(caller: Caller, key: str) -> ActionRecord:
+        allowed = frozenset(caller.visible(GEO_ACTIONS))
+        if not allowed:
+            raise OpsHttpError(403, "FORBIDDEN", "Forbidden")
+        # 만료된 lease는 조회 중에 결과가 바뀌므로 저장소에서 먼저 권한을 제한한다.
+        record = await rest.actions.get(caller.actor, key, allowed_actions=allowed)
+        return _checked_record(caller, key, record)
+
     async def _submit(request: Request, started: float, caller: Caller, action_id: str,
-                      req: OpsActionRequest, *, recover: bool = False) -> Any:
-        spec = GEO_ACTIONS.get(req.action)
-        if spec is None or spec.target_kind != req.target.kind:
+                      req: OpsActionRequest, *, origin: ActionRecord | None = None) -> Any:
+        if GEO_ACTIONS.get(req.action) != req.target.kind:
             raise OpsHttpError(422, "UNKNOWN_ACTION", "Unprocessable Entity", result="rejected",
                                action_id=action_id)
-        if not caller.roles & spec.roles:
+        if not caller.permits(req.action):
             raise OpsHttpError(403, "FORBIDDEN", "Forbidden", result="rejected",
                                action_id=action_id)
-        code = check_confirmation(
-            spec.tier, reason=req.reason, confirm_text=req.confirm_text, dry_run=req.dry_run,
-            confirm_phrase=force_terminate_phrase(req.target.id) if spec.tier == 3 else None,
+        tier = DEFAULT_ACTION_TIERS[req.action]
+        validate = (
+            validate_failure_action if req.action in FAILURE_TARGETS else validate_dagster_action
+        )
+        code = validate(req) or check_confirmation(
+            tier, reason=req.reason, confirm_text=req.confirm_text, dry_run=req.dry_run,
+            confirm_phrase=force_terminate_phrase(req.target.id) if tier == 3 else None,
         )
         if code is not None:
             raise OpsHttpError(422, code, "Unprocessable Entity", result="rejected",
                                action_id=action_id)
-        origin = await rest.actions.get(caller.actor, action_id) if recover else None
-        if recover:
+        if origin is not None:
             token = await rest.actions.reopen_for_recover(
                 caller.actor, action_id, request_id=getattr(request.state, "request_id", None))
             if token is None:
@@ -1653,11 +1552,11 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                    action_id=action_id)
         else:
             begun = await rest.actions.begin(
-                actor=caller.actor, action_id=action_id, body=req.model_dump(), tier=spec.tier,
+                actor=caller.actor, action_id=action_id, body=req.model_dump(), tier=tier,
                 request_id=getattr(request.state, "request_id", None))
             if begun.kind == "replay":
-                assert begun.record is not None
-                return _record_response(request, started, begun.record, REPLAY_HEADERS)
+                replay = _checked_record(caller, action_id, begun.record)
+                return _record_response(request, started, replay, REPLAY_HEADERS)
             if begun.kind == "in_progress":
                 raise OpsHttpError(409, IDEMPOTENCY_IN_PROGRESS, "Conflict", result="blocked",
                                    action_id=action_id)
@@ -1685,15 +1584,16 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 http_status=status, effect=effect, reason_code=reason_code)
         except LookupError:
             # lease를 넘겨 다른 시도(recover)가 토큰을 가져갔다 — 지금 기록을 돌려준다.
-            record = await rest.actions.get(caller.actor, action_id)
-            if record is None or record.state != "done":
+            record = await rest.actions.get(
+                caller.actor, action_id, allowed_actions=frozenset({req.action}),
+            )
+            if record is None or record.action != req.action or record.state != "done":
                 raise OpsHttpError(409, IDEMPOTENCY_IN_PROGRESS, "Conflict", result="blocked",
                                    action_id=action_id) from None
-        assert record is not None
-        return _record_response(request, started, record)
+        return _record_response(request, started, _checked_record(caller, action_id, record))
 
     @router.get("/actions/{action_id}", response_model=OpsEnvelope[OpsActionOutcome],
-                responses={403: problem, 404: problem})
+                responses={403: problem, 404: problem, 409: problem})
     async def ops_action_status(action_id: str, request: Request,
                                 caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
@@ -1701,11 +1601,9 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             key = parse_idempotency_key(action_id)
         except ValueError as exc:
             raise OpsHttpError(404, "NOT_FOUND", "Not Found") from exc
-        record = await rest.actions.get(caller.actor, key)
-        if record is None:
-            raise OpsHttpError(404, "NOT_FOUND", "Not Found")  # 다른 actor의 키도 보이지 않는다
-        if record.result == "unknown" and record.state == "done":
-            record = await _resolve_unknown(request, caller, record)
+        record = await _lookup(caller, key)
+        if record.result == "unknown":
+            record = _checked_record(caller, key, await _resolve_unknown(request, caller, record))
         return JSONResponse({"data": _outcome(record), "meta": _meta(request, started)})
 
     async def _resolve_unknown(request: Request, caller: Caller, record: ActionRecord
@@ -1717,9 +1615,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         - 확인된 결과는 시도 횟수를 유지한 채 저장하고 원장 `action` 이벤트를 남긴다.
         - 일어나지 않은 것은 확정하지 않는다 — 다시 보낼지는 운영자가 `recover`로 정한다.
         """
-        spec = GEO_ACTIONS.get(record.action)
-        if spec is None or not caller.roles & spec.roles:
-            return record  # 역할이 없으면 확정(쓰기)하지 않는다 — 지금 기록만 보여 준다
+        if record.tier != DEFAULT_ACTION_TIERS[record.action]:
+            return record
         memo_key = f"{record.actor}:{record.action_id}:{record.attempt}"
         now = _probe_clock()
         last = rest.probe_memo.get(memo_key)
@@ -1732,7 +1629,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         try:
             async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
                 resolved = await _probe_unknown(rest, record)
-        except (DagsterUnavailable, httpx.HTTPError, TimeoutError, ValueError):
+        except (DagsterUnavailable, RunControlError, httpx.HTTPError, TimeoutError,
+                ValueError, KeyError, TypeError):
             return record
         if resolved is None:
             return record
@@ -1744,8 +1642,12 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if done is not None:
             return done
         # 다른 시도(recover·다른 프로세스 재확인)가 먼저 열었다 — 끝났으면 그 결과, 아니면 지금 것.
-        current = await rest.actions.get(caller.actor, record.action_id)
-        return current if current is not None and current.state == "done" else record
+        current = await rest.actions.get(
+            caller.actor, record.action_id, allowed_actions=frozenset({record.action}),
+        )
+        if current is None or current.action != record.action:
+            raise OpsHttpError(404, "NOT_FOUND", "Not Found")
+        return current if current.state == "done" else record
 
     @router.post("/actions/{action_id}/recover", response_model=OpsEnvelope[OpsActionOutcome],
                  responses={403: problem, 404: problem, 409: problem})
@@ -1756,20 +1658,18 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             key = parse_idempotency_key(action_id)
         except ValueError as exc:
             raise OpsHttpError(404, "NOT_FOUND", "Not Found") from exc
-        record = await rest.actions.get(caller.actor, key)
-        if record is None:
-            raise OpsHttpError(404, "NOT_FOUND", "Not Found")
+        record = await _lookup(caller, key)
         if record.result != "unknown":
             return _record_response(request, started, record)
-        if params_need_operator(record):
+        if record.tier != DEFAULT_ACTION_TIERS[record.action] or params_need_operator(record):
             raise OpsHttpError(409, "RECOVERY_NEEDS_OPERATOR", "Conflict", result="blocked",
                                action_id=key)
         req = OpsActionRequest(action=record.action,
                             target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
                             reason=record.reason, params=record.params, dry_run=record.dry_run,
                             confirm_text=None)
-        # 역할·tier를 그 시점에 다시 확인한다(§4.9). tier 3 문구는 쓰지 않는다(geo 동작에 없음).
-        return await _submit(request, started, caller, key, req, recover=True)
+        # 최초 요청의 강제 종료 확인 문구는 저장하거나 복구에 재사용하지 않는다.
+        return await _submit(request, started, caller, key, req, origin=record)
 
     app.include_router(router, prefix=OPS_PREFIX)
     return rest
@@ -1838,10 +1738,6 @@ def _tick(state: Mapping[str, Any]) -> dict[str, Any] | None:
     at = _ts(t.get("timestamp"))
     return {"status": t.get("status"), "at": _iso(at), "run_id": (t.get("runIds") or [None])[0],
             "error_code": error.get("className")}
-
-
-def _when(condition: bool, code: str) -> str | None:
-    return code if condition else None
 
 
 def _instigation_status(value: Any) -> Any:
@@ -1915,10 +1811,8 @@ def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[O
             flags={"override": bool(s.get("defaultStatus")) and s.get("defaultStatus") != status,
                    "overdue": overdue},
             last_tick=last, next_tick_at=next_at,
-            allowed_actions=[
-                _allowed("schedule.start", caller, _when(status == "RUNNING", "ALREADY_RUNNING")),
-                _allowed("schedule.stop", caller, _when(status != "RUNNING", "ALREADY_STOPPED")),
-            ]))
+            allowed_actions=switch_allowed_actions(caller, "schedule", state.get("status") or ""),
+        ))
     for s in repo.get("sensors") or []:
         state = s.get("sensorState") or {}
         status = "RUNNING" if state.get("status") == "RUNNING" else "STOPPED"
@@ -1935,10 +1829,8 @@ def _schedules(rest: OpsRest, data: Mapping[str, Any], caller: Caller) -> list[O
             flags={"override": bool(s.get("defaultStatus")) and s.get("defaultStatus") != status,
                    "overdue": overdue},
             last_tick=_tick(state), next_tick_at=nxt,
-            allowed_actions=[
-                _allowed("sensor.start", caller, _when(status == "RUNNING", "ALREADY_RUNNING")),
-                _allowed("sensor.stop", caller, _when(status != "RUNNING", "ALREADY_STOPPED")),
-            ]))
+            allowed_actions=switch_allowed_actions(caller, "sensor", state.get("status") or ""),
+        ))
     return items
 
 

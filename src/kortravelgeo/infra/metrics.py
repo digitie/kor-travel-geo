@@ -37,9 +37,6 @@ PROMETHEUS_CONTENT_TYPE: Final[str] = (
 # of time series. Keep the fallback stable while matched routes still expose
 # their normal route templates.
 UNMATCHED_ROUTE: Final[str] = "/<unmatched>"
-_METRIC_HTTP_METHODS: Final[frozenset[str]] = frozenset(
-    {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-)
 
 
 class _NoopMetric:
@@ -357,8 +354,10 @@ def record_memory_result_cache(service: str, outcome: str) -> None:
 
 def normalize_metric_method(method: str) -> str:
     """Keep HTTP method labels finite even when a client sends a custom method."""
-    normalized = method.upper()
-    return normalized if normalized in _METRIC_HTTP_METHODS else "other"
+    # Common is installed with the API extra, not the library-only package.
+    from kortravelcommon.prometheus_http import metric_method
+
+    return metric_method(method)
 
 
 def record_api_request_started(*, method: str) -> None:

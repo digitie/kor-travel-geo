@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
-from time import perf_counter
 from typing import Any, cast
 
 from fastapi import APIRouter, Request, Response
+from kortravelcommon.health import ProbeFailure, bounded_probe, liveness, readiness_status_code
 from sqlalchemy import text
 
 from kortravelgeo.api.admission import AdmissionScopeSnapshot
@@ -35,7 +34,7 @@ SELECT r.relation_name, c.relispopulated
 
 @router.get("/healthz")
 async def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+    return liveness()
 
 
 @router.get(
@@ -101,8 +100,7 @@ async def readyz(request: Request, response: Response) -> ReadinessResponse:
         or serving.status == "degraded"
         or (admission is not None and admission.status in {"degraded", "saturated"})
     )
-    if not ready:
-        response.status_code = 503
+    response.status_code = readiness_status_code(ready)
     components = {"database": database, "pool": pool, "serving": serving}
     if admission is not None:
         components["admission"] = admission
@@ -115,28 +113,16 @@ async def readyz(request: Request, response: Response) -> ReadinessResponse:
 
 
 async def _database_component(engine: Any, timeout_ms: int) -> ReadinessComponent:
-    started = perf_counter()
-    try:
-        row = await asyncio.wait_for(
-            _probe_database(engine),
-            timeout=timeout_ms / 1_000,
-        )
-    except TimeoutError:
+    result = await bounded_probe(lambda: _probe_database(engine), timeout_seconds=timeout_ms / 1000)
+    if isinstance(result, ProbeFailure):
         return ReadinessComponent(
-            status="unavailable",
-            latency_ms=_elapsed_ms(started),
-            error_type="TimeoutError",
-        )
-    except Exception as exc:
-        return ReadinessComponent(
-            status="unavailable",
-            latency_ms=_elapsed_ms(started),
-            error_type=type(exc).__name__,
+            status="unavailable", latency_ms=result.latency_ms, error_type=result.error_type
         )
 
+    row = result.value
     return ReadinessComponent(
         status="ok",
-        latency_ms=_elapsed_ms(started),
+        latency_ms=result.latency_ms,
         detail={
             "current_database": str(row.get("current_database") or ""),
             "postgres_version": str(row.get("postgres_version") or ""),
@@ -165,28 +151,18 @@ async def _serving_component(engine: Any, timeout_ms: int) -> ReadinessComponent
     A failed or slow probe reports ``unknown`` and does not flip ``degraded`` (same as the pool
     component): the database probe alone decides readiness.
     """
-    started = perf_counter()
-    try:
-        relations = await asyncio.wait_for(
-            _probe_serving_relations(engine),
-            timeout=timeout_ms / 1_000,
-        )
-    except TimeoutError:
+    result = await bounded_probe(
+        lambda: _probe_serving_relations(engine), timeout_seconds=timeout_ms / 1000
+    )
+    if isinstance(result, ProbeFailure):
         return ReadinessComponent(
-            status="unknown",
-            latency_ms=_elapsed_ms(started),
-            error_type="TimeoutError",
+            status="unknown", latency_ms=result.latency_ms, error_type=result.error_type
         )
-    except Exception as exc:
-        return ReadinessComponent(
-            status="unknown",
-            latency_ms=_elapsed_ms(started),
-            error_type=type(exc).__name__,
-        )
+    relations = result.value
     ok = all(state == "ok" for state in relations.values())
     return ReadinessComponent(
         status="ok" if ok else "degraded",
-        latency_ms=_elapsed_ms(started),
+        latency_ms=result.latency_ms,
         detail={"relations": relations},
     )
 
@@ -306,7 +282,3 @@ def _readiness_status(*, ready: bool, degraded: bool) -> ReadinessStatus:
     if not ready:
         return "unavailable"
     return "degraded" if degraded else "ok"
-
-
-def _elapsed_ms(started: float) -> float:
-    return round((perf_counter() - started) * 1_000, 3)

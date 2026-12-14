@@ -106,7 +106,12 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
 
                 yield rows()
 
+        async def position(_connection: Any, schema: str) -> tuple[str, str]:
+            assert schema == "ops"
+            return "10", _RID
+
         monkeypatch.setattr(app.state.ops_rest, "engine", LocalDB())
+        monkeypatch.setattr("kortravelgeo.api.ops_rest.read_live_position", position)
         client = TestClient(app, client=("127.0.0.1", 40000))
         yield client, conn
         client.close()
@@ -149,7 +154,15 @@ def test_logs_filters_and_counts(api: tuple[TestClient, Connection]) -> None:
         body: dict[str, Any] = response.json()
         return body
 
+    system = read("minutes=15&source=system")
+    assert system["meta"]["live_cursor"] == "10" and system["meta"]["ledger_id"] == _RID
+    restored = client.get(
+        _LOGS, headers=_OPERATOR,
+        params={"minutes": "15", "source": "system", "cursor": system["data"]["first_cursor"]},
+    ).json()
+    assert restored["meta"].get("live_cursor") is None and restored["meta"].get("ledger_id") is None
     body = read("minutes=15&source=request")
+    assert body["meta"].get("live_cursor") is None and body["meta"].get("ledger_id") is None
     assert body["data"]["counts"] == {"all": 5, "system": 1, "request": 1, "audit": 1, "run": 2}
     assert body["meta"]["page"] == {"total": 1, "page_size": 9, "next_cursor": None}
     (item,) = body["data"]["items"]

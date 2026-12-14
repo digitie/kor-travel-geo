@@ -6,11 +6,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getErrorMessage, requestJson } from "@/lib/api";
+import { getErrorMessage } from "@/lib/api";
+import { useGeoOpsRequest } from "@/lib/ops/use-geo-ops-signal";
 
 const LIMIT_OPTIONS = [50, 200, 500] as const;
 
 export function LogsPanel() {
+  const request = useGeoOpsRequest();
   const [lines, setLines] = useState<string[] | null>(null);
   const [limit, setLimit] = useState<number>(200);
   const [busy, setBusy] = useState(false);
@@ -19,14 +21,14 @@ export function LogsPanel() {
   const load = useCallback(async (nextLimit: number) => {
     setBusy(true);
     try {
-      setLines(await requestJson<string[]>(`/admin/logs?limit=${nextLimit}`));
+      setLines(await request<string[]>(`/admin/logs?limit=${nextLimit}`));
       setError(null);
     } catch (loadError) {
       setError(getErrorMessage(loadError));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [request]);
 
   useEffect(() => {
     void load(limit);

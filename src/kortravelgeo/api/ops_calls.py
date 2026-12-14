@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from kortravelcommon.ops.cursor import CursorTampered, query_fingerprint
-from kortravelcommon.ops.log_query import LogSearchLimitError
+from kortravelcommon.ops.log_query import LogSearchLimitError, scan_log_rows
 from kortravelcommon.ops.models import OpsOutboundCallsData, OpsOutboundTargetStats
 from kortravelcommon.ops.redaction import redact_text
 from kortravelcommon.ops.request_id import is_valid_request_id
@@ -126,30 +126,28 @@ async def read_inbound(
         FROM ops.ops_request_log WHERE {" AND ".join(conditions)}
         ORDER BY at DESC, request_log_id DESC LIMIT :limit
     """)
-    items: list[GeoInboundRequest] = []
+
+    def project(row: Any) -> GeoInboundRequest | None:
+        path = redact_geo_log(redact_text(row.route))
+        if route and route not in path.lower():
+            return None
+        return GeoInboundRequest(
+            request_log_id=row.request_log_id,
+            request_id=row.request_id,
+            at=row.at,
+            method=redact_geo_log(redact_text(row.method)),
+            route=path,
+            status=row.status,
+            duration_ms=row.duration_ms,
+            error_code=row.error_code,
+        )
+
     async with engine.connect() as conn, conn.stream(sql, params) as result:
-        scanned = 0
-        async for row in result:
-            scanned += 1
-            if scanned > _ROUTE_WINDOW:
-                raise LogSearchLimitError
-            path = redact_geo_log(redact_text(row.route))
-            if route and route not in path.lower():
-                continue
-            items.append(
-                GeoInboundRequest(
-                    request_log_id=row.request_log_id,
-                    request_id=row.request_id,
-                    at=row.at,
-                    method=redact_geo_log(redact_text(row.method)),
-                    route=path,
-                    status=row.status,
-                    duration_ms=row.duration_ms,
-                    error_code=row.error_code,
-                )
-            )
-            if len(items) > query.page_size:
-                break
+        items, truncated = await scan_log_rows(
+            aiter(result), project, page_size=query.page_size, window=_ROUTE_WINDOW
+        )
+    if truncated:
+        raise LogSearchLimitError
     next_cursor = None
     if len(items) > query.page_size:
         items.pop()

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import re
-
 from kortravelcommon.ops.log_query import LogQuery, LogQueryEngine, LogSearchLimitError
 
-from kortravelgeo.api.log_redaction import redact_secret_query_params
+from kortravelgeo.api.log_redaction import redact_geo_log
 from kortravelgeo.api.ops_models import GeoLogListData, GeoTimelineData
 
 __all__ = [
@@ -81,17 +79,6 @@ SELECT started_at, 'call', call_id,
            || ' (' || CAST(duration_ms AS text) || 'ms)', NULL, NULL, NULL, NULL
 FROM ops.ops_call_log WHERE request_id = :rid
 """
-
-
-# 풀 대기 초과 등의 기존 메시지에 경로 또는 키로 남은 멱등 UUID도 가린다.
-_ACTION_KEY = re.compile(
-    r"""(?i)(/ops/actions/|(?:action_id|idempotency-key)["']?\s*[:=]\s*["']?)[0-9a-f-]{36}"""
-)
-
-
-def redact_geo_log(value: str) -> str:
-    masked = _ACTION_KEY.sub(r"\1[REDACTED]", value)
-    return redact_secret_query_params(masked)
 
 
 _LOGS = LogQueryEngine(

@@ -1,7 +1,6 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { JsonBlock } from "@/components/ui/JsonBlock";
+import { CopyableTextBlock, JsonBlock } from "@/components/ui/JsonBlock";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { validDataToken } from "@/lib/dataset-token";
 import { getErrorMessage, postJson, type ServingRelease } from "@/lib/api";
@@ -189,7 +188,7 @@ export function DatasetVersionDetailDialog({
 
         <section className="manifest-section">
           <strong>curl 스니펫</strong>
-          <CopyableTextBlock text={curl} />
+          <CopyableTextBlock text={curl} label="curl 복사" />
         </section>
       </DialogContent>
     </Dialog>
@@ -229,52 +228,5 @@ function DatasetVersionPreviewResult({ preview, selectedToken }: {
       </p>
       <JsonBlock value={preview} />
     </>
-  );
-}
-
-/** 평문 복사(JsonBlock은 JSON.stringify를 거쳐 curl 스니펫엔 부적합) — 복사 UX는 동일. */
-function CopyableTextBlock({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const preRef = useRef<HTMLPreElement>(null);
-  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (resetTimer.current) clearTimeout(resetTimer.current);
-    };
-  }, []);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      if (resetTimer.current) clearTimeout(resetTimer.current);
-      resetTimer.current = setTimeout(() => setCopied(false), 1500);
-    } catch {
-      const node = preRef.current;
-      if (node) {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-    }
-  }
-
-  return (
-    <div className="group relative min-w-0">
-      <pre className="json-box" ref={preRef}>
-        {text}
-      </pre>
-      <button
-        type="button"
-        aria-label="curl 복사"
-        onClick={() => void copy()}
-        className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-control bg-white/10 text-white/70 opacity-0 transition-opacity duration-fast group-hover:opacity-100 hover:bg-white/20 hover:text-white focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-      >
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      </button>
-    </div>
   );
 }

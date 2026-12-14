@@ -1,17 +1,10 @@
 "use client";
 
-import { useState } from "react";
-
+import { TriggerConfirm } from "@kor-travel/ui/confirm-dialog";
 import {
-  AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
+  AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 
@@ -32,7 +25,7 @@ export function ConfirmActionDialog({
   confirmDisabled = false,
   onConfirm,
   onOpenChange,
-  children
+  children,
 }: {
   /** 트리거 버튼 (asChild로 감싼다). */
   trigger: React.ReactNode;
@@ -48,27 +41,15 @@ export function ConfirmActionDialog({
   onOpenChange?: (open: boolean) => void;
   children?: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        onOpenChange?.(next);
-      }}
-    >
-      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          {description ? (
-            <AlertDialogDescription>{description}</AlertDialogDescription>
-          ) : null}
-        </AlertDialogHeader>
-        {roles?.length ? <RoleRequirementNote roles={roles} /> : null}
-        {children}
-        <AlertDialogFooter>
+    <TriggerConfirm
+      Content={AlertDialogContent}
+      trigger={trigger}
+      title={title}
+      description={description}
+      onOpenChange={onOpenChange}
+      footer={() => (
+        <>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             variant={destructive ? "destructive" : "default"}
@@ -77,8 +58,11 @@ export function ConfirmActionDialog({
           >
             {confirmLabel}
           </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </>
+      )}
+    >
+      {roles?.length ? <RoleRequirementNote roles={roles} /> : null}
+      {children}
+    </TriggerConfirm>
   );
 }

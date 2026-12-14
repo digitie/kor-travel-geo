@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from time import perf_counter
 from typing import Any, Literal, cast
 
+from kortravelcommon.pg_errors import driver_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -408,7 +409,7 @@ class GeometryRepository:
                 yield conn
         except DBAPIError as exc:
             orig = exc.orig
-            sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+            sqlstate = driver_sqlstate(orig, pgcode=True)
             primary = getattr(getattr(orig, "diag", None), "message_primary", None)
             # 57014는 사용자 취소도 공유한다. DETAIL/CONTEXT가 섞인 str(orig)는 근거가 아니다.
             if (

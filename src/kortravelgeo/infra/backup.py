@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
+from kortravelcommon.backoff import exponential_delay
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import URL, make_url
@@ -2718,7 +2719,7 @@ async def deliver_callback(
                 except Exception as exc:
                     last_error = str(exc)
                     if attempt < attempts and backoff_s > 0:
-                        await asyncio.sleep(backoff_s * (2 ** (attempt - 1)))
+                        await asyncio.sleep(exponential_delay(backoff_s, attempt - 1))
     except Exception as exc:
         last_error = str(exc)
     return CallbackDeliveryResult(

@@ -2,46 +2,54 @@
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 "use client";
 
-import { type ReactNode, useCallback } from "react";
-import { OpsScreenFallback, OpsSessionBoundary } from "@kor-travel/ui/ops";
+import { useState, type ReactNode } from "react";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { isOpsAccessDenied, OpsScreenFallback, OpsSessionBoundary, useOpsRoleSession } from "@kor-travel/ui/ops";
 import { useAdminRuntime } from "@/lib/admin-runtime";
 import { opsErrorMessage } from "@/lib/ops/api";
-import { subscribeGeoLogout } from "@/lib/ops/session-events";
-import { canReadLogsAndMetrics } from "@/lib/roles";
+import { invalidateGeoOpsSession, subscribeGeoLogout } from "@/lib/ops/session-events";
+import { canReadLogsAndMetrics, KNOWN_ADMIN_ROLES, sessionHasAnyRole } from "@/lib/roles";
 
-function roleKey(roles: readonly string[]) {
-  return JSON.stringify([...roles].sort());
+// 세션 재확인 전의 쿼리와 재시도는 새 세션에서 이어 쓰지 않는다.
+function SessionQueries({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient({
+    queryCache: new QueryCache({
+      onError: error => { if (isOpsAccessDenied(error)) invalidateGeoOpsSession(); }
+    }),
+    defaultOptions: {
+      queries: {
+        gcTime: 0,
+        refetchOnWindowFocus: false,
+        retry: (count, error) => !isOpsAccessDenied(error) && count < 2
+      }
+    }
+  }));
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-export function GeoOpsSession({ children }: { children: ReactNode }) {
+export function GeoOpsSession({ children, access = "logs" }: {
+  children: ReactNode;
+  access?: "read" | "logs" | "metrics";
+}) {
   const { sessionRoles, sessionRolesError } = useAdminRuntime();
-  const scopeKey = !sessionRolesError && sessionRoles && canReadLogsAndMetrics(sessionRoles)
-    ? roleKey(sessionRoles) : null;
-
-  const verify = useCallback(async (signal: AbortSignal) => {
-    const response = await fetch("/api/auth/session", {
-      cache: "no-store",
-      credentials: "same-origin",
-      redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)])
-    });
-    if (!response.ok) return null;
-    const { roles, revision } = await response.json();
-    // 레이아웃과 현재 서버 역할이 다르면 이전 화면의 권한으로 다시 열지 않는다.
-    if (!Array.isArray(roles) || !canReadLogsAndMetrics(roles) || roleKey(roles) !== scopeKey) return null;
-    return typeof revision === "string" && revision.trim() ? revision : null;
-  }, [scopeKey]);
+  const allowed = access === "read"
+    ? sessionHasAnyRole(sessionRoles ?? [], KNOWN_ADMIN_ROLES)
+    : canReadLogsAndMetrics(sessionRoles);
+  const { scopeKey, verify } = useOpsRoleSession(
+    sessionRoles, !sessionRolesError && allowed
+  );
 
   if (!scopeKey) {
+    const deniedCode = access === "read" ? "FORBIDDEN" : access === "metrics" ? "METRICS_DENIED" : "SCOPE_DENIED";
     const error = sessionRolesError
       ? opsErrorMessage(500, "ADMIN_SESSION_ROLES_INVALID")
-      : opsErrorMessage(403, "SCOPE_DENIED");
+      : opsErrorMessage(403, deniedCode);
     return <OpsScreenFallback slot="geo-ops-session" error={error} />;
   }
 
   return (
     <OpsSessionBoundary scopeKey={scopeKey} verify={verify} subscribe={subscribeGeoLogout}>
-      {children}
+      {access === "read" ? <SessionQueries>{children}</SessionQueries> : children}
     </OpsSessionBoundary>
   );
 }

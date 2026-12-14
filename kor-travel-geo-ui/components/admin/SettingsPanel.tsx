@@ -1,7 +1,8 @@
 "use client";
 
+import { createFormFields } from "@kor-travel/ui/shared-fields";
 import { Copy, Eye, EyeOff, KeyRound, RotateCcw, Save, Trash2 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, Fragment, useCallback, useEffect, useState } from "react";
 import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
@@ -11,7 +12,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -698,6 +699,8 @@ function validateRustfsDraft(draft: RustfsDraft): RustfsDraftErrors {
   return errors;
 }
 
+const { FormField } = createFormFields<number>({ Input, HelpTip, FieldMessage: Fragment });
+
 function RustfsConfigForm({
   busy,
   config,
@@ -719,6 +722,11 @@ function RustfsConfigForm({
   const errors = validateRustfsDraft(draft);
   const visibleErrors: RustfsDraftErrors = showErrors ? errors : {};
   const fieldsDisabled = !draft.enabled;
+  // 기존 설정 화면은 입력만 흐리게 표시하고 라벨의 대비는 유지한다.
+  const fieldProps = {
+    disabled: fieldsDisabled,
+    labelClassName: "group-data-[disabled=true]/field:opacity-100"
+  };
 
   function patch(patchValue: Partial<RustfsDraft>) {
     onDraftChange({ ...draft, ...patchValue });
@@ -745,75 +753,61 @@ function RustfsConfigForm({
         <FieldLabel htmlFor="rustfs-enabled">RustFS 업로드 저장소 사용</FieldLabel>
       </Field>
       <div className="form-field-grid two">
-        <Field data-invalid={visibleErrors.endpointUrl ? true : undefined}>
-          <FieldLabel htmlFor="rustfs-endpoint">Endpoint URL</FieldLabel>
-          <Input
-            aria-invalid={visibleErrors.endpointUrl ? true : undefined}
-            disabled={fieldsDisabled}
-            id="rustfs-endpoint"
-            placeholder="http://127.0.0.1:12101"
-            value={draft.endpointUrl}
-            onChange={(event) => patch({ endpointUrl: event.target.value })}
-          />
-          {visibleErrors.endpointUrl ? <FieldError>{visibleErrors.endpointUrl}</FieldError> : null}
-        </Field>
-        <Field data-invalid={visibleErrors.bucket ? true : undefined}>
-          <FieldLabel htmlFor="rustfs-bucket">Bucket</FieldLabel>
-          <Input
-            aria-invalid={visibleErrors.bucket ? true : undefined}
-            disabled={fieldsDisabled}
-            id="rustfs-bucket"
-            value={draft.bucket}
-            onChange={(event) => patch({ bucket: event.target.value })}
-          />
-          {visibleErrors.bucket ? <FieldError>{visibleErrors.bucket}</FieldError> : null}
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="rustfs-prefix">Prefix</FieldLabel>
-          <Input
-            disabled={fieldsDisabled}
-            id="rustfs-prefix"
-            placeholder="예: uploads/"
-            value={draft.prefix}
-            onChange={(event) => patch({ prefix: event.target.value })}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="rustfs-region">Region</FieldLabel>
-          <Input
-            disabled={fieldsDisabled}
-            id="rustfs-region"
-            placeholder="기본값: us-east-1"
-            value={draft.region}
-            onChange={(event) => patch({ region: event.target.value })}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="rustfs-access-key">Access key</FieldLabel>
-          <Input
-            autoComplete="off"
-            disabled={fieldsDisabled}
-            id="rustfs-access-key"
-            placeholder={config?.access_key.configured ? `설정됨 ····${config.access_key.hint ?? ""}` : "미설정"}
-            type="password"
-            value={draft.accessKey}
-            onChange={(event) => patch({ accessKey: event.target.value })}
-          />
-          <FieldDescription>비워 두면 기존 값을 유지합니다.</FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="rustfs-secret-key">Secret key</FieldLabel>
-          <Input
-            autoComplete="off"
-            disabled={fieldsDisabled}
-            id="rustfs-secret-key"
-            placeholder={config?.secret_key.configured ? `설정됨 ····${config.secret_key.hint ?? ""}` : "미설정"}
-            type="password"
-            value={draft.secretKey}
-            onChange={(event) => patch({ secretKey: event.target.value })}
-          />
-          <FieldDescription>비워 두면 기존 값을 유지합니다.</FieldDescription>
-        </Field>
+        <FormField
+          {...fieldProps}
+          id="rustfs-endpoint"
+          label="Endpoint URL"
+          error={visibleErrors.endpointUrl}
+          placeholder="http://127.0.0.1:12101"
+          value={draft.endpointUrl}
+          onChange={(event) => patch({ endpointUrl: event.target.value })}
+        />
+        <FormField
+          {...fieldProps}
+          id="rustfs-bucket"
+          label="Bucket"
+          error={visibleErrors.bucket}
+          value={draft.bucket}
+          onChange={(event) => patch({ bucket: event.target.value })}
+        />
+        <FormField
+          {...fieldProps}
+          id="rustfs-prefix"
+          label="Prefix"
+          placeholder="예: uploads/"
+          value={draft.prefix}
+          onChange={(event) => patch({ prefix: event.target.value })}
+        />
+        <FormField
+          {...fieldProps}
+          id="rustfs-region"
+          label="Region"
+          placeholder="기본값: us-east-1"
+          value={draft.region}
+          onChange={(event) => patch({ region: event.target.value })}
+        />
+        <FormField
+          {...fieldProps}
+          id="rustfs-access-key"
+          label="Access key"
+          hint="비워 두면 기존 값을 유지합니다."
+          autoComplete="off"
+          placeholder={config?.access_key.configured ? `설정됨 ····${config.access_key.hint ?? ""}` : "미설정"}
+          type="password"
+          value={draft.accessKey}
+          onChange={(event) => patch({ accessKey: event.target.value })}
+        />
+        <FormField
+          {...fieldProps}
+          id="rustfs-secret-key"
+          label="Secret key"
+          hint="비워 두면 기존 값을 유지합니다."
+          autoComplete="off"
+          placeholder={config?.secret_key.configured ? `설정됨 ····${config.secret_key.hint ?? ""}` : "미설정"}
+          type="password"
+          value={draft.secretKey}
+          onChange={(event) => patch({ secretKey: event.target.value })}
+        />
         <NumberField
           description="0 = 무기한 보존"
           disabled={fieldsDisabled}

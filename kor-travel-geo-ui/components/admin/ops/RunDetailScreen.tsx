@@ -1,21 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
-  OPS_DEFAULT_PAGE_SIZE,
+  useOpsRunEvents,
+  isOpsAccessDenied,
+  projectOpsRunDetail,
   OpsSection,
   RunDetail,
   codeLabel,
   formatBytes,
   formatCount,
-  type RunDetailLinks,
-  type RunEventLog
+  type RunDetailLinks
 } from "@kor-travel/ui/ops";
 import { DagsterOpenLink, OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { Button } from "@/components/ui/button";
+import { useAdminRuntime } from "@/lib/admin-runtime";
+import { canReadLogsAndMetrics } from "@/lib/roles";
 import { backupDownloadHref } from "@/lib/backup-workflow";
-import { createOpsActionHandlers, opsErrorText, opsGet } from "@/lib/ops/api";
+import { useGeoOpsActions } from "@/lib/ops/use-geo-ops-actions";
+import { opsErrorText, opsGet } from "@/lib/ops/api";
 import { opsJobHref, opsRunHref, opsSignatureHref } from "@/lib/ops/links";
 import type { GeoOpsBackupArtifact, GeoOpsRunDetail, GeoOpsRunEventList } from "@/lib/ops/types";
 import { useOpsScreenLive } from "@/lib/ops/use-ops-live";
@@ -26,8 +30,6 @@ const LINKS: RunDetailLinks = {
   signature: opsSignatureHref
 };
 
-/** 실행 이벤트 한 쪽 기본 크기(서버 상한 200). */
-const EVENT_PAGE_SIZE = Math.max(OPS_DEFAULT_PAGE_SIZE, 200);
 const RUN_LEVEL_GROUP = "(run)";
 
 /**
@@ -35,73 +37,56 @@ const RUN_LEVEL_GROUP = "(run)";
  * geo 추가 필드: 백업 artifact 내려받기, "Dagster에서 열기"(`dagster_run_url`), 이 쪽의 step별 이벤트 수(`step_counts`).
  */
 export function RunDetailScreen({ runId }: { runId: string }) {
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  const [stepKey, setStepKey] = useState<string | null>(null);
-  const [pageSize, setPageSize] = useState<number>(EVENT_PAGE_SIZE);
+  const { sessionRoles, sessionRolesError } = useAdminRuntime();
+  const canRead = !sessionRolesError && canReadLogsAndMetrics(sessionRoles);
+  return <RunScreen key={JSON.stringify([runId, sessionRoles, canRead])} runId={runId} canRead={canRead} />;
+}
+
+// 이벤트 권한만 회수된 경우 실행 정보는 남기고 로그와 동작은 즉시 차단한다.
+function useRunSnapshot(runId: string, canRead: boolean) {
+  const [revoked, setRevoked] = useState(false);
+  const allowLogs = canRead && !revoked;
   const path = `/dagster/runs/${encodeURIComponent(runId)}`;
   const run = useQuery({
-    queryKey: ["ops", "run", runId],
-    queryFn: ({ signal }) => opsGet<GeoOpsRunDetail>(path, undefined, signal),
-    staleTime: 0
+    queryKey: ["ops", "run", runId, allowLogs],
+    queryFn: async ({ signal }) => {
+      const response = await opsGet<GeoOpsRunDetail>(path, undefined, signal);
+      return { ...response, data: projectOpsRunDetail(response.data, allowLogs) };
+    },
+    gcTime: 0, retry: false, staleTime: 0
   });
-  const status = run.data?.data.run.status;
-  const active = status === "QUEUED" || status === "STARTING" || status === "STARTED" || status === "CANCELING";
-  const events = useQuery({
-    queryKey: ["ops", "run-events", runId, cursor, errorsOnly, stepKey, pageSize],
-    queryFn: ({ signal }) =>
-      opsGet<GeoOpsRunEventList>(
-        `${path}/events`,
-        { cursor, errors_only: errorsOnly || null, step_key: stepKey, page_size: pageSize },
-        signal
-      ),
-    placeholderData: keepPreviousData,
-    staleTime: 0,
-    refetchInterval: active && cursor === null ? 15_000 : false
+  const denied = isOpsAccessDenied(run.error);
+  const logs = useOpsRunEvents<GeoOpsRunEventList>({
+    get: opsGet, runId, status: run.data?.data?.run.status,
+    allowed: allowLogs && !denied, errorText: opsErrorText, stepFilter: false
   });
+  if (logs.denied && !revoked) setRevoked(true);
+  const detail = denied ? undefined : projectOpsRunDetail(run.data?.data, allowLogs && !logs.denied);
+  const actionsAllowed = !run.isError && !revoked && !logs.denied;
+  return { run, logs, detail, denied, actionsAllowed };
+}
+
+function RunScreen({ runId, canRead }: { runId: string; canRead: boolean }) {
+  const { run, logs, detail, denied, actionsAllowed } = useRunSnapshot(runId, canRead);
+  const { events, data, stepKey, selectStep, refresh } = logs;
   const refetchRun = run.refetch;
-  const refetchEvents = events.refetch;
   const live = useOpsScreenLive({
+    enabled: !denied,
     topics: [
       { name: "run", topic: "dagster.run", filter: { run_id: runId } },
       { name: "run-steps", topic: "dagster.step", filter: { run_id: runId } }
     ],
     meta: run.data?.meta,
     refetch: async () => {
-      const [next] = await Promise.all([refetchRun(), refetchEvents()]);
-      return next.data?.meta;
+      refresh();
+      const next = await refetchRun();
+      return next.isSuccess ? next.data.meta : null;
     }
   });
-  const actions = useMemo(
-    () =>
-      createOpsActionHandlers(() => {
-        void refetchRun();
-        void refetchEvents();
-      }),
-    [refetchRun, refetchEvents]
-  );
-  const resetPage = () => setCursor(null);
-  const eventLog: RunEventLog = {
-    items: events.data?.data.items ?? [],
-    nextCursor: events.isPlaceholderData ? undefined : events.data?.meta.page?.next_cursor,
-    hasPrev: cursor !== null,
-    onFirst: resetPage,
-    onNext: setCursor,
-    errorsOnly,
-    onErrorsOnlyChange: (next) => {
-      setErrorsOnly(next);
-      resetPage();
-    },
-    pageSize,
-    onPageSize: (size) => {
-      setPageSize(size);
-      resetPage();
-    },
-    loading: events.isFetching && !events.data,
-    error: opsErrorText(events.error),
-    onRetry: () => void refetchEvents()
-  };
-  const detail = run.data?.data;
+  const actions = useGeoOpsActions("dagster", () => {
+    void refetchRun();
+    refresh();
+  });
   return (
     <OpsScreenFrame
       title="실행 상세"
@@ -110,21 +95,18 @@ export function RunDetailScreen({ runId }: { runId: string }) {
       actions={<DagsterOpenLink href={detail?.dagster_run_url} />}
     >
       {detail?.backup_artifact ? <BackupArtifactNote artifact={detail.backup_artifact} /> : null}
-      <StepFilter
-        counts={events.data?.data.step_counts}
-        errors={events.data?.data.error_counts}
+      {events && <StepFilter
+        counts={data?.step_counts}
+        errors={data?.error_counts}
         selected={stepKey}
-        onSelect={(next) => {
-          setStepKey(next);
-          resetPage();
-        }}
-      />
+        onSelect={selectStep}
+      />}
       <RunDetail
         data={detail ?? null}
-        meta={run.data?.meta}
-        events={eventLog}
+        meta={denied ? undefined : run.data?.meta}
+        events={events}
         links={LINKS}
-        actions={actions}
+        actions={actionsAllowed ? actions : undefined}
         loading={run.isPending}
         error={opsErrorText(run.error)}
         onRetry={() => void refetchRun()}

@@ -205,6 +205,9 @@ async def test_ops_log_runtime_columns(owner: AsyncEngine) -> None:
             transport=transport, base_url="http://geo", headers=headers
         ) as client:
             assert (await client.get("/v1/ops/logs")).status_code == 200
+            system = (await client.get("/v1/ops/logs", params={"source": "system"})).json()
+            assert system["meta"]["live_cursor"].isdigit() and system["meta"]["ledger_id"]
+            assert system["data"]["first_cursor"] != system["meta"]["live_cursor"]
             page = await client.get("/v1/ops/logs", params={"q": rid, "source": "request"})
             assert "total" not in page.json()["meta"]["page"]
             assert "counts" not in page.json()["data"]

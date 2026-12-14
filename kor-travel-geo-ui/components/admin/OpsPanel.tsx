@@ -27,10 +27,9 @@ import {
   PgStatStatementSnapshot,
   ServingRelease,
   TableStatsSnapshot,
-  getErrorMessage,
-  postJson,
-  requestJson
+  getErrorMessage
 } from "@/lib/api";
+import { useGeoOpsRequest } from "@/lib/ops/use-geo-ops-signal";
 import { fingerprintFailureNote, recentFingerprintsMissing, sameDataAsPrevious, validDataToken } from "@/lib/dataset-token";
 import { formatBytes, formatMs } from "@/lib/format";
 import { shortHash } from "@/lib/source-files";
@@ -209,6 +208,7 @@ const auditEventColumns: VirtualColumn<AuditEvent>[] = [
 ];
 
 export function OpsPanel() {
+  const request = useGeoOpsRequest();
   const [opsData, setOpsData] = useState<OpsDataState>(initialOpsDataState);
   const [windowForm, setWindowForm] = useState<MaintenanceWindowFormState>(initialWindowFormState);
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
@@ -234,13 +234,13 @@ export function OpsPanel() {
     try {
       const [audit, snapshots, releases, artifacts, windows, stats, pgStats] =
         await Promise.allSettled([
-          requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=20"),
-          requestJson<DatasetSnapshot[]>("/admin/ops/snapshots?limit=10"),
-          requestJson<ServingRelease[]>("/admin/ops/releases?limit=10"),
-          requestJson<OpsArtifact[]>("/admin/ops/artifacts?limit=10"),
-          requestJson<MaintenanceWindow[]>("/admin/ops/maintenance-windows?limit=10"),
-          requestJson<TableStatsSnapshot[]>("/admin/ops/table-stats?limit=10"),
-          requestJson<PgStatStatementSnapshot[]>("/admin/ops/pg-stat-statements?limit=10")
+          request<AuditEvent[]>("/admin/ops/audit-events?limit=20"),
+          request<DatasetSnapshot[]>("/admin/ops/snapshots?limit=10"),
+          request<ServingRelease[]>("/admin/ops/releases?limit=10"),
+          request<OpsArtifact[]>("/admin/ops/artifacts?limit=10"),
+          request<MaintenanceWindow[]>("/admin/ops/maintenance-windows?limit=10"),
+          request<TableStatsSnapshot[]>("/admin/ops/table-stats?limit=10"),
+          request<PgStatStatementSnapshot[]>("/admin/ops/pg-stat-statements?limit=10")
         ]);
 
       const failed: string[] = [];
@@ -273,11 +273,11 @@ export function OpsPanel() {
       setRefreshing(false);
       setInitialLoading(false);
     }
-  }, []);
+  }, [request]);
 
   async function createWindow(confirmation: string) {
     try {
-      const result = await postJson<MaintenanceWindow>("/admin/ops/maintenance-windows", {
+      const result = await request<MaintenanceWindow>("/admin/ops/maintenance-windows", {
         confirmation,
         kind,
         reason
@@ -287,6 +287,7 @@ export function OpsPanel() {
       setWindowForm(initialWindowFormState);
       await loadAll();
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       const message = getErrorMessage(error);
       setLastResult({ error: message });
       toast.error("유지보수 윈도우 등록 실패", message);
@@ -296,11 +297,12 @@ export function OpsPanel() {
   async function captureStats() {
     setCapturing("stats");
     try {
-      const result = await postJson<TableStatsSnapshot[]>("/admin/ops/table-stats/capture", {});
+      const result = await request<TableStatsSnapshot[]>("/admin/ops/table-stats/capture", {});
       setLastResult(result.slice(0, 5));
       toast.success("테이블 통계 스냅샷을 캡처했습니다.");
       await loadAll();
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       const message = getErrorMessage(error);
       setLastResult({ error: message });
       toast.error("테이블 통계 캡처 실패", message);
@@ -312,7 +314,7 @@ export function OpsPanel() {
   async function capturePgStats() {
     setCapturing("pgStats");
     try {
-      const result = await postJson<PgStatStatementSnapshot[]>(
+      const result = await request<PgStatStatementSnapshot[]>(
         "/admin/ops/pg-stat-statements/capture?limit=20",
         {}
       );
@@ -320,6 +322,7 @@ export function OpsPanel() {
       toast.success("pg_stat_statements 스냅샷을 캡처했습니다.");
       await loadAll();
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       const message = getErrorMessage(error);
       setLastResult({ error: message });
       toast.error("쿼리 통계 캡처 실패", message);

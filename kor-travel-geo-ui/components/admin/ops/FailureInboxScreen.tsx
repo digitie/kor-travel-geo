@@ -1,15 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   FailureInbox,
   FailureSignatureDetail,
   createOpsActionStateStore,
+  isOpsAccessDenied,
   JsonModal,
   KstTime,
   OPS_DEFAULT_PAGE_SIZE,
   OpsLink,
+  OpsScreenFallback,
   OpsSection,
   type FailureInboxFilters,
   type FailureInboxLinks,
@@ -20,7 +22,8 @@ import {
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { Button } from "@/components/ui/button";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
-import { createOpsActionHandlers, opsErrorText, opsGet } from "@/lib/ops/api";
+import { useGeoOpsActions } from "@/lib/ops/use-geo-ops-actions";
+import { opsErrorMessage, opsErrorText, opsGet } from "@/lib/ops/api";
 import { OPS_PATHS, opsJobHref, opsRunHref, opsSignatureHref } from "@/lib/ops/links";
 import type { GeoOpsFailureDetail } from "@/lib/ops/types";
 import { useOpsScreenLive, type OpsScreenLiveTopic } from "@/lib/ops/use-ops-live";
@@ -43,6 +46,23 @@ const LIVE_TOPICS: readonly OpsScreenLiveTopic[] = [{ name: "failures", topic: "
  * 최근 발생 실행 목록)를 목록 위에 펼친다. 상세의 동작은 목록과 상태를 공유한다.
  */
 export function FailureInboxScreen({ signature }: { signature: string | null }) {
+  const [denied, setDenied] = useState(false);
+  if (denied) {
+    return (
+      <OpsScreenFrame title={ADMIN_PAGES.opsFailures.title} description={ADMIN_PAGES.opsFailures.description}>
+        <OpsScreenFallback slot="failure-inbox" error={opsErrorMessage(403, "FORBIDDEN")} />
+      </OpsScreenFrame>
+    );
+  }
+  return <FailureInboxContent signature={signature} onDenied={() => setDenied(true)} />;
+}
+
+function FailureInboxContent({ signature, onDenied }: { signature: string | null; onDenied: () => void }) {
+  // 목록과 상세 중 하나라도 거부되면 두 표본과 실시간 구독을 함께 폐기한다.
+  const handleError = (error: unknown, signal: AbortSignal): never => {
+    if (!signal.aborted && isOpsAccessDenied(error)) onDenied();
+    throw error;
+  };
   const [actionStore] = useState(createOpsActionStateStore);
   const [filters, setFilters] = useState<FailureInboxFilters>({});
   const [cursor, setCursor] = useState<string | null>(null);
@@ -59,15 +79,20 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
           page_size: pageSize
         },
         signal
-      ),
+      ).catch(error => handleError(error, signal)),
     placeholderData: keepPreviousData,
+    gcTime: 0,
+    retry: (count, error) => !isOpsAccessDenied(error) && count < 3,
     staleTime: 0
   });
   const detail = useQuery({
     queryKey: ["ops", "failure", signature],
     queryFn: ({ signal }) =>
-      opsGet<GeoOpsFailureDetail>(`/failures/${encodeURIComponent(signature ?? "")}`, undefined, signal),
+      opsGet<GeoOpsFailureDetail>(`/failures/${encodeURIComponent(signature ?? "")}`, undefined, signal)
+        .catch(error => handleError(error, signal)),
     enabled: signature !== null,
+    gcTime: 0,
+    retry: (count, error) => !isOpsAccessDenied(error) && count < 3,
     staleTime: 0
   });
   const refetchList = list.refetch;
@@ -77,17 +102,14 @@ export function FailureInboxScreen({ signature }: { signature: string | null }) 
     meta: list.data?.meta,
     refetch: async () => {
       if (signature !== null) void refetchDetail();
-      return (await refetchList()).data?.meta;
+      return (await refetchList({ throwOnError: true })).data?.meta;
     }
   });
-  const actions = useMemo(
-    () =>
-      createOpsActionHandlers(() => {
-        void refetchList();
-        if (signature !== null) void refetchDetail();
-      }),
-    [refetchList, refetchDetail, signature]
-  );
+  const handlers = useGeoOpsActions("failure", () => {
+    void refetchList();
+    if (signature !== null) void refetchDetail();
+  });
+  const actions = list.isError || detail.isError ? undefined : handlers;
   const meta = list.data?.meta;
   const visibleMeta = list.isPlaceholderData && meta?.page
     ? { ...meta, page: { ...meta.page, next_cursor: null } }
@@ -146,7 +168,7 @@ function SignatureDetail({
 }: {
   signature: string;
   data: GeoOpsFailureDetail | null;
-  actions: OpsActionHandlers;
+  actions: OpsActionHandlers | undefined;
   actionStore: ReturnType<typeof createOpsActionStateStore>;
   meta: OpsMeta | undefined;
   loading: boolean;

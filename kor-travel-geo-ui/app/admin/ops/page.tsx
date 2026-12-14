@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
 import { OpsOverviewScreen } from "@/components/admin/ops/OpsOverviewScreen";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
 
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function OpsOverviewPage() {
-  return <OpsOverviewScreen />;
+  return (
+    <GeoOpsSession access="read">
+      <OpsOverviewScreen />
+    </GeoOpsSession>
+  );
 }

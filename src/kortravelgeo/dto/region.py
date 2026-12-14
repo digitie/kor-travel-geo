@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 
 from pydantic import Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from .common import FrozenModel
 
 _SIG_CD_RE = re.compile(r"^\d{2}(\d{3})?$")
 _BJD_CD_RE = re.compile(r"^\d{8}(\d{2})?$")
+REGION_HINT_MISMATCH = "kor_travel_geo.region_hint_mismatch"
 REGION_HINT_MISMATCH_MESSAGE = "bjd_cd must start with sig_cd when both hints are provided"
 
 
@@ -19,7 +21,7 @@ def validate_region_hint_consistency(sig_cd: str | None, bjd_cd: str | None) -> 
     if sig_cd is None or bjd_cd is None:
         return
     if not bjd_cd.startswith(sig_cd):
-        raise ValueError(REGION_HINT_MISMATCH_MESSAGE)
+        raise PydanticCustomError(REGION_HINT_MISMATCH, REGION_HINT_MISMATCH_MESSAGE)
 
 
 class RegionHint(FrozenModel):

@@ -6,6 +6,7 @@ import { DagsterCatalogScreen } from "@/components/admin/ops/DagsterCatalogScree
 import { OpsLogsScreen } from "@/components/admin/ops/OpsLogsScreen";
 import { OpsOverviewScreen } from "@/components/admin/ops/OpsOverviewScreen";
 import { FailureInboxScreen } from "@/components/admin/ops/FailureInboxScreen";
+import { ResourceScreen } from "@/components/admin/ops/ResourceScreen";
 import { RunDetailScreen } from "@/components/admin/ops/RunDetailScreen";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import { useOpsScreenLive } from "@/lib/ops/use-ops-live";
@@ -16,12 +17,11 @@ const fetchMock = vi.fn();
 
 const META = { request_id: "rid", duration_ms: 1, generated_at: "2026-12-12T10:00:00+09:00", live_cursor: "10", ledger_id: "ledger-1" };
 
-function wrapper(opsLiveUrl = "") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrapper(opsLiveUrl = "", role = "source_file_viewer", client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], sessionRolesError: null, opsLiveUrl }}>
+        <AdminRuntimeProvider value={{ sessionRoles: [role], sessionRolesError: null, opsLiveUrl }}>
           {children}
         </AdminRuntimeProvider>
       </QueryClientProvider>
@@ -33,9 +33,19 @@ function routeFetch(routes: Record<string, unknown>) {
   fetchMock.mockImplementation(async (input: string) => {
     const url = String(input);
     for (const [prefix, body] of Object.entries(routes)) {
-      if (url.startsWith(prefix)) return Response.json(body);
+      if (url.startsWith(prefix)) return body instanceof Response ? body.clone() : Response.json(body);
     }
     return Response.json({ code: "NOT_FOUND", status: 404 }, { status: 404 });
+  });
+}
+
+function forbidden(code = "FORBIDDEN") {
+  return Response.json({ code }, { status: 403 });
+}
+
+async function refresh(client: QueryClient, name: string) {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["ops", name] });
   });
 }
 
@@ -139,7 +149,57 @@ describe("실행 상세 화면", () => {
     );
     const badge = container.querySelector('[data-slot="run-detail"] [data-slot="ops-status-badge"]');
     expect(badge).toHaveTextContent("취소됨");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("run-1/events"))).toBe(false);
     expect(badge?.getAttribute("data-tone")).toBe("warning");
+    expect(container.querySelector('[data-slot="run-detail-events"]')).toBeNull();
+    expect(screen.queryByRole("group", { name: "이벤트 step 필터" })).toBeNull();
+  });
+
+  it("이벤트 재조회 403은 캐시된 로그와 선택한 step까지 폐기하고 실행 정보는 남긴다", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const path = "/api/proxy/v1/ops/dagster/runs/run-1";
+    const protectedDetail = { ...RUN_DETAIL, failure: { reason: "STEP_FAILURE", chain: [
+      { level: "exception", class: "ValueError", message: "보호된 예외 메시지" }
+    ] } };
+    const events = path + "/events";
+    routeFetch({
+      [events]: {
+        data: {
+          items: [{ log_id: "e1", at: META.generated_at, level: "ERROR", event: "STEP_FAILURE", step_key: "private_step", message: "비공개 이벤트" }],
+          step_counts: { private_step: 3 }, error_counts: { private_step: 1 }
+        },
+        meta: { ...META, page: { page_size: 200, next_cursor: null } }
+      },
+      [path]: { data: protectedDetail, meta: META }
+    });
+    const { container } = render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "rebuild_operator", client) });
+    const step = await screen.findByRole("button", { name: /private_step/ });
+    await screen.findByText("비공개 이벤트");
+    await screen.findByText("보호된 예외 메시지");
+    routeFetch({ [events]: forbidden("SCOPE_DENIED"), [path]: { data: protectedDetail, meta: META } });
+    fireEvent.click(step);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).startsWith(events) && new URL(String(url), location.origin).searchParams.get("step_key") === "private_step"
+    )).toBe(true));
+    await waitFor(() => expect(container.querySelector('[data-slot="run-detail-events"]')).toBeNull());
+    expect(container).not.toHaveTextContent("보호된 예외 메시지");
+    expect(container).not.toHaveTextContent("private_step");
+    expect(container).not.toHaveTextContent("비공개 이벤트");
+    expect(screen.getByRole("link", { name: "내려받기" })).toBeVisible();
+    await waitFor(() => expect(JSON.stringify(client.getQueriesData({ queryKey: ["ops"] }))).not.toContain("비공개 이벤트"));
+  });
+
+  it("실행 상세 재조회 403이면 캐시된 다운로드 링크와 이벤트를 숨긴다", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const path = "/api/proxy/v1/ops/dagster/runs/run-1";
+    routeFetch({ [path]: { data: RUN_DETAIL, meta: META } });
+    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "source_file_viewer", client) });
+    await screen.findByRole("link", { name: "내려받기" });
+    routeFetch({ [path]: forbidden() });
+    await refresh(client, "run");
+    await screen.findByText("이 화면을 볼 권한이 없습니다.");
+    expect(screen.queryByRole("link", { name: "내려받기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Dagster에서 열기/ })).toBeNull();
   });
 
   it("step_counts로 step 필터를 만들고 고르면 step_key로 다시 읽는다", async () => {
@@ -154,39 +214,72 @@ describe("실행 상세 화면", () => {
       },
       "/api/proxy/v1/ops/dagster/runs/run-1": { data: RUN_DETAIL, meta: META }
     });
-    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper() });
+    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "source_file_manager") });
     const group = await screen.findByRole("group", { name: "이벤트 step 필터" });
     const dump = within(group).getByRole("button", { name: /dump_db/ });
+    expect(dump).toHaveTextContent("5건");
     expect(dump).toHaveTextContent("오류 2");
+    const upload = within(group).getByRole("button", { name: /upload/ });
+    expect(upload).toHaveTextContent("1건");
+    expect(upload).not.toHaveTextContent("오류");
     expect(within(group).queryByRole("button", { name: /\(run\)/ })).toBeNull();
+    routeFetch({
+      "/api/proxy/v1/ops/dagster/runs/run-1/events": {
+        data: { items: [], step_counts: {}, error_counts: {} },
+        meta: { ...META, page: { page_size: 200, next_cursor: null } }
+      }
+    });
     fireEvent.click(dump);
     await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([url]) => String(url).includes("events?step_key=dump_db"))).toBe(true)
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/events?") && new URL(String(url), location.origin).searchParams.get("step_key") === "dump_db")).toBe(true)
     );
+    await waitFor(() => expect(within(group).queryByText("upload")).toBeNull());
+    const selected = within(group).getByRole("button", { name: "dump_db" });
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(group).not.toHaveTextContent("오류 2");
   });
 });
 
 describe("실패 알림 화면", () => {
+  const signature = {
+    signature: "FAILURE:dump_db:OperationalError",
+    state: "open",
+    job_keys: ["kor_travel_geo:backup_job"],
+    reason: "STEP_FAILURE",
+    step_key: "dump_db",
+    error_class: "OperationalError",
+    sqlstate: null,
+    upstream: null,
+    first_seen_at: "2026-12-10T09:00:00+09:00",
+    last_seen_at: "2026-12-12T09:00:00+09:00",
+    count_24h: 1,
+    count_total: 3,
+    last_run_id: "run-1",
+    ack: null,
+    mute_until: null,
+    delivery: null,
+    allowed_actions: []
+  };
+
+  it.each(["failure", "failures"])("%s 재조회가 403이면 목록·상세의 이전 표본을 모두 닫는다", async name => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const path = "/api/proxy/v1/ops/failures";
+    const sample = { ...signature, sample_message: "이전 실패 표본" };
+    const list = { data: { items: [sample] }, meta: META };
+    const detail = { data: { signature: sample, occurrences: [] }, meta: META };
+    routeFetch({ [path + "/"]: detail, [path]: list });
+    render(<FailureInboxScreen signature={signature.signature} />, { wrapper: wrapper("", "source_file_manager", client) });
+    await screen.findByText("최근 발생 실행");
+    await waitFor(() => expect(screen.getAllByText("이전 실패 표본")).toHaveLength(2));
+    routeFetch({ [path]: forbidden() });
+    await refresh(client, name);
+    await screen.findByText("이 화면을 볼 권한이 없습니다.");
+    expect(screen.queryByText("최근 발생 실행")).toBeNull();
+    expect(screen.queryAllByText("이전 실패 표본")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "JSON 보기" })).toBeNull();
+  });
+
   it("?signature=면 서명 상세(최근 발생 실행)를 목록 위에 펼친다", async () => {
-    const signature = {
-      signature: "FAILURE:dump_db:OperationalError",
-      state: "open",
-      job_keys: ["kor_travel_geo:backup_job"],
-      reason: "STEP_FAILURE",
-      step_key: "dump_db",
-      error_class: "OperationalError",
-      sqlstate: null,
-      upstream: null,
-      first_seen_at: "2026-12-10T09:00:00+09:00",
-      last_seen_at: "2026-12-12T09:00:00+09:00",
-      count_24h: 1,
-      count_total: 3,
-      last_run_id: "run-1",
-      ack: null,
-      mute_until: null,
-      delivery: null,
-      allowed_actions: []
-    };
     routeFetch({
       "/api/proxy/v1/ops/failures/FAILURE": {
         data: { signature, occurrences: [{ run_id: "run-1", job_key: "kor_travel_geo:backup_job", at: "2026-12-12T09:00:00+09:00" }] },
@@ -202,6 +295,42 @@ describe("실패 알림 화면", () => {
     });
     expect(within(detail).getByRole("link", { name: "run-1" })).toHaveAttribute("href", "/admin/ops/dagster/runs/run-1");
     expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/proxy/v1/ops/failures/FAILURE%3Adump_db%3AOperationalError")).toBe(true);
+  });
+});
+
+describe("자원 화면", () => {
+  it("조회 전용 역할은 자원 지표를 요청하지 않는다", () => {
+    render(<ResourceScreen />, { wrapper: wrapper() });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("ops:metrics");
+  });
+
+  it("서버에서 역할 변경을 확인하면 자원 조회를 시작하지 않는다", async () => {
+    routeFetch({ "/api/auth/session": { roles: ["source_file_viewer"], revision: "changed" } });
+    render(<ResourceScreen />, { wrapper: wrapper("", "source_file_manager") });
+    expect(await screen.findByRole("alert")).toHaveTextContent("세션");
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(["/api/auth/session"]);
+  });
+
+  it.each(["METRICS_DENIED", "SCOPE_DENIED"])("403 %s 이후 이전 자원 표본과 재시도를 폐기한다", async code => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const path = "/api/proxy/v1/ops/resources";
+    const session = { roles: ["source_file_manager"], revision: "admin-1" };
+    const host = { host: "private-node", sampled_at: META.generated_at, disks: [], psi: {},
+      cpu_pct: 0, load1: null, mem_total_bytes: null, mem_used_bytes: null };
+    const data = { hosts: [host], containers: [], concurrency: null, db: null, run_queue: null, valkey: null };
+    routeFetch({ "/api/auth/session": session, [path]: { data, meta: META } });
+    render(<ResourceScreen />, { wrapper: wrapper("", "source_file_manager", client) });
+    await screen.findByText("private-node");
+    routeFetch({ "/api/auth/session": session, [path]: forbidden(code) });
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(screen.queryByText("private-node")).toBeNull();
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(await screen.findByRole("button", { name: "세션 다시 확인" })).toBeVisible();
+    expect(screen.queryByText("private-node")).toBeNull();
+    await waitFor(() => expect(JSON.stringify(client.getQueriesData({ queryKey: ["ops", "resources"] }))).not.toContain("private-node"));
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => url === path)).toHaveLength(2);
   });
 });
 

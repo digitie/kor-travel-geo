@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ScheduleBoard, type OpsScheduleList, type ScheduleBoardLinks } from "@kor-travel/ui/ops";
 import { OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
-import { createOpsActionHandlers, opsErrorText, opsGet } from "@/lib/ops/api";
+import { opsErrorText, opsGet } from "@/lib/ops/api";
 import { opsJobHref, opsRunHref } from "@/lib/ops/links";
+import { useGeoOpsActions } from "@/lib/ops/use-geo-ops-actions";
 
 const LINKS: ScheduleBoardLinks = { job: opsJobHref, run: opsRunHref };
 
@@ -21,14 +21,14 @@ export function ScheduleBoardScreen() {
     staleTime: 0
   });
   const { refetch } = query;
-  const actions = useMemo(() => createOpsActionHandlers(() => void refetch()), [refetch]);
+  const actions = useGeoOpsActions("dagster", () => void refetch());
   return (
     <OpsScreenFrame title={ADMIN_PAGES.opsSchedules.title} description={ADMIN_PAGES.opsSchedules.description}>
       <ScheduleBoard
         items={query.data?.data.items ?? null}
         meta={query.data?.meta}
         links={LINKS}
-        actions={actions}
+        actions={query.isError ? undefined : actions}
         loading={query.isPending}
         error={opsErrorText(query.error)}
         onRetry={() => void refetch()}

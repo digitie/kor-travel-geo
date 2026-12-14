@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
 import { DagsterCatalogScreen } from "@/components/admin/ops/DagsterCatalogScreen";
 import { ADMIN_PAGES } from "@/lib/admin-pages";
 
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function OpsDagsterPage() {
-  return <DagsterCatalogScreen />;
+  return (
+    <GeoOpsSession access="read">
+      <DagsterCatalogScreen />
+    </GeoOpsSession>
+  );
 }
