@@ -25,6 +25,7 @@ from kortravelgeo.api.vworld import (
     vworld_validation_error_payload,
 )
 from kortravelgeo.dto.common import KOREA_LON_LAT_BOUNDS_MESSAGE
+from kortravelgeo.dto.region import REGION_HINT_MISMATCH, REGION_HINT_MISMATCH_MESSAGE
 from kortravelgeo.exceptions import (
     DatabaseError,
     DatabaseTimeoutError,
@@ -38,6 +39,7 @@ from kortravelgeo.infra.metrics import (
     record_db_pool_checkout_timeout,
 )
 
+_PUBLIC_VALUE_ERRORS = {REGION_HINT_MISMATCH: REGION_HINT_MISMATCH_MESSAGE}
 _COORDINATE_BOUNDS_ERROR = "kor_travel_geo.coordinate_bounds"
 _COORDINATE_BOUNDS_MESSAGE = KOREA_LON_LAT_BOUNDS_MESSAGE
 _HTTP_404_MESSAGE = "요청 경로를 찾을 수 없습니다."
@@ -237,7 +239,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request,
         exc: RequestValidationError,
     ) -> ORJSONResponse:
-        errors = safe_validation_errors(exc.errors(), request=request)
+        errors = safe_validation_errors(
+            exc.errors(), request=request, public_value_errors=_PUBLIC_VALUE_ERRORS
+        )
         operation = vworld_operation_for_path(request.url.path)
         if operation is not None:
             return ORJSONResponse(
@@ -248,7 +252,9 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ValidationError)
     async def handle_pydantic_error(request: Request, exc: ValidationError) -> ORJSONResponse:
-        return _validation_response(request, safe_validation_errors(exc.errors()))
+        return _validation_response(
+            request, safe_validation_errors(exc.errors(), public_value_errors=_PUBLIC_VALUE_ERRORS)
+        )
 
 
 def _validation_response(request: Request, errors: list[dict[str, Any]]) -> ORJSONResponse:

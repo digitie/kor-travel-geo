@@ -126,6 +126,8 @@ async def test_t175_public_api_rejects_contradictory_region_hints(
         response = await getattr(client, method)(path, **kwargs)
 
     assert response.status_code == 400
+    assert "1123010700" not in response.text
+    assert "11680" not in response.text
     payload = response.json()
     if expected_shape == "vworld":
         assert payload["response"]["status"] == "ERROR"
