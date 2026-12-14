@@ -195,6 +195,7 @@ test("타임라인 권한을 거부하면 먼저 허용된 목록과 선택 행�
 test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 복귀 후 뒤로 가기는 상세만 닫는다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await mockLogs(page);
+  await page.goto("/admin/ops");
   await page.goto("/admin/ops/logs");
   const rows = page.locator('[data-slot="ops-log-row"]');
   const dialog = page.getByRole("dialog", { name: "선택 로그 상세" });
@@ -218,4 +219,6 @@ test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 �
   await page.goBack();
   await expect(dialog).toHaveCount(0);
   await expect(rows).toHaveCount(9);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/ops$/);
 });
