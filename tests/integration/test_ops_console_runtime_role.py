@@ -188,7 +188,8 @@ async def test_ops_log_runtime_columns(owner: AsyncEngine) -> None:
     async with owner.begin() as conn:
         await conn.execute(text(
             "INSERT INTO ops.ops_request_log (request_log_id, request_id, at, method, route, "
-            "status, duration_ms) VALUES (:id, :rid, now(), 'GET', '/v2/search', 200, 12)"
+            "status, duration_ms) VALUES (:id, :rid, now() - interval '1 minute', "
+            "'GET', '/v2/search', 200, 12)"
         ), {"id": "r_" + uuid.uuid4().hex, "rid": rid})
     try:
         async with engine.connect() as conn:
@@ -216,6 +217,19 @@ async def test_ops_log_runtime_columns(owner: AsyncEngine) -> None:
             timeline = (await client.get(f"/v1/ops/timeline/{rid}")).json()["data"]
             assert timeline["http"]["duration_ms"] == 12
             assert timeline["items"][0]["ref"] == rid
+            # 요청 시작 시각은 조회 전이지만 응답이 끝난 뒤에야 기록되는 표본이다.
+            async with owner.begin() as conn:
+                await conn.execute(text(
+                    "INSERT INTO ops.ops_request_log (request_log_id, request_id, at, method, "
+                    "route, status, duration_ms) VALUES (:id, :rid, now() - interval '30 seconds', "
+                    "'GET', '/v2/search', 200, 1000)"
+                ), {"id": "r_" + uuid.uuid4().hex, "rid": rid})
+            replay = await client.get(
+                "/v1/ops/logs", params={"q": rid, "source": "request", "cursor": cursor}
+            )
+            assert replay.json()["data"] == page.json()["data"]
+            fresh = await client.get("/v1/ops/logs", params={"q": rid, "source": "request"})
+            assert len(fresh.json()["data"]["items"]) == 2
     finally:
         await engine.dispose()
         async with owner.begin() as conn:
