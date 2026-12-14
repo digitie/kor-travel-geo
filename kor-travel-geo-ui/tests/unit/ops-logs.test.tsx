@@ -1,19 +1,19 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OpsLogConsole } from "@kor-travel/ui/ops";
+import { createOpsLogAdapter, OpsLogWorkspace } from "@kor-travel/ui/ops";
 import OpsLogsPage from "@/app/admin/ops/logs/page";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 
 vi.mock("@kor-travel/ui/ops", async (importOriginal) => ({
   ...await importOriginal<typeof import("@kor-travel/ui/ops")>(),
   OpsSessionBoundary: ({ children }: { children: React.ReactNode }) => children,
-  OpsLogConsole: vi.fn(() => null)
+  OpsLogWorkspace: vi.fn(() => null)
 }));
 
 const requestId = "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77";
 const at = "2026-12-13T17:02:03.123Z";
 const fetchMock = vi.fn();
-const consoleMock = vi.mocked(OpsLogConsole);
+const consoleMock = vi.mocked(OpsLogWorkspace);
 
 async function renderPage(id?: string | string[], roles: string[] | null = ["rebuild_operator"]) {
   const page = await OpsLogsPage({ searchParams: Promise.resolve({ request_id: id }) });
@@ -51,7 +51,7 @@ describe("Geo 로그·요청 타임라인", () => {
 
   it("필터와 불투명 cursor를 BFF에 전달하고 원천별 로그 ID·시각·건수·다음 쪽을 보존한다", async () => {
     await renderPage();
-    const { loadLogs } = consoleMock.mock.calls[0][0];
+    const { loadLogs } = createOpsLogAdapter(consoleMock.mock.calls[0][0], { requireFirstCursor: true });
     const query = { source: "all", minutes: 1440, page_size: 9, q: "주소 & x=1", min_level: "WARNING", cursor: "c+/=" } as const;
     const items = ["request", "audit", "run", "system"].map(source => ({
       source, at, request_id: requestId, log_id: source + ":1", message: "처리 지연", level: "WARNING"
@@ -73,7 +73,7 @@ describe("Geo 로그·요청 타임라인", () => {
 
   it("상세 JSON과 복사에 Geo가 제공하는 공개 열만 넘긴다", async () => {
     await renderPage();
-    const { loadLogs } = consoleMock.mock.calls[0][0];
+    const { loadLogs } = createOpsLogAdapter(consoleMock.mock.calls[0][0], { requireFirstCursor: true });
     const safe = {
       at, app: "geo", source: "run", level: "INFO", message: "작업 완료", log_id: "run:1",
       logger: "dagster", event: "SUCCESS", run_id: "run-1", request_id: null
@@ -88,7 +88,7 @@ describe("Geo 로그·요청 타임라인", () => {
 
   it("요청 탭은 source=request로 조회하고 403 응답의 원문을 표시하지 않는다", async () => {
     await renderPage();
-    const { loadLogs } = consoleMock.mock.calls[0][0];
+    const { loadLogs } = createOpsLogAdapter(consoleMock.mock.calls[0][0], { requireFirstCursor: true });
     fetchMock.mockResolvedValueOnce(Response.json({ code: "SCOPE_DENIED", detail: "private" }, { status: 403 }));
     const result = loadLogs({ source: "request", minutes: 15, page_size: 9 }, new AbortController().signal);
     await expect(result).rejects.toMatchObject({ status: 403, message: "로그를 볼 권한(ops:logs)이 없습니다." });
@@ -97,7 +97,7 @@ describe("Geo 로그·요청 타임라인", () => {
 
   it("타임라인에 HTTP 요약과 원천 상태를 제공하며 요청 취소 신호를 전달한다", async () => {
     await renderPage();
-    const { loadTimeline } = consoleMock.mock.calls[0][0];
+    const { loadTimeline } = createOpsLogAdapter(consoleMock.mock.calls[0][0], { requireFirstCursor: true });
     const envelope = {
       data: {
         request_id: requestId,

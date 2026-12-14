@@ -1,7 +1,7 @@
 "use client";
 
+import { describedBy, useFieldIds } from "@kor-travel/ui/shared-fields";
 import { CheckCircle2 } from "lucide-react";
-import { useId } from "react";
 
 /**
  * 위험 작업 typed confirmation 공용 필드. 요구 문구를 <code>로 보여주고
@@ -29,7 +29,8 @@ export function TypedConfirmField({
   /** 기존 마크업이 role=alert였던 곳(.confirm-box[role=alert] spec)만 지정. */
   role?: "alert";
 }) {
-  const hintId = useId();
+  const { fieldId, hintId } = useFieldIds();
+  const statusId = fieldId + "-status";
   const matches = value === phrase;
 
   return (
@@ -38,19 +39,20 @@ export function TypedConfirmField({
       {description ? (
         <p className="m-0 text-xs text-muted-foreground">{description}</p>
       ) : null}
-      <p className="m-0 text-xs">
+      <p id={hintId} className="m-0 text-xs">
         아래 문구를 정확히 입력하세요: <code className="select-all">{phrase}</code>
       </p>
       <input
         aria-label={label}
-        aria-describedby={hintId}
+        id={fieldId}
+        aria-describedby={describedBy(hintId, statusId)}
         aria-invalid={value.length > 0 && !matches ? true : undefined}
         autoComplete="off"
         spellCheck={false}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-      <p id={hintId} className="m-0 flex items-center gap-1 text-xs" aria-live="polite">
+      <p id={statusId} className="m-0 flex items-center gap-1 text-xs" aria-live="polite">
         {matches ? (
           <span className="inline-flex items-center gap-1 font-semibold text-[var(--ok)]">
             <CheckCircle2 className="size-3.5" aria-hidden="true" /> 확인 문구가 일치합니다.

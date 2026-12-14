@@ -231,3 +231,35 @@ test("모바일 상세에서 권한이 거부돼도 뒤로 가기는 이전 화�
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/ops$/);
 });
+
+test("첫 목록과 실시간 재개 위치를 구분하고 원장 교체 뒤 중복 없이 이어 읽는다", async ({ page }) => {
+  const since: string[] = [];
+  let snapshots = 0;
+  await page.route("**/api/proxy/v1/ops/**", async route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname.endsWith("/logs")) {
+      const system = searchParams.get("source") === "system";
+      if (system) snapshots++;
+      return route.fulfill({ json: {
+        data: { first_cursor: "signed-anchor", items: system ? [logs[0]] : logs.slice(0, 6) },
+        meta: { ...meta, ledger_id: snapshots === 1 ? "before" : "after", live_cursor: snapshots === 1 ? "10" : "20" }
+      } });
+    }
+    if (!pathname.endsWith("/live/events")) return route.abort();
+    const [sub] = JSON.parse(Buffer.from(searchParams.get("subs")!, "base64url").toString());
+    since.push(sub.since);
+    const events = ["기록 0", "주소 정규화 완료"].map((message, i) => ({
+      type: "event", sub_ids: [sub.sub_id], seq: String(21 + i), topic: "log.tail", key: String(i),
+      ts: at, kind: "log.line", data: { ...logs[0], log_id: "system:" + i, message }
+    }));
+    return route.fulfill({ json: { data: { ledger_id: "after", resets: [], delivered_through: {}, events }, meta } });
+  });
+  await page.goto("/admin/ops/logs");
+  await page.getByRole("button", { name: "실시간 로그 보기" }).click();
+  const messages = page.locator('[data-slot="ops-log-message"]');
+  await expect(messages).toHaveText(["주소 정규화 완료", "기록 0"]);
+  expect(since.slice(0, 2)).toEqual(["10", "20"]);
+  if (process.env.KTG_CAPTURE_FIXTURE === "1") await page.screenshot({ path: "test-results/log-live.png" });
+  await page.getByRole("button", { name: "기간별 로그 검색으로 돌아가기" }).click();
+  await expect(page.locator('[data-slot="ops-log-console"]')).toBeVisible();
+});

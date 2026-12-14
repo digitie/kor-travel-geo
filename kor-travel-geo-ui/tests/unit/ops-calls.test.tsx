@@ -124,7 +124,7 @@ describe("Geo API 호출", () => {
     const controller = new AbortController();
     const old = readGeoOps(controller.signal, "/logs");
     controller.abort();
-    await expect(old).rejects.toMatchObject({ status: 403 });
+    await expect(old).rejects.toMatchObject({ name: "AbortError" });
     expect(screen.getByText("juso")).toBeVisible();
   });
 });

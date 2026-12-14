@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+import { expectCallJson, expectCallLayout } from "@kor-travel/ui/ops-browser-test";
 import { expect, test, type Page } from "@playwright/test";
 
 const requestId = "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77";
@@ -56,15 +57,11 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(explorer.getByRole("tab", { name: "상위 API별" })).toHaveAttribute("aria-selected", "true");
     await expect(explorer.getByText("juso")).toBeVisible();
     expect(calls).toEqual(["/calls/outbound"]);
-    const fits = () => explorer.evaluate(element => element.scrollWidth <= element.clientWidth + 1
-      && element.getBoundingClientRect().right <= innerWidth + 1
-      && Array.from(element.querySelectorAll('[data-slot="table-container"]')).every(
-        el => el.scrollWidth <= el.clientWidth + 1));
-    expect(await fits()).toBe(true);
+    await expectCallLayout(explorer);
     await explorer.getByRole("tab", { name: "인바운드 요청" }).click();
     await expect(explorer.getByText("GET /v2/geocode")).toBeVisible();
     expect(calls.at(-1)).toBe("/calls/inbound?page_size=50");
-    expect(await fits()).toBe(true);
+    await expectCallLayout(explorer);
     const json = explorer.getByRole("button", { name: /JSON 보기/ });
     for (const control of [json, explorer.getByRole("link", { name: requestId })]) {
       const box = (await control.boundingBox())!;
@@ -72,14 +69,7 @@ for (const width of [320, 390, 768, 1440]) {
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
     }
-    await json.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("r_1");
-    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
-      el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true);
-    await expect(dialog).not.toContainText(/PRIVATE_CLIENT|private\.invalid/);
-    await page.keyboard.press("Escape");
-    await expect(dialog).not.toBeVisible();
+    await expectCallJson(page, json, "r_1", /PRIVATE_CLIENT|private\.invalid/);
     await explorer.getByRole("button", { name: "다음", exact: true }).click();
     await expect(explorer.getByText("GET /v2/reverse")).toBeVisible();
     expect(calls.at(-1)).toBe("/calls/inbound?page_size=50&cursor=a%2B%2F%3D");

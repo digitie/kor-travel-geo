@@ -4,16 +4,11 @@
  * 응답은 common 계약 그대로다(`{data, meta}` envelope, 오류는 problem+json). 브라우저는 항상 BFF
  * `/api/proxy`를 거친다. 실시간 WebSocket만 API 공개 origin에 직접 붙는다(`useOpsScreenLive`).
  */
+import { createOpsActionAdapter, createOpsLiveReaders } from "@kor-travel/ui/ops";
 import type {
-  OpsActionOutcome,
-  OpsActionRequest,
-  OpsLivePollData,
-  OpsLiveTicket,
   OpsActionHandlers,
-  OpsActionRunResponse,
   OpsEnvelope,
-  OpsProblem,
-  OpsScreenActionRequest
+  OpsProblem
 } from "@kor-travel/ui/ops";
 import { API_BASE } from "@/lib/api";
 
@@ -121,78 +116,24 @@ export async function opsGet<T>(
     cache: "no-store",
     signal
   });
+  signal?.throwIfAborted();
   if (!response.ok) throw await failure(response);
   return (await response.json()) as OpsEnvelope<T>;
 }
 
 // ── 동작(§4.9) ──────────────────────────────────────────────────────────
 
-const ACTION_RESULTS: ReadonlySet<string> = new Set(["accepted", "unchanged", "blocked", "unknown", "rejected"]);
-
-function isResult(value: unknown): value is OpsActionOutcome["result"] {
-  return typeof value === "string" && ACTION_RESULTS.has(value);
-}
-
-/**
- * 동작 응답 → 버튼 결과. 성공(200·202)은 `data`(`OpsActionOutcome`), 409·422·403 problem+json은 확장 멤버
- * `result`와 `code`(이유 코드)를 쓴다. `result`가 없는 실패(5xx·404·BFF 오류)는 throw — 버튼은 같은 멱등 키로
- * 다시 보낼 수 있다.
- */
-export async function actionResponse(response: Response): Promise<OpsActionRunResponse> {
-  if (response.ok) {
-    const body = (await readJson(response)) as { data?: Partial<OpsActionOutcome> } | null;
-    const data = body?.data;
-    if (!data || !isResult(data.result)) throw new OpsRequestError(response.status, "BAD_RESPONSE", null);
-    return {
-      result: data.result,
-      httpStatus: response.status,
-      reason_code: data.reason_code ?? null,
-      effect: data.effect ?? null
-    };
-  }
-  if (response.status === 401) redirectToLogin();
-  const body = await readJson(response);
-  const problem = asProblem(body);
-  if (problem.code === "IDEMPOTENCY_IN_PROGRESS") {
-    return { result: "unknown", httpStatus: response.status, reason_code: problem.code };
-  }
-  if (isResult(problem.result)) {
-    return { result: problem.result, httpStatus: response.status, reason_code: problem.code ?? null };
-  }
-  throw new OpsRequestError(response.status, problemCode(body), problem.request_id ?? null);
-}
-
-/** 버튼 요청 → `POST {ops}/actions` 본문. 멱등 키는 헤더로만 보낸다. */
-export function actionRequestBody(request: OpsScreenActionRequest): OpsActionRequest {
-  const body: OpsActionRequest = { action: request.action, target: request.target };
-  if (request.params !== undefined) body.params = request.params;
-  if (request.reason !== undefined) body.reason = request.reason;
-  if (request.confirm_text !== undefined) body.confirm_text = request.confirm_text;
-  if (request.dry_run !== undefined) body.dry_run = request.dry_run;
-  return body;
-}
-
-export async function submitOpsAction(request: OpsScreenActionRequest): Promise<OpsActionRunResponse> {
-  const response = await fetch(opsUrl("/actions"), {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-      "Idempotency-Key": request.actionId
-    },
-    body: JSON.stringify(actionRequestBody(request)),
-    cache: "no-store"
-  });
-  return actionResponse(response);
-}
-
-/** 저장된 동작 결과만 조회한다. 복구는 운영자의 별도 결정이 필요하다. */
-export async function checkOpsAction(actionId: string): Promise<OpsActionRunResponse> {
-  const id = encodeURIComponent(actionId);
-  return actionResponse(
-    await fetch(opsUrl(`/actions/${id}`), { headers: { accept: "application/json" }, cache: "no-store" })
-  );
-}
+/** Geo는 BFF 경로·로그인 이동·오류 형식을 맡고 멱등 요청과 결과 조회는 공용 계약을 따른다. */
+export const {
+  requestBody: actionRequestBody,
+  readResponse: actionResponse,
+  run: submitOpsAction,
+  checkStatus: checkOpsAction
+} = createOpsActionAdapter({
+  request: (path, init) => fetch(opsUrl(path), init),
+  onUnauthorized: redirectToLogin,
+  createError: (status, code, requestId) => new OpsRequestError(status, code, requestId)
+});
 
 /**
  * 화면에 넘길 동작 처리기. 결과가 `accepted`·`unchanged`면 `refresh`로 스냅샷을 다시 읽는다 — 새 스냅샷
@@ -210,23 +151,6 @@ export function createOpsActionHandlers(refresh: () => void): OpsActionHandlers 
 
 // ── 실시간 채널(§5) ──────────────────────────────────────────────────────
 
-/** 1회용 ticket(`POST {ops}/live/ticket`, BFF가 브라우저 Origin을 실어 보낸다). */
-export async function fetchOpsLiveTicket(): Promise<string> {
-  const response = await fetch(opsUrl("/live/ticket"), {
-    method: "POST",
-    headers: { accept: "application/json" },
-    cache: "no-store"
-  });
-  if (!response.ok) throw await failure(response);
-  const body = (await response.json()) as OpsEnvelope<OpsLiveTicket>;
-  if (typeof body.data?.ticket !== "string" || !body.data.ticket) {
-    throw new OpsRequestError(response.status, "BAD_RESPONSE", null);
-  }
-  return body.data.ticket;
-}
-
-/** polling 대체(`GET {ops}/live/events?subs=…&max_events=500`). */
-export async function pollOpsLive(subsParam: string): Promise<OpsLivePollData> {
-  const envelope = await opsGet<OpsLivePollData>("/live/events", { subs: subsParam, max_events: 500 });
-  return envelope.data;
-}
+export const { getTicket: fetchOpsLiveTicket, poll: pollOpsLive } = createOpsLiveReaders(
+  opsGet, (path, init) => fetch(opsUrl(path), init), failure
+);

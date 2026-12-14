@@ -1,13 +1,9 @@
 "use client";
 
+import { useErrorRecovery } from "@kor-travel/ui/error-recovery";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useEffect, useMemo } from "react";
-import {
-  errorRecoveryMessage,
-  errorReloadStorageKey,
-  isLikelyRecoverableNextRuntimeError
-} from "@/lib/error-recovery";
+import { errorRecovery } from "@/lib/error-recovery";
 
 type AppErrorPanelProps = {
   error: Error & { digest?: string };
@@ -15,50 +11,8 @@ type AppErrorPanelProps = {
   standalone?: boolean;
 };
 
-// Suppress an auto-reload only if the previous one was this recent (i.e. an
-// immediate reload→re-error loop). Older than this and a fresh transient error
-// is allowed to self-heal again, so the guard never permanently disables itself.
-const RELOAD_GUARD_WINDOW_MS = 10_000;
-
-function goBack() {
-  if (window.history.length > 1) {
-    window.history.back();
-    return;
-  }
-  // 라우터가 손상된 런타임 복구 화면에서도 동작해야 하므로 전체 문서를 연다.
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.assign("/debug/geocode");
-}
-
 export function AppErrorPanel({ error, reset, standalone = false }: AppErrorPanelProps) {
-  const recoverable = useMemo(() => isLikelyRecoverableNextRuntimeError(error), [error]);
-  const details = useMemo(() => errorRecoveryMessage(error), [error]);
-
-  useEffect(() => {
-    if (!recoverable || typeof window === "undefined") {
-      return;
-    }
-
-    const key = errorReloadStorageKey(window.location.pathname);
-    const lastReloadAt = Number(window.sessionStorage.getItem(key));
-    if (Number.isFinite(lastReloadAt) && Date.now() - lastReloadAt < RELOAD_GUARD_WINDOW_MS) {
-      return;
-    }
-
-    window.sessionStorage.setItem(key, String(Date.now()));
-    window.location.reload();
-  }, [recoverable]);
-
-  const retry = () => {
-    if (typeof window !== "undefined") {
-      window.sessionStorage.removeItem(errorReloadStorageKey(window.location.pathname));
-    }
-    if (reset) {
-      reset();
-      return;
-    }
-    window.location.reload();
-  };
+  const { recoverable, details, retry, goBack } = useErrorRecovery(error, reset, errorRecovery);
 
   return (
     <section className={standalone ? "app-error-shell standalone" : "app-error-shell"} role="alert">

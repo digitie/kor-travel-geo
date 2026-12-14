@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  errorRecovery,
   errorRecoveryMessage,
   errorReloadStorageKey,
   isLikelyRecoverableNextRuntimeError
@@ -20,6 +21,19 @@ describe("error recovery helpers", () => {
     expect(isLikelyRecoverableNextRuntimeError(new Error("Cannot read properties of undefined"))).toBe(
       false
     );
+  });
+
+  it("Geo는 기존 경로별 시각에서 10초가 지난 뒤에만 다시 자동 복구한다", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(20_000);
+    const storage = { getItem: vi.fn(() => "10001"), setItem: vi.fn(), removeItem: vi.fn() };
+    try {
+      expect(errorRecovery.claimErrorReloadAttempt("/admin", storage)).toBe(false);
+      now.mockReturnValue(20_001);
+      expect(errorRecovery.claimErrorReloadAttempt("/admin", storage)).toBe(true);
+      expect(storage.setItem).toHaveBeenCalledWith("kortravelgeo.ui.error-reload:/admin", "20001");
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("digest와 pathname을 복구 UI에 필요한 형태로 보존한다", () => {

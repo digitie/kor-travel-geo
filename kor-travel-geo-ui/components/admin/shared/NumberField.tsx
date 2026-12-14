@@ -1,5 +1,6 @@
 "use client";
 
+import { useFieldIds } from "@kor-travel/ui/shared-fields";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
@@ -34,6 +35,7 @@ export function NumberField({
   description?: React.ReactNode;
   disabled?: boolean;
 }) {
+  const { hintId } = useFieldIds(id);
   return (
     <Field>
       {/* HelpTip은 label 밖 형제로 둔다 — label 내부 버튼은 RTL getByLabelText가
@@ -45,6 +47,7 @@ export function NumberField({
       <span className="flex items-center gap-2">
         <Input
           id={id}
+          aria-describedby={description ? hintId : undefined}
           type="number"
           inputMode="numeric"
           min={min}
@@ -71,7 +74,7 @@ export function NumberField({
           <span className="shrink-0 text-sm text-muted-foreground">{suffix}</span>
         ) : null}
       </span>
-      {description ? <FieldDescription>{description}</FieldDescription> : null}
+      {description ? <FieldDescription id={hintId}>{description}</FieldDescription> : null}
     </Field>
   );
 }

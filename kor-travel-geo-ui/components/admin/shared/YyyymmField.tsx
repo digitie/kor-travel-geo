@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useFieldIds } from "@kor-travel/ui/shared-fields";
+import { useMemo } from "react";
 
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -27,7 +28,8 @@ export function YyyymmField({
   help?: React.ReactNode;
   disabled?: boolean;
 }) {
-  const listId = useId();
+  const { fieldId, errorId } = useFieldIds(id);
+  const listId = fieldId + "-options";
   const options = useMemo(() => recentYyyymmOptions(24), []);
   const invalid = value.length > 0 && !isValidYyyymm(value);
 
@@ -48,6 +50,7 @@ export function YyyymmField({
         value={value}
         disabled={disabled}
         aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : undefined}
         onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, ""))}
       />
       <datalist id={listId}>
@@ -58,7 +61,7 @@ export function YyyymmField({
         ))}
       </datalist>
       {invalid ? (
-        <FieldError>기준년월은 YYYYMM 형식입니다 (예: 202605).</FieldError>
+        <FieldError id={errorId}>기준년월은 YYYYMM 형식입니다 (예: 202605).</FieldError>
       ) : null}
     </Field>
   );

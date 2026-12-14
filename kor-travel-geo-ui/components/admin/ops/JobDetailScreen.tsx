@@ -44,7 +44,7 @@ export function JobDetailScreen({ jobKey }: { jobKey: string }) {
     meta: job.data?.meta,
     refetch: async () => {
       const [next] = await Promise.all([refetchJob(), refetchRuns()]);
-      return next.data?.meta;
+      return next.isSuccess ? next.data.meta : null;
     }
   });
   const actions = useMemo(

@@ -33,7 +33,7 @@ export function DagsterCatalogScreen() {
   const live = useOpsScreenLive({
     topics: LIVE_TOPICS,
     meta: query.data?.meta,
-    refetch: async () => (await refetch()).data?.meta
+    refetch: async () => (await refetch({ throwOnError: true })).data?.meta
   });
   const actions = useMemo(() => createOpsActionHandlers(() => void refetch()), [refetch]);
   const retry = useMemo(() => () => void refetch(), [refetch]);
