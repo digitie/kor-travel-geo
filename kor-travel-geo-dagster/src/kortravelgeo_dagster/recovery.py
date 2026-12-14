@@ -2,15 +2,15 @@
 
 import logging
 import re
-from collections.abc import Mapping
 from os import environ
 from typing import Any
 
-from dagster import SensorDefinition, job, multiprocess_executor
-from kortravelcommon.dagster import RecoveryPolicy, has_active_run
+from dagster import SensorDefinition, multiprocess_executor
+from kortravelcommon.dagster import RecoveryPolicy
+from kortravelcommon.dagster_active import active_or_unknown
+from kortravelcommon.dagster_jobs import JobFactory
 from kortravelcommon.dagster_recovery import native_incarnation_recovery_sensor
 from kortravelcommon.dagster_runtime import SINGLE_PROCESS_EXECUTOR
-from kortravelcommon.deadline import call_with_deadline
 
 PROJECT = "geo"
 LOCATION_NAME = environ.get(
@@ -69,32 +69,22 @@ def executor_for_job(name: str) -> Any:
     return SINGLE_PROCESS_EXECUTOR if name in SINGLE_PROCESS_JOBS else GEO_EXECUTOR
 
 
-def geo_job(*, name: str, tags: Mapping[str, str] | None = None, **kwargs: Any) -> Any:
-    """각 직접 실행·예약·API 발화에도 같은 실행 상한과 메모리 예산을 적용한다."""
-    return job(
-        name=name,
-        tags={**(tags or {}), **policy_for_job(name).tags(project=PROJECT, job_name=name)},
-        executor_def=executor_for_job(name),
-        **kwargs,
-    )
+geo_job = JobFactory(PROJECT, policy_for_job, executor_for_job=executor_for_job).job
 
 
 def schedule_eligible(job_name: str) -> Any:
     """이 location의 같은 작업이나 조회 장애가 있으면 발화를 보류한다."""
 
     def eligible(context: Any) -> bool:
-        try:
-            return not call_with_deadline(
-                lambda: has_active_run(
-                    context.instance,
-                    job_name=job_name,
-                    project=PROJECT,
-                    location_name=LOCATION_NAME,
-                ),
-                timeout_seconds=10,
-            )
-        except Exception:
-            context.log.warning("실행 저장소를 확인하지 못해 이번 예약 발화를 보류합니다.")
-            return False
+        return not active_or_unknown(
+            context,
+            job_name=job_name,
+            project=PROJECT,
+            location_name=lambda: LOCATION_NAME,
+            timeout_seconds=10,
+            on_unknown=lambda _: context.log.warning(
+                "실행 저장소를 확인하지 못해 이번 예약 발화를 보류합니다."
+            ),
+        )
 
     return eligible

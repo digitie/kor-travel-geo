@@ -8,6 +8,7 @@ import time
 import warnings
 from typing import Any, Literal
 
+from kortravelcommon.pg_errors import original_sqlstate
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -221,7 +222,7 @@ async def _lock_region_radius_parts(
     try:
         await conn.execute(text("LOCK TABLE region_radius_parts IN ACCESS EXCLUSIVE MODE"))
     except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) == _LOCK_NOT_AVAILABLE:
+        if original_sqlstate(exc) == _LOCK_NOT_AVAILABLE:
             raise _RegionRadiusLockBusyError(exc) from exc
         raise
     await conn.execute(

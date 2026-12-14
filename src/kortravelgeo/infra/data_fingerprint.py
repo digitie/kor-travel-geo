@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from kortravelcommon.pg_errors import driver_sqlstate
 from sqlalchemy import text
 
 _LOGGER = logging.getLogger(__name__)
@@ -226,7 +227,7 @@ def schema_drift(actual: Mapping[str, Iterable[str]]) -> str | None:
 
 def _error_code(exc: BaseException) -> str:
     orig = getattr(exc, "orig", None)
-    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    sqlstate = driver_sqlstate(orig, pgcode=True)
     if sqlstate == "57014":  # query_canceled — statement_timeout
         return "timeout"
     return f"exception:{type(orig or exc).__name__}"

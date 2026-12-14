@@ -53,6 +53,7 @@ from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsProblem
 from kortravelcommon.ops.purge import purge_older_than
 from kortravelcommon.ops.request_id import RequestIdMiddleware
 from kortravelcommon.ops.request_log import RequestLogMiddleware, request_log_writer
+from kortravelcommon.ops.resource_router import can_read_resources
 from kortravelcommon.ops.store import call_log_writer
 from sqlalchemy import text
 
@@ -662,8 +663,14 @@ def install_ops_live(
     async def ops_capabilities(
         request: Request, _principal: Principal = Depends(principal)
     ) -> dict[str, Any]:
+        data = offered.model_dump()
+        data["topics"] = sorted(t.name for t in topics if t.permits(_principal.scopes)) if live_enabled else []
+        if SCOPE_LOGS not in _principal.scopes:
+            data["capabilities"] = [name for name in data["capabilities"] if name != "logs"]
+        if not can_read_resources(_principal.scopes):
+            data["capabilities"] = [name for name in data["capabilities"] if name != "resources"]
         return {
-            "data": offered.model_dump(),
+            "data": data,
             "meta": {"request_id": getattr(request.state, "request_id", ""), "duration_ms": 0},
         }
 

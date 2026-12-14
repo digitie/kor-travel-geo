@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from kortravelgeo.api.responses import register_exception_handlers
+from kortravelgeo.dto.admin import SourceSetPlanRequest
 from kortravelgeo.dto.common import KOREA_LON_LAT_BOUNDS_MESSAGE
 
 
@@ -425,3 +426,41 @@ def test_vworld_sqlalchemy_non_operational_error_keeps_vworld_shape() -> None:
     assert payload["response"]["error"]["code"] == "SYSTEM_ERROR"
     assert payload["response"]["error"]["text"] == "database statement failed"
     assert "private_query" not in response.text
+
+
+def test_validation_hint_hides_custom_validator_exception() -> None:
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    class Payload(BaseModel):
+        name: str
+
+        @model_validator(mode="after")
+        def reject(self) -> Payload:
+            raise ValueError(f"private-marker {self.name}")
+
+    @app.get("/v2/invalid-input")
+    async def invalid_input() -> None:
+        Payload(name="private-name")
+
+    response = TestClient(app).get("/v2/invalid-input")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "E0100"
+    assert "private-marker" not in response.text
+    assert "private-name" not in response.text
+
+
+def test_validation_hides_untrusted_mapping_key() -> None:
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.post("/v2/plan", response_model=SourceSetPlanRequest)
+    async def plan(payload: SourceSetPlanRequest) -> SourceSetPlanRequest:
+        return payload
+
+    response = TestClient(app).post(
+        "/v2/plan", json={"versions": {"private_marker": ["invalid"]}}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["field"] == "versions"
+    assert "private_marker" not in response.text

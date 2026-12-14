@@ -16,12 +16,12 @@ not get a GeoIP bypass.
 
 from __future__ import annotations
 
-import hmac
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
+from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.ops.context import actor_var
 
 from kortravelgeo.core.source_events import (
@@ -35,7 +35,7 @@ from kortravelgeo.core.source_events import (
     SOURCE_UPLOAD_REGISTER,
 )
 from kortravelgeo.exceptions import ForbiddenError
-from kortravelgeo.infra.geoip import _in_networks, _parse_ip
+from kortravelgeo.infra.geoip import _parse_ip
 from kortravelgeo.settings import Settings, get_settings
 
 #: Re-exported for backward compatibility: the source-management audit
@@ -127,11 +127,8 @@ class RequestContext:
 
 def _peer_is_trusted(request: Request, settings: Settings) -> bool:
     proxies = settings.admin_trusted_proxy_cidrs or settings.geoip_trusted_proxies
-    if not proxies:
-        return False
-    peer_host = request.client.host if request.client else ""
-    peer_ip = _parse_ip(peer_host)
-    return peer_ip is not None and _in_networks(peer_ip, proxies)
+    peer_host = request.client.host if request.client else None
+    return peer_in_networks(_parse_ip(peer_host), proxies)
 
 
 def _parse_roles(raw: str | None) -> frozenset[str]:
@@ -149,7 +146,7 @@ def _admin_proxy_secret_matches(request: Request, settings: Settings) -> bool:
     actual = (request.headers.get(ADMIN_PROXY_SECRET_HEADER) or "").strip()
     if not actual:
         return False
-    return hmac.compare_digest(actual, expected.get_secret_value())
+    return constant_time_equal(actual, expected.get_secret_value())
 
 
 def resolve_request_context(request: Request, settings: Settings) -> RequestContext | None:

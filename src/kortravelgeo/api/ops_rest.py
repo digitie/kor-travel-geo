@@ -62,7 +62,9 @@ from kortravelcommon.ops.actions import (
 from kortravelcommon.ops.context import actor_var
 from kortravelcommon.ops.cursor import CursorCodec, CursorTampered, query_fingerprint
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
-from kortravelcommon.ops.events import emit_event, read_live_cursor, read_watermark
+from kortravelcommon.ops.events import emit_event, read_live_position
+from kortravelcommon.ops.live import can_read_audit
+from kortravelcommon.ops.log_query import timeline_source
 from kortravelcommon.ops.models import (
     OpsActionOutcome,
     OpsActionRequest,
@@ -76,7 +78,9 @@ from kortravelcommon.ops.models import (
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
 from kortravelcommon.ops.request_id import is_valid_request_id
-from kortravelcommon.ops.resource_snapshot import read_resources
+from kortravelcommon.ops.resource_reader import ResourceReader
+from kortravelcommon.ops.resource_reader import resource_client as make_resource_client
+from kortravelcommon.ops.resource_router import can_read_resources
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -88,8 +92,6 @@ from kortravelgeo.api.ops_calls import InboundQuery, read_inbound, read_outbound
 from kortravelgeo.api.ops_console import (
     LEDGER,
     OPS_PREFIX,
-    SCOPE_LOGS,
-    SCOPE_METRICS,
     SCOPE_READ,
     derive_ops_key,
     ops_scopes,
@@ -355,7 +357,7 @@ class Caller:
 
     @property
     def logs(self) -> bool:
-        return SCOPE_LOGS in self.scopes
+        return can_read_audit(self.scopes)
 
 
 class OpsHttpError(Exception):
@@ -474,6 +476,7 @@ class OpsRest:
             engine, LEDGER, fingerprint_key=derive_ops_key(settings, "action-fingerprint")
         )
         self._resource_http: httpx.AsyncClient | None = None
+        self._resource_reader: ResourceReader | None = None
         self._http: httpx.AsyncClient | None = None
         #: `unknown` 재확인 간격 기록(actor:action_id → monotonic) — 크기 상한 있는 LRU.
         self.probe_memo: OrderedDict[str, float] = OrderedDict()
@@ -505,13 +508,14 @@ class OpsRest:
 
     def resource_client(self) -> httpx.AsyncClient:
         if self._resource_http is None:
-            self._resource_http = httpx.AsyncClient(trust_env=False, follow_redirects=False)
+            self._resource_http = make_resource_client()
         return self._resource_http
 
     async def aclose(self) -> None:
         if self._resource_http is not None:
             await self._resource_http.aclose()
             self._resource_http = None
+            self._resource_reader = None
         if self._http is not None:
             await self._http.aclose()
             self._http = None
@@ -540,8 +544,7 @@ class OpsRest:
     # meta ----------------------------------------------------------------------
     async def snapshot_meta(self) -> dict[str, Any]:
         async with self.engine.connect() as conn:
-            live_cursor = await read_live_cursor(conn, LEDGER.schema)
-            _, ledger_id = await read_watermark(conn, LEDGER.schema)
+            live_cursor, ledger_id = await read_live_position(conn, LEDGER.schema)
         return {"live_cursor": live_cursor, "ledger_id": ledger_id}
 
 
@@ -685,7 +688,7 @@ def _signature(row: Mapping[str, Any], caller: Caller, count_24h: int,
     state = "muted" if muted and row["state"] != "resolved" else row["state"]
     components = row["components"] if isinstance(row["components"], Mapping) else {}
     ack = None
-    if row["ack_at"] is not None:
+    if caller.logs and row["ack_at"] is not None:
         ack = {"by": row["ack_by"], "at": to_kst_iso(row["ack_at"]),
                "memo": row["ack_memo"] if caller.logs else None}
     return OpsFailureSignature(
@@ -1080,7 +1083,9 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
         # 목록을 읽는 도중 기록된 이벤트는 같은 log_id로 중복 제거한다.
-        position = await rest.snapshot_meta() if query.source == "system" and not query.cursor else None
+        position = (
+            await rest.snapshot_meta() if query.source == "system" and not query.cursor else None
+        )
         try:
             payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
         except LogSearchLimitError as exc:
@@ -1098,9 +1103,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if not is_valid_request_id(request_id):
             raise OpsHttpError(422, "BAD_REQUEST_ID", "Unprocessable Entity")
         payload, truncated = await read_timeline(rest.engine, settings.ops_app, request_id)
-        source = _source(settings.ops_app, True)
-        if truncated:
-            source.update(status="stale", reason="TIMELINE_TRUNCATED")
+        source = timeline_source(settings.ops_app, truncated).model_dump(exclude_none=True)
         return {"data": payload, "meta": _meta(request, started, sources=[source])}
 
     @logs.get("/calls/outbound", response_model=OpsEnvelope[OpsOutboundCallsData],
@@ -1135,32 +1138,42 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
 
     router.include_router(logs)
 
-    @router.get("/resources", response_model=OpsEnvelope[OpsResources], responses={403: problem})
+    @router.get(
+        "/resources", response_model=OpsEnvelope[OpsResources],
+        responses={403: problem, 503: problem},
+    )
     async def ops_resources(
         request: Request, response: Response, caller: Caller = Depends(caller_dep),
     ) -> Any:
-        if SCOPE_METRICS not in caller.scopes:
+        if not can_read_resources(caller.scopes):
             raise OpsHttpError(403, "METRICS_DENIED", "Forbidden")
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
-        targets = tuple(
-            ("odroid", name.strip()) for name in rest.settings.ops_resource_containers.split(",")
-            if name.strip()
-        )
+        if rest._resource_reader is None:
+            targets = tuple(
+                ("odroid", name.strip())
+                for name in rest.settings.ops_resource_containers.split(",")
+                if name.strip()
+            )
+            try:
+                dagster = _dagster_urls(rest.settings).graphql_url.removesuffix("/graphql")
+            except ValueError:
+                dagster = ""
+            rest._resource_reader = ResourceReader(
+                lambda: rest.engine, client=rest.resource_client(),
+                prometheus_url=rest.settings.ops_prometheus_url, dagster_url=dagster,
+                container_targets=targets,
+                shared_network_targets=targets if rest.settings.ops_host_network else (),
+                mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
+                psi_unsupported_hosts=("odroid",),
+            )
         try:
-            dagster = _dagster_urls(rest.settings).graphql_url.removesuffix("/graphql")
-        except ValueError:
-            dagster = ""  # 잘못된 주소는 공용 수집기에서 해당 원천만 비가용 처리한다.
-        payload, sources = await read_resources(
-            rest.engine, rest.resource_client(),
-            prometheus_url=rest.settings.ops_prometheus_url, dagster_url=dagster,
-            container_targets=targets,
-            shared_network_targets=targets if rest.settings.ops_host_network else (),
-            mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
-            psi_unsupported_hosts=("odroid",),  # 해당 호스트 커널은 PSI를 제공하지 않는다.
-        )
+            payload, sources, generated_at = await rest._resource_reader.read()
+        except TimeoutError as exc:
+            raise OpsHttpError(503, "RESOURCES_TIMEOUT", "Service Unavailable") from exc
         return {"data": payload, "meta": _meta(
             request, started, sources=[source.model_dump() for source in sources],
+            extra={"generated_at": to_kst_iso(generated_at)},
         )}
 
     @router.get("/overview", response_model=OpsEnvelope[OpsOverviewData], responses={403: problem})
@@ -1211,13 +1224,13 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
                     "FROM ops.ops_action WHERE state = 'done' ORDER BY created_at DESC LIMIT 10"))
-            ]
+            ] if caller.logs else None
         datasets = await _datasets(rest)
         late = [d for d in datasets if d.state in ("stale", "failing")]
         dagster_ok = running is not None
         payload = OpsOverviewData(
             provided=["open_signatures", "running_runs", "stalled_runs",
-                      "sla_exceeded_datasets", "dependencies", "recent_actions"],
+                      "sla_exceeded_datasets", "dependencies", *(["recent_actions"] if caller.logs else [])],
             open_signatures={"count": len(open_rows), "items": [
                 {"signature": r["signature"], "job_keys": list(r["job_keys"] or []),
                  "count_24h": counts.get(r["signature"], 0),
@@ -1435,7 +1448,11 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 status=_status(node.get("status")), started_at=started_at,
                 ended_at=ended_at, elapsed_ms=elapsed, max_runtime_ms=max_runtime_ms,
                 trigger=_trigger(tags), parent_run_id=node.get("parentRunId"),
-                root_run_id=tags.get("dagster/root_run_id"), tags=redact_value(tags),
+                root_run_id=tags.get("dagster/root_run_id"),
+                tags=redact_value({
+                    key: value for key, value in tags.items()
+                    if caller.logs or key not in {"kortravel/actor", "kortravel/action_id"}
+                }),
                 src_ver=f"{float(node['updateTime']):.3f}" if node.get("updateTime") else None),
             steps=steps, stall=stall, failure=failure, signature=signature,
             same_signature_count_30d=same_30d, allowed_actions=actions,
@@ -1557,8 +1574,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             clauses.append("(last_seen_at, signature) < (CAST(:k0 AS timestamptz), :k1)")
             params.update(k0=key[0], k1=key[1])
         async with engine.connect() as conn:
-            live = await read_live_cursor(conn, LEDGER.schema)
-            _, ledger_id = await read_watermark(conn, LEDGER.schema)
+            live, ledger_id = await read_live_position(conn, LEDGER.schema)
             rows = [dict(r._mapping) for r in await conn.execute(text(
                 f"SELECT {_SIGNATURE_COLUMNS} FROM ops.ops_failure_signature WHERE "
                 + " AND ".join(clauses) + " ORDER BY last_seen_at DESC, signature DESC LIMIT :n"),
@@ -1582,8 +1598,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                           ) -> Any:
         started = time.monotonic()
         async with engine.connect() as conn:
-            live = await read_live_cursor(conn, LEDGER.schema)
-            _, ledger_id = await read_watermark(conn, LEDGER.schema)
+            live, ledger_id = await read_live_position(conn, LEDGER.schema)
             row = (await conn.execute(text(
                 f"SELECT {_SIGNATURE_COLUMNS} FROM ops.ops_failure_signature WHERE signature = :s"),
                 {"s": signature})).first()
@@ -1601,7 +1616,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                  deliveries.get(signature)),
             occurrences=occurrences)
         return {"data": payload.model_dump(mode="json"),
-                "meta": _meta(request, started, extra={"live_cursor": live, "ledger_id": ledger_id})}
+                "meta": _meta(request, started,
+                              extra={"live_cursor": live, "ledger_id": ledger_id})}
 
     @router.get("/datasets", response_model=OpsEnvelope[OpsDatasetList], responses={403: problem})
     async def ops_datasets(request: Request, caller: Caller = Depends(caller_dep)) -> Any:
