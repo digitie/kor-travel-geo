@@ -6,6 +6,7 @@ import { canReadLogsAndMetrics } from "@/lib/roles";
 import {
   Activity,
   Archive,
+  ArrowRightLeft,
   ArrowRight,
   BarChart3,
   BellRing,
@@ -56,6 +57,7 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
   opsSchedules: CalendarClock,
   opsDatasets: Hourglass,
   opsResources: Cpu,
+  opsCalls: ArrowRightLeft,
   opsLogs: Logs,
   opsHistory: ScrollText,
   opsLoadLogs: ScrollText,

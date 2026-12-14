@@ -1,3 +1,4 @@
+import { captureLogSearchPosition, expectLogControls, expectMobileLogDetail } from "@kor-travel/ui/ops-browser-test";
 import { expect, test, type Page } from "@playwright/test";
 
 const requestId = "018f6b2e-7c1a-7d3e-9a4b-2f1c0e5d8a77";
@@ -83,7 +84,7 @@ test("모바일 요청 ID 링크는 타임라인을 바로 열고 닫아도 검�
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLogs(page);
   await page.goto(`/admin/ops/logs?request_id=${requestId}`);
-  const detail = page.getByRole("dialog", { name: "선택 로그 상세" });
+  const detail = await expectMobileLogDetail(page);
   await expect(detail.getByText("주소 조회 완료")).toBeVisible();
   await detail.getByRole("button", { name: "상세 닫기" }).click();
   await expect(detail).not.toBeVisible();
@@ -131,15 +132,8 @@ test.describe("모바일 로그 검색", () => {
     await expect(rows).toHaveCount(9);
     await expect(sources.getByRole("button").first()).toContainText("10");
     await page.evaluate(() => document.fonts.ready);
-    await page.evaluate(() => window.scrollTo({ top: 100, behavior: "instant" }));
-    const before = (await input.boundingBox())!;
-    const checkPosition = async () => {
-      expect(await page.evaluate(() => window.scrollY)).toBe(100);
-      expect(await input.boundingBox()).toEqual(before);
-      await input.blur();
-      await page.touchscreen.tap(before.x + 6, before.y + 6);
-      await expect(input).toBeFocused();
-    };
+    const stable = await captureLogSearchPosition(page, 100);
+    const checkPosition = () => stable({ x: 6, y: 6 });
     try {
       await input.fill("기록 0");
       await expect(rows).toHaveCount(0);
@@ -150,11 +144,7 @@ test.describe("모바일 로그 검색", () => {
     }
     await expect(rows).toHaveCount(1);
     await checkPosition();
-    await expect(sources.getByRole("button")).toHaveCount(5);
-    for (const control of [input, ...await sources.getByRole("button").all()]) {
-      const box = (await control.boundingBox())!;
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
-    }
+    await expectLogControls(page);
     await page.getByLabel("필터 초기화").tap();
     await expect(rows).toHaveCount(9);
     await checkPosition();

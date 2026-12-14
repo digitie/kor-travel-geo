@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
@@ -23,6 +26,8 @@ if TYPE_CHECKING:
 _OPERATOR = {"X-KTG-Actor": "operator", "X-KTG-Roles": "rebuild_operator"}
 _VIEWER = {"X-KTG-Actor": "viewer", "X-KTG-Roles": "source_file_viewer"}
 _LOGS = "/v1/ops/logs"
+_INBOUND = "/v1/ops/calls/inbound"
+_OUTBOUND = "/v1/ops/calls/outbound"
 _RID = str(uuid4())
 _TIMELINE = f"/v1/ops/timeline/{_RID}"
 
@@ -36,6 +41,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
     db = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     with db.connect() as conn:
         conn.connection.create_function("split_part", 3, lambda s, delim, i: s.split(delim)[i - 1])
+        conn.connection.create_function(
+            "regexp_like", 2, lambda value, pattern: re.search(pattern, value) is not None
+        )
         conn.exec_driver_sql("ATTACH DATABASE ':memory:' AS ops")
         for ddl in (
             "ops_log(log_id, at, level, logger, event, message, request_id, run_id, actor, detail)",
@@ -45,7 +53,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
             "params, reason, effect)",
             "ops_run_summary(run_id, job_key, status, ended_at)",
             "ops_call_log(call_id, request_id, started_at, target, method, status, "
-            "duration_ms, url)",
+            "duration_ms, url, error_class)",
         ):
             conn.exec_driver_sql("CREATE TABLE ops." + ddl)
         at = datetime.now(UTC) - timedelta(minutes=1)
@@ -73,7 +81,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
         )
         conn.exec_driver_sql(
             "INSERT INTO ops.ops_call_log VALUES "
-            "('c_1', ?, ?, 'vworld', 'GET', 200, 5, 'https://hidden/')",
+            "('c_1', ?, ?, 'vworld', 'GET', 200, 5, 'https://hidden/', NULL)",
             (_RID, str(at + timedelta(seconds=1))),
         )
 
@@ -92,7 +100,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
             async def stream(self, statement: Any, params: Any) -> AsyncIterator[Any]:
                 async def rows() -> AsyncIterator[Any]:
                     for row in await self.execute(statement, params):
-                        conn.info.setdefault("streamed", []).append(row.log_id)
+                        if "log_id" in row._mapping:
+                            conn.info.setdefault("streamed", []).append(row.log_id)
                         yield row
 
                 yield rows()
@@ -343,3 +352,211 @@ def test_search_budget_independent_of_hidden_matches(
     page = client.get(_LOGS, params={"q": "timeout"}, headers=_OPERATOR).json()
     assert [row["log_id"] for row in page["data"]["items"]] == ["l_1"]
     assert page["meta"]["page"]["next_cursor"] is None
+
+
+def test_calls_permission_and_filters_before_sql(api: tuple[TestClient, Connection]) -> None:
+    client, conn = api
+    conn.close()
+    for path in (_OUTBOUND, _INBOUND):
+        assert client.get(path).status_code == 403
+        denied = client.get(path, headers=_VIEWER)
+        assert denied.status_code == 403 and denied.json()["code"] == "SCOPE_DENIED"
+    caps = client.get("/v1/ops/capabilities", headers=_OPERATOR).json()["data"]
+    assert "calls" in caps["capabilities"]
+    for query in (
+        "page_size=0",
+        "page_size=201",
+        "client=x",
+        "route=%00",
+        "method=G1",
+        "min_status=99",
+        "min_status=600",
+        "request_id=bad",
+        "route=" + "a" * 201,
+    ):
+        bad = client.get(f"{_INBOUND}?{query}", headers=_OPERATOR)
+        assert bad.status_code == 422 and bad.json()["code"] == "BAD_FILTER", query
+    for cursor in ("", "bad"):
+        bad = client.get(_INBOUND, params={"cursor": cursor}, headers=_OPERATOR)
+        assert bad.status_code == 422 and bad.json()["code"] == "CURSOR_TAMPERED"
+    bad = client.get(_OUTBOUND, params={"window_hours": "48"}, headers=_OPERATOR)
+    assert bad.status_code == 422 and bad.json()["code"] == "BAD_FILTER"
+
+
+def test_calls_inbound_redacted_filters_and_signed_ties(api: tuple[TestClient, Connection]) -> None:
+    client, conn = api
+    secret = str(uuid4())
+    conn.exec_driver_sql(
+        "UPDATE ops.ops_request_log SET route = '/v2/search?token=hidden', actor='hidden'"
+    )
+    conn.exec_driver_sql(
+        "INSERT INTO ops.ops_request_log SELECT 'r_2', request_id, at, method, "
+        "'/v2/search#hidden', status, duration_ms, actor, client, 'UPSTREAM_ERROR' "
+        "FROM ops.ops_request_log"
+    )
+    conn.exec_driver_sql(
+        "INSERT INTO ops.ops_request_log VALUES ('r_3', ?, ?, 'POST', ?, 200, 9, NULL, NULL, NULL)",
+        (str(uuid4()), str(datetime.now(UTC)), f"/v1/ops/actions/{secret}"),
+    )
+
+    def read(**params: str) -> dict[str, Any]:
+        response = client.get(_INBOUND, params=params, headers=_OPERATOR)
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        assert "hidden" not in response.text and secret not in response.text
+        result: dict[str, Any] = response.json()
+        return result
+
+    baseline = read()
+    assert baseline["meta"]["page"] == {"page_size": 50, "next_cursor": None}
+    assert [item["request_log_id"] for item in baseline["data"]["items"]] == ["r_3", "r_2", "r_1"]
+    assert read(route=secret)["data"]["items"] == []
+    assert read(route="hidden")["data"]["items"] == []
+    assert read(route="%")["data"]["items"] == []
+    assert read(route="REDACTED")["data"]["items"][0]["request_log_id"] == "r_3"
+    assert read(method="get", min_status="504")["data"]["items"] == []
+    assert read(method="POST", request_id=_RID)["data"]["items"] == []
+    query = {
+        "method": "get",
+        "min_status": "500",
+        "request_id": _RID,
+        "route": "SEARCH",
+        "page_size": "1",
+    }
+    first = read(**query)
+    (item,) = first["data"]["items"]
+    assert set(item) == {
+        "request_log_id",
+        "request_id",
+        "at",
+        "method",
+        "route",
+        "status",
+        "duration_ms",
+        "error_code",
+    }
+    assert item["request_log_id"] == "r_2" and item["request_id"] == _RID
+    assert item["route"] == "/v2/search" and item["error_code"] == "UPSTREAM_ERROR"
+    assert item["at"].endswith("+09:00")
+    cursor = first["meta"]["page"]["next_cursor"]
+    assert cursor
+    for change in (
+        {"method": "POST"},
+        {"route": "other"},
+        {"request_id": str(uuid4())},
+        {"min_status": "400"},
+        {"page_size": "2"},
+        {"cursor": cursor + "x"},
+    ):
+        bad = client.get(_INBOUND, params={**query, "cursor": cursor, **change}, headers=_OPERATOR)
+        assert bad.status_code == 422 and bad.json()["code"] == "CURSOR_TAMPERED"
+    second = read(**query, cursor=cursor)
+    assert [row["request_log_id"] for row in second["data"]["items"]] == ["r_1"]
+    assert second["meta"]["page"] == {"page_size": 1, "next_cursor": None}
+    assert client.get(_LOGS, params={"cursor": cursor}, headers=_OPERATOR).status_code == 422
+
+
+def test_calls_inbound_route_search_limit(api: tuple[TestClient, Connection]) -> None:
+    client, conn = api
+    at = str(datetime.now(UTC))
+    conn.exec_driver_sql(
+        "INSERT INTO ops.ops_request_log (request_log_id, request_id, at, method, route, "
+        "status, duration_ms) VALUES (?, ?, ?, 'GET', '/v2/search?key=hidden', 200, 10)",
+        [(f"r_page_{i}", _RID, at) for i in range(10_000)],
+    )
+    for term in ("hidden", "absent"):
+        response = client.get(_INBOUND, params={"route": term}, headers=_OPERATOR)
+        assert response.status_code == 422 and response.json()["code"] == "LOG_SEARCH_LIMIT"
+        assert "data" not in response.json()
+    page = client.get(_INBOUND, params={"route": "search", "page_size": 1}, headers=_OPERATOR)
+    assert page.status_code == 200 and page.json()["meta"]["page"]["next_cursor"]
+    assert "hidden" not in page.text
+
+
+def test_calls_outbound_window_and_contract(
+    api: tuple[TestClient, Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = api
+    last = datetime.now(UTC) - timedelta(minutes=2)
+    result = MagicMock()
+    result.all.return_value = [
+        MagicMock(target="juso", calls=4, errors=2, p95_ms=29.8, last_call_at=last)
+    ]
+    execute = AsyncMock(return_value=result)
+    assert isinstance(client.app, FastAPI)
+    monkeypatch.setattr(client.app.state.ops_rest.engine, "execute", execute)
+    response = client.get(_OUTBOUND, headers=_OPERATOR)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    data = response.json()["data"]
+    start = datetime.fromisoformat(data["window_from"])
+    end = datetime.fromisoformat(data["window_to"])
+    assert end - start == timedelta(hours=24) and start <= last < end
+    assert end.utcoffset() == timedelta(hours=9)
+    (target,) = data["targets"]
+    assert target["target"] == "juso" and target["p95_ms"] == 30
+    assert target["calls"] == 4 and target["errors"] == 2
+    assert target["last_call_at"].endswith("+09:00") and target.get("quota") is None
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "https://private.invalid/history?key=hidden",
+        "//private.invalid/history",
+        "private.invalid/history",
+        "https:private",
+        "/https://private.invalid/history",
+        r"/\private.invalid/history",
+        "/%2fprivate.invalid/history",
+        "/\t/private.invalid/history",
+    ],
+)
+def test_unsafe_routes_are_not_displayed_or_searchable(
+    api: tuple[TestClient, Connection],
+    route: str,
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql("UPDATE ops.ops_request_log SET route = ?", (route,))
+    for path in (_INBOUND, _LOGS, _TIMELINE):
+        response = client.get(path, headers=_OPERATOR)
+        assert response.status_code == 200 and "private" not in response.text
+        data = response.json()["data"]
+        if path == _INBOUND:
+            assert data["items"][0]["route"] == "—"
+        elif path == _TIMELINE:
+            assert data["http"]["route"] == "—"
+    for path, field in ((_INBOUND, "route"), (_LOGS, "q")):
+        search = client.get(path, params={field: "private"}, headers=_OPERATOR)
+        assert search.json()["data"]["items"] == []
+
+
+def test_timeline_restricts_call_target_and_marks_body_failure(
+    api: tuple[TestClient, Connection],
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql(
+        "UPDATE ops.ops_call_log SET target = 'https://private.invalid/history', "
+        "error_class = 'ReadError' WHERE status = 200"
+    )
+    response = client.get(_TIMELINE, headers=_OPERATOR)
+    (call,) = [row for row in response.json()["data"]["items"] if row["kind"] == "call"]
+    assert call["level"] == "ERROR"
+    assert call["summary"] == "GET unknown 200 (5ms)"
+    assert "private" not in response.text and "ReadError" not in response.text
+    conn.exec_driver_sql(
+        "UPDATE ops.ops_call_log SET target = 'backup-callback', status = 404, error_class = NULL"
+    )
+    data = client.get(_TIMELINE, headers=_OPERATOR).json()["data"]
+    (call,) = [row for row in data["items"] if row["kind"] == "call"]
+    assert call["level"] == "WARNING" and "backup-callback" in call["summary"]
+
+
+@pytest.mark.parametrize("path", ["/", "/v2/search", "/v1/ops/runs/{run_id}", "/v1/x-y_z.json/"])
+def test_relative_route_templates_survive_redaction(
+    api: tuple[TestClient, Connection],
+    path: str,
+) -> None:
+    client, conn = api
+    conn.exec_driver_sql("UPDATE ops.ops_request_log SET route = ?", (path + "?key=hidden",))
+    data = client.get(_INBOUND, headers=_OPERATOR).json()["data"]
+    assert data["items"][0]["route"] == path

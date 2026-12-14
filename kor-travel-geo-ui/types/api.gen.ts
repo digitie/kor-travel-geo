@@ -2077,6 +2077,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/calls/inbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ops Calls Inbound
+         * @description 요청 표본을 최신순으로 조회한다. 일반 조회 10%, 오류·1초 이상·쓰기 요청 전부.
+         *
+         *     경로 검색은 1만 건 안에 다음 쪽 유무를 확정하지 못하면 422 LOG_SEARCH_LIMIT을 반환한다.
+         */
+        get: operations["ops_calls_inbound_v1_ops_calls_inbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/calls/outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ops Calls Outbound
+         * @description 최근 24시간 동안 Geo API가 기록한 대상별 호출 수·오류 수·p95·마지막 시각.
+         */
+        get: operations["ops_calls_outbound_v1_ops_calls_outbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/capabilities": {
         parameters: {
             query?: never;
@@ -3998,6 +4040,30 @@ export interface components {
             /** State */
             state: string;
         };
+        /** GeoInboundRequest */
+        GeoInboundRequest: {
+            /** At */
+            at: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error Code */
+            error_code?: string | null;
+            /** Method */
+            method: string;
+            /** Request Id */
+            request_id: string;
+            /** Request Log Id */
+            request_log_id: string;
+            /** Route */
+            route: string;
+            /** Status */
+            status: number;
+        };
+        /** GeoInboundRequestList */
+        GeoInboundRequestList: {
+            /** Items */
+            items: components["schemas"]["GeoInboundRequest"][];
+        };
         /** GeoLogListData */
         GeoLogListData: {
             /** @description 검색어가 없을 때만 탭별 건수 */
@@ -4762,6 +4828,11 @@ export interface components {
             /** Used Bytes */
             used_bytes: number | null;
         };
+        /** OpsEnvelope[GeoInboundRequestList] */
+        OpsEnvelope_GeoInboundRequestList_: {
+            data: components["schemas"]["GeoInboundRequestList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
         /** OpsEnvelope[GeoLogListData] */
         OpsEnvelope_GeoLogListData_: {
             data: components["schemas"]["GeoLogListData"];
@@ -4815,6 +4886,11 @@ export interface components {
         /** OpsEnvelope[OpsLiveTicket] */
         OpsEnvelope_OpsLiveTicket_: {
             data: components["schemas"]["OpsLiveTicket"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsOutboundCallsData] */
+        OpsEnvelope_OpsOutboundCallsData_: {
+            data: components["schemas"]["OpsOutboundCallsData"];
             meta: components["schemas"]["OpsMeta"];
         };
         /** OpsEnvelope[OpsOverviewData] */
@@ -5149,6 +5225,43 @@ export interface components {
             /** Sources */
             sources?: components["schemas"]["OpsSourceStatus"][] | null;
         };
+        /**
+         * OpsOutboundCallsData
+         * @description `GET {ops}/calls/outbound` 응답 `data`. 집계 구간은 `[window_from, window_to)`.
+         */
+        OpsOutboundCallsData: {
+            /** Targets */
+            targets: components["schemas"]["OpsOutboundTargetStats"][];
+            /** Window From */
+            window_from: string;
+            /** Window To */
+            window_to: string;
+        };
+        /**
+         * OpsOutboundTargetStats
+         * @description 상위 API(target) 하나의 아웃바운드 집계(§3.2 API 호출).
+         *
+         *     `quota_exhausted`는 서버 판정 플래그다(§2.3 `flag` domain). 집계할 호출이 없으면
+         *     `p95_ms`·`last_call_at`은 null이다.
+         */
+        OpsOutboundTargetStats: {
+            /** Calls */
+            calls: number;
+            /** Errors */
+            errors: number;
+            /** Last Call At */
+            last_call_at?: string | null;
+            /** P95 Ms */
+            p95_ms?: number | null;
+            quota?: components["schemas"]["OpsQuotaUsage"] | null;
+            /**
+             * Quota Exhausted
+             * @default false
+             */
+            quota_exhausted: boolean;
+            /** Target */
+            target: string;
+        };
         /** OpsOverviewAction */
         OpsOverviewAction: {
             /** Action */
@@ -5261,6 +5374,18 @@ export interface components {
             field: string;
             /** Message */
             message: string;
+        };
+        /**
+         * OpsQuotaUsage
+         * @description 상위 API 한 곳의 quota(앱이 주입한 원천, §9.4).
+         */
+        OpsQuotaUsage: {
+            /** Limit */
+            limit: number;
+            /** Resets At */
+            resets_at?: string | null;
+            /** Used */
+            used: number;
         };
         /**
          * OpsResources
@@ -12365,6 +12490,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ops_calls_inbound_v1_ops_calls_inbound_get: {
+        parameters: {
+            query?: {
+                method?: string | null;
+                /** @description 가린 요청 경로의 부분 문자열(대소문자 무시) */
+                route?: string | null;
+                min_status?: number | null;
+                request_id?: string | null;
+                page_size?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_GeoInboundRequestList_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_calls_outbound_v1_ops_calls_outbound_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsOutboundCallsData_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
                 };
             };
         };

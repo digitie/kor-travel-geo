@@ -1,3 +1,5 @@
+import { isValidRequestId } from "@kor-travel/ui/ops";
+
 /**
  * 운영 콘솔 경로(common 설계 §3.1 IA를 geo `/admin` 접두에 맞춤). 화면 간 교차 링크는 이 빌더로만 만든다.
  * 식별자는 경로 조각으로 인코딩한다(`job_key`는 `<code_location>:<job_name>`이라 `:`를 포함한다).
@@ -8,10 +10,16 @@ export const OPS_PATHS = {
   failures: "/admin/ops/failures",
   schedules: "/admin/ops/schedules",
   resources: "/admin/ops/resources",
+  calls: "/admin/ops/calls",
   logs: "/admin/ops/logs",
   datasets: "/admin/ops/datasets",
   history: "/admin/ops/x/history"
 } as const;
+
+export function opsRequestHref(requestId: string): string | null {
+  if (!isValidRequestId(requestId)) return null;
+  return `${OPS_PATHS.logs}?request_id=${encodeURIComponent(requestId)}`;
+}
 
 export function opsJobHref(jobKey: string): string {
   return `${OPS_PATHS.dagster}/jobs/${encodeURIComponent(jobKey)}`;

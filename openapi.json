@@ -4302,6 +4302,80 @@
         "title": "FileInventoryUsage",
         "type": "object"
       },
+      "GeoInboundRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "request_log_id": {
+            "title": "Request Log Id",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_log_id",
+          "request_id",
+          "at",
+          "method",
+          "route",
+          "status",
+          "duration_ms"
+        ],
+        "title": "GeoInboundRequest",
+        "type": "object"
+      },
+      "GeoInboundRequestList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GeoInboundRequest"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GeoInboundRequestList",
+        "type": "object"
+      },
       "GeoLogListData": {
         "additionalProperties": false,
         "properties": {
@@ -6760,6 +6834,23 @@
         "title": "OpsDisk",
         "type": "object"
       },
+      "OpsEnvelope_GeoInboundRequestList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GeoInboundRequestList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[GeoInboundRequestList]",
+        "type": "object"
+      },
       "OpsEnvelope_GeoLogListData_": {
         "additionalProperties": false,
         "properties": {
@@ -6945,6 +7036,23 @@
           "meta"
         ],
         "title": "OpsEnvelope[OpsLiveTicket]",
+        "type": "object"
+      },
+      "OpsEnvelope_OpsOutboundCallsData_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OpsOutboundCallsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OpsMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "OpsEnvelope[OpsOutboundCallsData]",
         "type": "object"
       },
       "OpsEnvelope_OpsOverviewData_": {
@@ -7998,6 +8106,99 @@
         "title": "OpsMeta",
         "type": "object"
       },
+      "OpsOutboundCallsData": {
+        "additionalProperties": false,
+        "description": "`GET {ops}/calls/outbound` 응답 `data`. 집계 구간은 `[window_from, window_to)`.",
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/OpsOutboundTargetStats"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "window_from": {
+            "title": "Window From",
+            "type": "string"
+          },
+          "window_to": {
+            "title": "Window To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_from",
+          "window_to",
+          "targets"
+        ],
+        "title": "OpsOutboundCallsData",
+        "type": "object"
+      },
+      "OpsOutboundTargetStats": {
+        "additionalProperties": false,
+        "description": "상위 API(target) 하나의 아웃바운드 집계(§3.2 API 호출).\n\n`quota_exhausted`는 서버 판정 플래그다(§2.3 `flag` domain). 집계할 호출이 없으면\n`p95_ms`·`last_call_at`은 null이다.",
+        "properties": {
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "errors": {
+            "minimum": 0.0,
+            "title": "Errors",
+            "type": "integer"
+          },
+          "last_call_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Call At"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpsQuotaUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quota_exhausted": {
+            "default": false,
+            "title": "Quota Exhausted",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "calls",
+          "errors"
+        ],
+        "title": "OpsOutboundTargetStats",
+        "type": "object"
+      },
       "OpsOverviewAction": {
         "additionalProperties": false,
         "properties": {
@@ -8393,6 +8594,39 @@
           "message"
         ],
         "title": "OpsProblemFieldError",
+        "type": "object"
+      },
+      "OpsQuotaUsage": {
+        "additionalProperties": false,
+        "description": "상위 API 한 곳의 quota(앱이 주입한 원천, §9.4).",
+        "properties": {
+          "limit": {
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "used": {
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ],
+        "title": "OpsQuotaUsage",
         "type": "object"
       },
       "OpsResources": {
@@ -23543,6 +23777,190 @@
           }
         },
         "summary": "Ops Action Recover"
+      }
+    },
+    "/v1/ops/calls/inbound": {
+      "get": {
+        "description": "요청 표본을 최신순으로 조회한다. 일반 조회 10%, 오류·1초 이상·쓰기 요청 전부.\n\n경로 검색은 1만 건 안에 다음 쪽 유무를 확정하지 못하면 422 LOG_SEARCH_LIMIT을 반환한다.",
+        "operationId": "ops_calls_inbound_v1_ops_calls_inbound_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z]{1,10}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "description": "가린 요청 경로의 부분 문자열(대소문자 무시)",
+            "in": "query",
+            "name": "route",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "가린 요청 경로의 부분 문자열(대소문자 무시)",
+              "title": "Route"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 599,
+                  "minimum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_GeoInboundRequestList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Ops Calls Inbound"
+      }
+    },
+    "/v1/ops/calls/outbound": {
+      "get": {
+        "description": "최근 24시간 동안 Geo API가 기록한 대상별 호출 수·오류 수·p95·마지막 시각.",
+        "operationId": "ops_calls_outbound_v1_ops_calls_outbound_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsEnvelope_OpsOutboundCallsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Ops Calls Outbound"
       }
     },
     "/v1/ops/capabilities": {

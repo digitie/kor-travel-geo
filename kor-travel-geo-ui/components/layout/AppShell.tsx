@@ -4,6 +4,7 @@
 import {
   Activity,
   Archive,
+  ArrowRightLeft,
   BarChart3,
   BellRing,
   Braces,
@@ -53,6 +54,7 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   opsSchedules: CalendarClock,
   opsDatasets: Hourglass,
   opsResources: Cpu,
+  opsCalls: ArrowRightLeft,
   opsLogs: Logs,
   opsHistory: ScrollText,
   opsLoadLogs: ScrollText,

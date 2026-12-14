@@ -22,10 +22,13 @@ from kortravelcommon.ops.models import (
     Instant,
     OpsActionTarget,
     OpsAllowedAction,
+    OpsInboundRequestRecord,
 )
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
+    "GeoInboundRequest",
+    "GeoInboundRequestList",
     "GeoLogListData",
     "GeoTimelineData",
     "OpsAlertDelivery",
@@ -78,6 +81,17 @@ ActionResultValue = Literal["accepted", "unchanged", "blocked", "unknown", "reje
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class GeoInboundRequest(OpsInboundRequestRecord):
+    # Geo 조회 역할에 없는 열은 응답과 직렬화 스키마에서도 제외한다.
+    actor: None = Field(default=None, exclude=True)
+    client: None = Field(default=None, exclude=True)
+    bytes_out: None = Field(default=None, exclude=True)
+
+
+class GeoInboundRequestList(_Model):
+    items: list[GeoInboundRequest]
 
 
 # 기존 OpenAPI 구성 요소 이름을 유지한다.

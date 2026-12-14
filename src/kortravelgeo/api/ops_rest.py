@@ -69,6 +69,7 @@ from kortravelcommon.ops.models import (
     OpsActionTarget,
     OpsAllowedAction,
     OpsEnvelope,
+    OpsOutboundCallsData,
     OpsProblem,
     OpsResources,
     to_kst_iso,
@@ -83,6 +84,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from kortravelgeo.api._dagster_client import _dagster_urls
 from kortravelgeo.api.ops_bridge import GeoDagsterGraphQL, run_trigger
+from kortravelgeo.api.ops_calls import InboundQuery, read_inbound, read_outbound
 from kortravelgeo.api.ops_console import (
     LEDGER,
     OPS_PREFIX,
@@ -94,6 +96,7 @@ from kortravelgeo.api.ops_console import (
 )
 from kortravelgeo.api.ops_logs import LogQuery, LogSearchLimitError, read_logs, read_timeline
 from kortravelgeo.api.ops_models import (
+    GeoInboundRequestList,
     GeoLogListData,
     GeoTimelineData,
     OpsBackupArtifact,
@@ -145,7 +148,9 @@ __all__ = [
 
 _LOGGER = logging.getLogger(__name__)
 
-OPS_REST_CAPABILITIES = ("dagster", "datasets", "failures", "logs", "overview", "resources")
+OPS_REST_CAPABILITIES = (
+    "calls", "dagster", "datasets", "failures", "logs", "overview", "resources",
+)
 
 GEO_REST_OPERATIONS: Mapping[str, str] = {
     "KtOpsGeoRepository": """
@@ -1095,6 +1100,36 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if truncated:
             source.update(status="stale", reason="TIMELINE_TRUNCATED")
         return {"data": payload, "meta": _meta(request, started, sources=[source])}
+
+    @logs.get("/calls/outbound", response_model=OpsEnvelope[OpsOutboundCallsData],
+              response_model_exclude_unset=True, responses={403: problem, 422: problem})
+    async def ops_calls_outbound(request: Request, response: Response) -> Any:
+        """최근 24시간 동안 Geo API가 기록한 대상별 호출 수·오류 수·p95·마지막 시각."""
+        started = time.monotonic()
+        response.headers["Cache-Control"] = "no-store"
+        if request.query_params:
+            raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
+        payload = await read_outbound(rest.engine)
+        return {"data": payload, "meta": _meta(request, started)}
+
+    @logs.get("/calls/inbound", response_model=OpsEnvelope[GeoInboundRequestList],
+              response_model_exclude_unset=True, responses={403: problem, 422: problem})
+    async def ops_calls_inbound(
+        request: Request, response: Response, query: InboundQuery = Query(),
+    ) -> Any:
+        """요청 표본을 최신순으로 조회한다. 일반 조회 10%, 오류·1초 이상·쓰기 요청 전부.
+
+        경로 검색은 1만 건 안에 다음 쪽 유무를 확정하지 못하면 422 LOG_SEARCH_LIMIT을 반환한다.
+        """
+        started = time.monotonic()
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            payload, page = await read_inbound(rest.engine, rest.cursor, query)
+        except LogSearchLimitError as exc:
+            raise OpsHttpError(422, "LOG_SEARCH_LIMIT", "Unprocessable Entity") from exc
+        except CursorTampered as exc:
+            raise OpsHttpError(422, exc.code, "Unprocessable Entity") from exc
+        return {"data": payload, "meta": _meta(request, started, page=page)}
 
     router.include_router(logs)
 

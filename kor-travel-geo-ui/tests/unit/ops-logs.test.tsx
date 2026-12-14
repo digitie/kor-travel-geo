@@ -4,9 +4,9 @@ import { OpsLogConsole } from "@kor-travel/ui/ops";
 import OpsLogsPage from "@/app/admin/ops/logs/page";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 
-vi.mock("@/components/admin/ops/GeoOpsSession", () => ({ GeoOpsSession: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@kor-travel/ui/ops", async (importOriginal) => ({
   ...await importOriginal<typeof import("@kor-travel/ui/ops")>(),
+  OpsSessionBoundary: ({ children }: { children: React.ReactNode }) => children,
   OpsLogConsole: vi.fn(() => null)
 }));
 

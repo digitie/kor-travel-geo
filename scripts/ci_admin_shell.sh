@@ -23,4 +23,4 @@ server=$!
 trap 'kill "$server" "$api" 2>/dev/null || true' EXIT
 curl --retry 10 --retry-connrefused --retry-delay 1 -sS -o /dev/null "$PLAYWRIGHT_BASE_URL/login"
 kill -0 "$server" "$api"
-node_modules/.bin/playwright test tests/e2e/admin-shell.spec.ts tests/e2e/ops-logs.spec.ts --retries=0
+node_modules/.bin/playwright test tests/e2e/admin-shell.spec.ts tests/e2e/ops-logs.spec.ts tests/e2e/ops-calls.spec.ts --retries=0

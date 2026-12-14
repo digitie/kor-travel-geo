@@ -47,6 +47,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     pathname.current = "/admin/ops/x/history";
     render(<AppShell logsAndMetrics={false}><PageHeader title="운영 이력" /></AppShell>);
     expect(screen.queryByRole("link", { name: "자원·실시간 지표" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "API 호출" })).toBeNull();
     expect(screen.queryByRole("link", { name: "로그·요청 타임라인" })).toBeNull();
     expect(screen.getByRole("link", { name: "테이블 통계" })).toHaveAttribute("href", "/admin/tables");
     expect(screen.getAllByText("앱 확장 칸")).toHaveLength(2);
@@ -68,7 +69,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     );
     const group = screen.getByRole("heading", { name: "모니터링" }).closest("section")!;
     const paths = within(group).getAllByRole("link").map(link => link.getAttribute("href"));
-    expect(paths).toEqual(allowed ? ["/admin/ops/logs", "/admin/tables"] : ["/admin/tables"]);
+    expect(paths).toEqual(allowed ? ["/admin/ops/calls", "/admin/ops/logs", "/admin/tables"] : ["/admin/tables"]);
     expect(screen.queryAllByRole("link", { name: /자원·실시간 지표/ })).toHaveLength(allowed ? 1 : 0);
     expect(screen.getByRole("link", { name: /적재 작업 로그/ })).toHaveAttribute("href", "/admin/ops/x/load-logs");
   });
@@ -102,13 +103,14 @@ describe("AppShell — Common AdminShell 연결", () => {
     const links = within(nav).getAllByRole("link");
     const labels = links.map((link) => link.getAttribute("aria-label"));
     const start = labels.indexOf("운영 개요");
-    expect(labels.slice(start, start + 12)).toEqual([
+    expect(labels.slice(start, start + 13)).toEqual([
       "운영 개요",
       "Dagster 카탈로그",
       "실패 알림",
       "스케줄·센서",
       "데이터셋 신선도",
       "자원·실시간 지표",
+      "API 호출",
       "로그·요청 타임라인",
       "테이블 통계",
       "원천 파일",
