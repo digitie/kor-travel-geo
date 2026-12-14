@@ -3,8 +3,12 @@
 
 const logout = "kor-travel-geo:logout";
 
-export function notifyGeoLogout() {
+export function invalidateGeoOpsSession() {
   window.dispatchEvent(new Event(logout));
+}
+
+export function notifyGeoLogout() {
+  invalidateGeoOpsSession();
   try {
     window.localStorage.setItem(logout, String(Date.now()));
   } catch {

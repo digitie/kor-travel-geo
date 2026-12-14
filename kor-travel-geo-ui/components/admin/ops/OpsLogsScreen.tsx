@@ -2,13 +2,25 @@
 
 import { createOpsLogAdapter, OpsLogConsole, type OpsConsoleLogs, type OpsConsoleTimeline } from "@kor-travel/ui/ops";
 import { useAdminRuntime } from "@/lib/admin-runtime";
-import { opsErrorMessage, opsGet } from "@/lib/ops/api";
+import { opsErrorMessage, opsGet, OpsRequestError } from "@/lib/ops/api";
+import { invalidateGeoOpsSession } from "@/lib/ops/session-events";
 import { canReadLogsAndMetrics } from "@/lib/roles";
 import { GeoOpsSession } from "./GeoOpsSession";
 
+async function read<T>(signal: AbortSignal, path: string, params?: Parameters<typeof opsGet>[1]) {
+  try {
+    return await opsGet<T>(path, params, signal);
+  } catch (error) {
+    if (!signal.aborted && error instanceof OpsRequestError && (error.status === 401 || error.status === 403)) {
+      invalidateGeoOpsSession();
+    }
+    throw error;
+  }
+}
+
 const readers = createOpsLogAdapter({
-  loadLogs: (query, signal) => opsGet<OpsConsoleLogs>("/logs", query, signal),
-  loadTimeline: (id, signal) => opsGet<OpsConsoleTimeline>(`/timeline/${encodeURIComponent(id)}`, undefined, signal)
+  loadLogs: (query, signal) => read<OpsConsoleLogs>(signal, "/logs", query),
+  loadTimeline: (id, signal) => read<OpsConsoleTimeline>(signal, `/timeline/${encodeURIComponent(id)}`)
 }, { requireFirstCursor: true });
 
 export function OpsLogsScreen({ initialRequestId }: { initialRequestId?: string }) {

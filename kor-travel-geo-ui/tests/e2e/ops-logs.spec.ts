@@ -178,3 +178,44 @@ test("로그아웃 알림과 복귀 시 권한 거부가 이전 행과 상세 �
   await expect(rows).toHaveCount(0);
   await expect(page.locator('[data-slot="ops-log-console"]')).toHaveCount(0);
 });
+
+test("타임라인 권한을 거부하면 먼저 허용된 목록과 선택 행도 사라진다", async ({ page }) => {
+  await mockLogs(page);
+  await page.route("**/api/proxy/v1/ops/timeline/**", route =>
+    route.fulfill({ status: 403, json: { code: "SCOPE_DENIED" } }));
+  await page.goto("/admin/ops/logs");
+  const rows = page.locator('[data-slot="ops-log-row"]');
+  await expect(rows).toHaveCount(9);
+  await rows.nth(3).click();
+  await expect(page.getByText(/세션 또는 권한을 확인할 수 없습니다/)).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('[data-slot="ops-log-console"]')).toHaveCount(0);
+});
+
+test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 복귀 후 뒤로 가기는 상세만 닫는다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await mockLogs(page);
+  await page.goto("/admin/ops/logs");
+  const rows = page.locator('[data-slot="ops-log-row"]');
+  const dialog = page.getByRole("dialog", { name: "선택 로그 상세" });
+  await rows.first().click();
+  await expect(dialog).toBeVisible();
+  const back = await page.evaluate(() => {
+    let calls = 0;
+    const original = history.back;
+    history.back = () => { calls++; };
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    return new Promise<number>(resolve => requestAnimationFrame(() => {
+      history.back = original;
+      resolve(calls);
+    }));
+  });
+  expect(back).toBe(0);
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await rows.first().click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(rows).toHaveCount(9);
+});
