@@ -45,18 +45,18 @@ export function OpsLogsScreen({ initialRequestId }: { initialRequestId?: string 
 
   return (
     <>
-    {limited && (
-      <p role="status" className="mb-3 text-sm text-kt-warning">
-        조회 범위가 1만 건을 넘었습니다. 기간을 줄이거나 원천·최소 수준을 선택해 다시 검색하세요.
-      </p>
-    )}
-    <OpsLogConsole
-      key={sessionRoles?.join(",")}
-      loadLogs={read}
-      loadTimeline={loadTimeline}
-      initialRequestId={initialRequestId}
-      requestNote="요청 로그에는 일반 조회의 10%와 오류·1초 이상 걸린 요청·쓰기 요청이 기록됩니다."
-    />
+      <OpsLogConsole
+        key={sessionRoles?.join(",")}
+        loadLogs={read}
+        loadTimeline={loadTimeline}
+        initialRequestId={initialRequestId}
+        requestNote="요청 로그에는 일반 조회의 10%와 오류·1초 이상 걸린 요청·쓰기 요청이 기록됩니다."
+      />
+      {limited && (
+        <p role="status" className="sticky bottom-0 mt-3 bg-card py-2 text-sm text-kt-warning">
+          조회 범위가 1만 건을 넘었습니다. 기간을 줄이거나 원천·최소 수준을 선택해 다시 검색하세요.
+        </p>
+      )}
     </>
   );
 }
