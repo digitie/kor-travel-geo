@@ -1,3 +1,10 @@
+# Common 개별 호출 목록의 첫 오류 표시 수정
+
+- UI 0.2.25, tokens 0.1.26, toast 0.1.25를 [main 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49228666984) `0689ffcd3b2c98af6c7743b85529bf5722be0407`와 대조했다.
+- 카탈로그·정책 커밋은 `a55eddf19a8640a244261c1919ddc775e2d89515`다. Common 갱신 도구로 패키지·원장·lock·guard 참조를 맞추고 별도 Python 정책 checkout도 같은 커밋에 고정했다.
+
+## 이전 판
+
 # Common API 호출 화면과 브라우저 검사
 
 - UI 0.2.24, tokens 0.1.25, toast 0.1.24를 [main 제작본](https://github.com/digitie/kor-travel-common/actions/runs/49217907729) `00ea61cfd209264378d31938acfd9a7209b566dd`와 대조했다.
