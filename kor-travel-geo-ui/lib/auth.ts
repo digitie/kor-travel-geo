@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { sanitizeLocalPath as commonLocalPath } from "@kor-travel/ui/navigation";
+import { createLoginPathSanitizer } from "@kor-travel/ui/navigation";
 import { clientIpForThrottle, trustedClientIp } from "@/lib/request-ip";
 
 export const SESSION_COOKIE_NAME = "ktg_ui_session";
@@ -312,19 +312,7 @@ export function clearLoginFailures(request: RequestLike): void {
   loginFailures.delete(loginAttemptKey(request));
 }
 
-export function sanitizeLocalPath(
-  raw: string | null | undefined,
-  fallback = "/debug/geocode"
-): string {
-  if (!raw) return fallback;
-  try {
-    const decoded = decodeURIComponent(raw);
-    const safe = commonLocalPath(decoded);
-    return safe === "/" && decoded !== "/" ? fallback : safe;
-  } catch {
-    return fallback;
-  }
-}
+export const sanitizeLocalPath = createLoginPathSanitizer({ decode: true, fallback: "/debug/geocode" });
 
 async function verifyPassword(password: string, encoded: string): Promise<boolean> {
   const parts = encoded.split("$");

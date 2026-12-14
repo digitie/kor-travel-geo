@@ -2,7 +2,7 @@
 
 import { Info } from "lucide-react";
 
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ClickHelpTip } from "@kor-travel/ui/help-tip";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 export function HelpTip({
   label = "도움말",
   className,
-  children
+  children,
 }: {
   /** 아이콘 버튼의 접근명 (예: "복원 대상 DB 이름 도움말"). */
   label?: string;
@@ -20,20 +20,16 @@ export function HelpTip({
   children: React.ReactNode;
 }) {
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className={cn(
-            "inline-flex size-5 shrink-0 items-center justify-center rounded-full align-middle text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-            className
-          )}
-        >
-          <Info className="size-3.5" aria-hidden="true" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="text-xs leading-relaxed">{children}</PopoverContent>
-    </Popover>
+    <ClickHelpTip
+      label={label}
+      className={cn(
+        "inline-flex size-5 shrink-0 items-center justify-center rounded-full align-middle text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        className,
+      )}
+      icon={<Info className="size-3.5" aria-hidden="true" />}
+      contentClassName="text-xs leading-relaxed"
+    >
+      {children}
+    </ClickHelpTip>
   );
 }

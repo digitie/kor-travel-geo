@@ -305,21 +305,32 @@ describe("자원 화면", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("ops:metrics");
   });
 
-  it("403 이후 이전 자원 표본을 폐기하고 자동으로 다시 요청하지 않는다", async () => {
+  it("서버에서 역할 변경을 확인하면 자원 조회를 시작하지 않는다", async () => {
+    routeFetch({ "/api/auth/session": { roles: ["source_file_viewer"], revision: "changed" } });
+    render(<ResourceScreen />, { wrapper: wrapper("", "source_file_manager") });
+    expect(await screen.findByRole("alert")).toHaveTextContent("세션");
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(["/api/auth/session"]);
+  });
+
+  it.each(["METRICS_DENIED", "SCOPE_DENIED"])("403 %s 이후 이전 자원 표본과 재시도를 폐기한다", async code => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const path = "/api/proxy/v1/ops/resources";
-    const host = { host: "private-node", sampled_at: META.generated_at, disks: [], psi: {} };
-    routeFetch({ [path]: { data: { hosts: [host] }, meta: META } });
+    const session = { roles: ["source_file_manager"], revision: "admin-1" };
+    const host = { host: "private-node", sampled_at: META.generated_at, disks: [], psi: {},
+      cpu_pct: 0, load1: null, mem_total_bytes: null, mem_used_bytes: null };
+    const data = { hosts: [host], containers: [], concurrency: null, db: null, run_queue: null, valkey: null };
+    routeFetch({ "/api/auth/session": session, [path]: { data, meta: META } });
     render(<ResourceScreen />, { wrapper: wrapper("", "source_file_manager", client) });
     await screen.findByText("private-node");
-    routeFetch({ [path]: forbidden("METRICS_DENIED") });
-    await refresh(client, "resources");
+    routeFetch({ "/api/auth/session": session, [path]: forbidden(code) });
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(screen.queryByText("private-node")).toBeNull();
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
     await screen.findByText(/ops:metrics/);
     expect(screen.queryByText("private-node")).toBeNull();
     await waitFor(() => expect(JSON.stringify(client.getQueriesData({ queryKey: ["ops", "resources"] }))).not.toContain("private-node"));
-    fetchMock.mockClear();
-    await refresh(client, "resources");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => url === path)).toHaveLength(2);
   });
 });
 

@@ -9,7 +9,10 @@ import { opsErrorMessage } from "@/lib/ops/api";
 import { subscribeGeoLogout } from "@/lib/ops/session-events";
 import { canReadLogsAndMetrics } from "@/lib/roles";
 
-export function GeoOpsSession({ children }: { children: ReactNode }) {
+export function GeoOpsSession({ children, deniedCode = "SCOPE_DENIED" }: {
+  children: ReactNode;
+  deniedCode?: "SCOPE_DENIED" | "METRICS_DENIED";
+}) {
   const { sessionRoles, sessionRolesError } = useAdminRuntime();
   const { scopeKey, verify } = useOpsRoleSession(
     sessionRoles, !sessionRolesError && canReadLogsAndMetrics(sessionRoles)
@@ -18,7 +21,7 @@ export function GeoOpsSession({ children }: { children: ReactNode }) {
   if (!scopeKey) {
     const error = sessionRolesError
       ? opsErrorMessage(500, "ADMIN_SESSION_ROLES_INVALID")
-      : opsErrorMessage(403, "SCOPE_DENIED");
+      : opsErrorMessage(403, deniedCode);
     return <OpsScreenFallback slot="geo-ops-session" error={error} />;
   }
 
