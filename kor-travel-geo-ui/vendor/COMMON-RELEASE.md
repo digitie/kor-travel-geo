@@ -1,3 +1,10 @@
+# Common 로그 조회와 세션 재검증
+
+- UI 0.2.23, tokens 0.1.24, toast 0.1.23의 제작 커밋은 `293a5750026664e80058393563d7068b95cc4b91`다.
+- 정책과 카탈로그를 `275070b6d234bc85ffd14f30bc83383234307a10`에 고정했다. [제작 워크플로](https://github.com/digitie/kor-travel-common/actions/runs/49213505848)의 산출물 16718315546에서 ZIP 해시 `sha256:101d3a655d70702d2076e7a7ff348d8493f97661da3bd836e54d5072e99b3ada`, SOURCE_SHA, SHA256SUMS와 각 패키지의 SHA-512 SRI를 확인했다.
+
+## 이전 판
+
 # Common 로그 검색과 원천 버튼
 
 - UI 0.2.22, tokens 0.1.23, toast 0.1.22의 제작 커밋은 `a781d0a9523eca69ffcb4568f791158e4dd521ae`다.
