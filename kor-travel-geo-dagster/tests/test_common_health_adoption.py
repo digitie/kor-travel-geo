@@ -16,7 +16,7 @@ import pytest
 from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COMMON_COMMIT = "51691c4120f47f480f2f84f287ae6ef9236711a6"
+_COMMON_COMMIT = "52fab28e32f3caa629ef3532165cb8e02c93fe7b"
 
 
 def test_dagster_package_installs_exact_common_with_explicit_grpc_extra() -> None:
