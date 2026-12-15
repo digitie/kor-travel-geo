@@ -242,10 +242,11 @@ def test_dagster_events_use_raw_page_and_validate_progress(api: tuple[TestClient
         "repositoryOrigin": {"repositoryLocationName": rest.location,
                              "repositoryName": rest.repository},
     }
-    row = {"level": "ERROR", "timestamp": "1010000", "message": "token=fixture-secret"}
+    row = {"runId": run_id, "level": "ERROR", "timestamp": "1010000",
+           "message": "token=fixture-secret"}
     page: dict[str, object] = {
         "__typename": "EventConnection", "hasMore": True, "cursor": "raw-next",
-        "events": [{**row, "runId": "foreign"}, {**row, "level": "INFO"}],
+        "events": [{**row, "level": "DEBUG"}, {**row, "level": "INFO"}],
     }
     rest.gql = AsyncMock(return_value={"runOrError": node, "logsForRun": page})
     params = {"min_level": "CRITICAL", "errors_only": "true"}
@@ -255,6 +256,11 @@ def test_dagster_events_use_raw_page_and_validate_progress(api: tuple[TestClient
     assert cursor and cursor != "raw-next"
     assert client.get(path, params={"cursor": cursor}, headers=_headers(_ADMIN)).status_code == 422
     params["cursor"] = cursor
+    for bad in ({"level": "DEBUG"}, {"level": "DEBUG", "runId": "foreign"}):
+        rest.gql.return_value["logsForRun"] = {**page, "cursor": "later", "events": [row, bad]}
+        failed = client.get(path, params=params, headers=_headers(_ADMIN))
+        assert failed.status_code == 503
+        assert "later" not in failed.text and "fixture-secret" not in failed.text
     patches: list[dict[str, object]] = [
         {}, {"cursor": "x" * 2048}, {"cursor": " "}, {"cursor": None}, {"cursor": 0},
         {"hasMore": "true"}, {"hasMore": None}, {"__typename": "PythonError"},
@@ -269,7 +275,7 @@ def test_dagster_events_use_raw_page_and_validate_progress(api: tuple[TestClient
         assert "fixture-secret" not in failed.text
     rest.gql.return_value["logsForRun"] = {
         **page, "hasMore": False, "events": [
-            {**row, "runId": "other"}, {**row, "timestamp": None}, row, row,
+            {**row, "level": "DEBUG"}, {**row, "timestamp": None}, row, row,
         ],
     }
     final = client.get(path, params=params, headers=_headers(_ADMIN))

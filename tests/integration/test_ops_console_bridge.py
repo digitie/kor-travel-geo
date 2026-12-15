@@ -19,6 +19,7 @@ import httpx
 import pytest
 from kortravelcommon.ops.dagster_bridge import BridgeRun
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from kortravelgeo.api.ops_bridge import FailureRecorder, OpsBridge, TelegramAlertSender
 from kortravelgeo.infra.engine import make_async_engine
@@ -28,7 +29,7 @@ from tests.integration._pg_guard import require_disposable_database
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from sqlalchemy.ext.asyncio import AsyncEngine
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 pytestmark = pytest.mark.asyncio
 LOCATION = "kortravelgeo_dagster.definitions"
@@ -110,9 +111,12 @@ async def _finish(engine: AsyncEngine, recorder: FailureRecorder, fake: FakeGrap
         await recorder(conn, bridge_run)
 
 
-@pytest.mark.parametrize("mismatch", ["detail", "logs", "tail"])
+@pytest.mark.parametrize(("mismatch", "fail_insert"), [
+    ("detail", False), ("logs_missing", False), ("logs_foreign", False),
+    ("tail_missing", False), ("tail_foreign", False), ("tail_missing", True),
+])
 async def test_poll_defers_only_unverified_run_and_retries_without_losing_events(
-    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, mismatch: str,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, mismatch: str, fail_insert: bool,
 ) -> None:
     delayed, valid = str(uuid.uuid4()), str(uuid.uuid4())
     fake = FakeGraphQL()
@@ -142,19 +146,20 @@ async def test_poll_defers_only_unverified_run_and_retries_without_losing_events
         key = variables["runId"]
         calls.append((op, key))
         invalid = key == delayed and not retry
+        bad_event = {} if mismatch.endswith("_missing") else {"runId": valid}
         if op == "KtOpsRunEvents":
             event = {"runId": key, "timestamp": "1700000000000", "stepKey": "load_step",
                      "eventType": "STEP_FAILURE", "level": "ERROR"}
-            if invalid and mismatch == "logs":
-                del event["runId"]
-            data = {"logsForRun": {"__typename": "EventConnection", "events": [event],
+            events = [event, bad_event] if invalid and mismatch.startswith("logs") else [event]
+            data = {"logsForRun": {"__typename": "EventConnection", "events": events,
                                    "hasMore": False, "cursor": final_cursor}}
         else:
             data = await fake.execute(op, variables)
             if op == "KtOpsGeoRunTail":
                 assert json.loads(base64.b64decode(variables["afterCursor"]))["value"] == 123
-                if invalid and mismatch == "tail":
-                    data["logsForRun"]["events"] = [{"runId": valid}]
+                if invalid and mismatch.startswith("tail"):
+                    tail = data["logsForRun"]
+                    tail["events"] = [*tail["events"], bad_event]
             elif invalid and mismatch == "detail":
                 data["runOrError"]["jobName"] = "foreign"
         return httpx.Response(200, json={"data": data})
@@ -174,16 +179,36 @@ async def test_poll_defers_only_unverified_run_and_retries_without_losing_events
                         ops_telegram_chat_id="-1")
     bridge = OpsBridge(settings, engine=engine)
     try:
+        if fail_insert:
+            async def reject_summary(conn: AsyncConnection, *args: Any) -> None:
+                # 경보를 쓴 뒤 마지막 요약 INSERT에서 실제 NOT NULL 위반을 일으킨다.
+                await conn.execute(text("INSERT INTO ops.ops_run_summary (run_id) VALUES (NULL)"))
+
+            with monkeypatch.context() as patch:
+                patch.setattr(bridge.recorder, "_summary", reject_summary)
+                with pytest.raises(IntegrityError):
+                    await bridge.bridge.poll_once()
+            for key in (delayed, valid):
+                assert await counts(key) == (0, 0, 0, 0, 0)
+            async with engine.connect() as conn:
+                assert await conn.scalar(text(
+                    "SELECT runs_updated_after FROM ops.ops_bridge_state WHERE id = 1"
+                )) == watermark
+            calls.clear()
+
         first = await bridge.bridge.poll_once()
         assert first and first.runs_seen == 2
         assert first.run_ids == [valid] and first.finished == 1
         assert await counts(delayed) == (0, 0, 0, 0, 0)
         assert await counts(valid) == (1, 3, 1, 1, 1)
-        assert calls.count(("KtOpsGeoRunTail", delayed)) == int(mismatch == "tail")
+        assert calls.count(("KtOpsGeoRunTail", delayed)) == int(mismatch.startswith("tail"))
         bridge.recorder.batch_committed()
         retry = True
         second = await bridge.bridge.poll_once()
         assert second and second.run_ids == [delayed] and second.finished == 1
+        bridge.recorder.batch_committed()
+        third = await bridge.bridge.poll_once()
+        assert third and third.finished == 0
         for key in (delayed, valid):
             assert await counts(key) == (1, 3, 1, 1, 1)
             async with engine.connect() as conn:

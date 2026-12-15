@@ -29,6 +29,7 @@ def test_geo_graphql_documents_validate_against_dagster_schema() -> None:
     schema = schema_mod.create_schema()
     documents = {**GEO_OPERATIONS, **GEO_REST_OPERATIONS}
     documents["KtOpsBridgeRunScope"] = OPERATIONS["KtOpsBridgeRunScope"]
+    documents["KtOpsRunEvents"] = OPERATIONS["KtOpsRunEvents"]
     for name, document in documents.items():
         errors = graphql.validate(schema.graphql_schema, graphql.parse(document))
         assert not errors, (name, [e.message for e in errors])
@@ -102,3 +103,24 @@ async def test_unverified_event_defers_whole_run(
         graphql = GeoDagsterGraphQL(client, "http://dagster.test/graphql")
         with pytest.raises(DeferBridgeRun):
             await graphql.execute(operation, {"runId": "id"})
+
+
+@pytest.mark.parametrize("unverified", [{}, {"runId": "other"}, {"runId": None}])
+async def test_unverified_tail_never_falls_back_to_metadata(
+    unverified: dict[str, str | None],
+) -> None:
+    node = {
+        "__typename": "Run", "runId": "id", "jobName": "job",
+        "repositoryOrigin": {"repositoryLocationName": "geo", "repositoryName": "repo"},
+    }
+    events = [{"runId": "id"}, unverified]
+    graphql = Mock(execute=AsyncMock(side_effect=[
+        {"runOrError": dict(node)} if i % 2 == 0 else
+        {"logsForRun": {"__typename": "EventConnection", "events": events}}
+        for i in range(8)
+    ]))
+    recorder = FailureRecorder(graphql, location="geo", repository="repo", telegram_enabled=False)
+    run = BridgeRun("id", "geo", "job", "FAILURE", None, None, None)
+    for _ in range(4):
+        with pytest.raises(DeferBridgeRun):
+            await recorder.prepare_finished(run, None)

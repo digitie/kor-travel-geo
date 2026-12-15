@@ -38,7 +38,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from kortravelcommon.dagster_ops import RunControlError
-from kortravelcommon.dagster_run_scope import matches_run
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
@@ -1380,18 +1380,13 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         steps: Counter[str] = Counter()
         errors: Counter[str] = Counter()
         try:
-            # 필터 결과가 비어도 원본 페이지의 진행 여부를 먼저 검증한다.
+            # 필터에 가려지는 행까지 출처를 확인한 뒤에만 다음 커서를 계산한다.
+            if not matches_run_events(conn_data.get("events"), run_id):
+                raise ValueError("이벤트 실행 ID 불일치")
             position = next_event_cursor(
                 after=after, has_more=conn_data.get("hasMore"), cursor=conn_data.get("cursor"),
             )
-            rows = conn_data.get("events")
-            if not isinstance(rows, list):
-                raise ValueError("이벤트 목록 누락")
-            for index, event in enumerate(rows):
-                if not isinstance(event, dict):
-                    raise ValueError("이벤트 형식 오류")
-                if event.get("runId", run_id) != run_id:
-                    continue
+            for index, event in enumerate(conn_data["events"]):
                 if any(event.get(field) is not None and not isinstance(event[field], str)
                        for field in ("level", "stepKey", "eventType", "message")):
                     raise ValueError("이벤트 필드 오류")

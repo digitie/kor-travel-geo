@@ -42,7 +42,7 @@ from kortravelcommon.dagster_monitoring import (
     run_failure_components,
     run_trigger,
 )
-from kortravelcommon.dagster_run_scope import matches_run
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.alert_delivery import TelegramPolicy, telegram_request
 from kortravelcommon.ops.dagster_bridge import (
@@ -192,13 +192,12 @@ class GeoDagsterGraphQL:
             result = data.get("logsForRun")
             if isinstance(result, dict) and result.get("__typename") == "RunNotFoundError":
                 raise DeferBridgeRun
-            if isinstance(result, dict) and result.get("__typename") == "EventConnection":
-                events = result.get("events")
-                if not isinstance(events, list) or any(
-                    not isinstance(row, dict) or row.get("runId") != variables["runId"]
-                    for row in events
-                ):
-                    raise DeferBridgeRun
+            if (
+                isinstance(result, dict)
+                and result.get("__typename") == "EventConnection"
+                and not matches_run_events(result.get("events"), variables.get("runId", ""))
+            ):
+                raise DeferBridgeRun
         return data
 
 
@@ -285,6 +284,8 @@ class FailureRecorder(TerminalRunMonitor):
                 self.graphql, "KtOpsGeoRunTail", run_id=run.run_id, node=node,
                 cursor=cursor, limit=TAIL_EVENTS,
             )
+            if not matches_run_events(node["eventConnection"]["events"], run.run_id):
+                raise DeferBridgeRun
             return data
         except DagsterUnavailable:
             # 통신 장애만 횟수에 넣는다. 세 번째에는 확보한 실행 정보로 진행한다.
@@ -299,13 +300,11 @@ class FailureRecorder(TerminalRunMonitor):
         if data is None:
             raise RuntimeError("종료 정보가 준비되지 않은 실행입니다.")
         try:
-            async with conn.begin_nested():
-                await self._record(conn, run, data)
-        except Exception:
-            _LOGGER.error("ops bridge: run %s finish record failed", run.run_id, exc_info=True)
-
-    async def _record(self, conn: AsyncConnection, run: BridgeRun, data: Mapping[str, Any]) -> None:
-        facts = run_facts(run, data)
+            facts = run_facts(run, data)
+        except (TypeError, ValueError, OverflowError, OSError):
+            _LOGGER.error("ops bridge: run %s invalid terminal facts", run.run_id)
+            return
+        # 쓰기 실패는 finished·커서·경보를 같은 트랜잭션에서 모두 되돌려야 한다.
         signature: str | None = None
         if facts.status in ("FAILURE", "CANCELED"):
             components = run_failure_components(
