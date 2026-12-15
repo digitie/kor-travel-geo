@@ -1,3 +1,8 @@
+import {
+  expectAdminDrawerClosed,
+  expectAdminShellNavigation,
+  expectAdminShellWidth,
+} from "@kor-travel/ui/ops-browser-test";
 import { expect, test } from "@playwright/test";
 
 import { ADMIN_NAV_GROUPS, ADMIN_PAGES, DEBUG_PAGES, adminPageHeading } from "../../lib/admin-pages";
@@ -146,8 +151,7 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/admin", { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading", { exact: true, name: adminPageHeading(ADMIN_PAGES.home.title) })).toBeVisible();
-      const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-      expect(documentWidth, `viewport ${width}px`).toBeLessThanOrEqual(width);
+      await expectAdminShellWidth(page, { width });
     }
   });
 
@@ -163,12 +167,11 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
       await expect(page.getByRole("heading", { level: 1, exact: true, name: adminPageHeading(ADMIN_PAGES.home.title) })).toBeVisible();
 
       const menuButton = page.getByRole("button", { name: "메뉴 열기", exact: true });
+      await expectAdminShellNavigation(page, viewport.vertical ? "desktop" : "mobile", menuButton);
       const toggle = page.getByRole("button", { name: "좌측 메뉴 접기" });
       if (viewport.vertical) {
         await expect(toggle).toBeVisible();
-        await expect(menuButton).toBeHidden();
       } else {
-        await expect(page.locator('[data-slot="admin-shell-rail"]')).toBeHidden();
         await menuButton.click();
         await expect(page.getByRole("dialog", { name: "주요 메뉴" })).toBeVisible();
       }
@@ -178,19 +181,17 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
         : page.getByRole("dialog", { name: "주요 메뉴" }).getByRole("navigation", { name: "주요 메뉴" });
       await expect(navigation.getByRole("link")).toHaveCount(navLinks.length);
       expect(await navigation.evaluate((element) => getComputedStyle(element).flexDirection)).toBe("column");
-      const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-      expect(documentWidth).toBeLessThanOrEqual(viewport.width);
+      await expectAdminShellWidth(page, { width: viewport.width });
 
       if (!viewport.vertical) {
         await navigation.getByRole("link", { name: "Geocode", exact: true }).click();
         await page.waitForLoadState("domcontentloaded");
         await expect(page.getByRole("heading", { name: adminPageHeading(DEBUG_PAGES.geocode.title), exact: true })).toBeVisible();
-        await expect(page.getByRole("dialog")).toBeHidden();
+        await expectAdminDrawerClosed(page.getByRole("dialog"), "hidden");
         await menuButton.click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await page.keyboard.press("Escape");
-        await expect(page.getByRole("dialog")).toBeHidden();
-        await expect(menuButton).toBeFocused();
+        await expectAdminDrawerClosed(page.getByRole("dialog"), "hidden", menuButton);
       }
     });
   }
