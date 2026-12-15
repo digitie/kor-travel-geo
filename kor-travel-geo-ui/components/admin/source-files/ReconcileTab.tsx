@@ -1,5 +1,6 @@
 "use client";
 
+import { useDialogFocusReturn } from "@kor-travel/ui/dialog-focus-return";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, Trash2 } from "lucide-react";
 import { useCallback, useId, useMemo, useReducer, useRef, useState } from "react";
@@ -556,6 +557,10 @@ function BulkHardDeleteDialog({
   const [reason, setReason] = useState("");
   const confirmationOk = confirmation === HARD_DELETE_CONFIRMATION;
   const confirmBoxRef = useRef<HTMLDivElement>(null);
+  const focusReturn = useDialogFocusReturn({
+    initialFocus: () => confirmBoxRef.current?.querySelector("input") ?? null,
+    finalFocus: () => document.querySelector<HTMLElement>("[data-hard-delete-trigger]")
+  });
   const ackId = useId();
   const reasonId = useId();
 
@@ -583,18 +588,7 @@ function BulkHardDeleteDialog({
       <AlertDialogContent
         aria-label="원천 객체 영구 삭제"
         aria-labelledby={undefined}
-        onOpenAutoFocus={(event) => {
-          // 파괴적 다이얼로그: 열리면 확인 문구 입력에 바로 포커스를 둔다.
-          event.preventDefault();
-          confirmBoxRef.current?.querySelector("input")?.focus();
-        }}
-        onCloseAutoFocus={(event) => {
-          // 컨트롤드 다이얼로그(트리거 없음)라 radix 기본 복귀가 없음 — 트리거 버튼으로 복귀.
-          event.preventDefault();
-          document
-            .querySelector<HTMLElement>("[data-hard-delete-trigger]")
-            ?.focus();
-        }}
+        {...focusReturn}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>정리 대상 {objectKeys.length}건 영구 삭제</AlertDialogTitle>

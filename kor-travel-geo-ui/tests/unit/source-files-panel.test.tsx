@@ -412,6 +412,20 @@ describe("SourceFilesPanel", () => {
     expect(await screen.findByRole("heading", { name: "용량" })).toBeInTheDocument();
   });
 
+  it("영구 삭제 확인란으로 진입하고 취소 시 스크롤 이동 없이 호출 버튼으로 돌아간다", async () => {
+    renderPanel("reconcile");
+    fireEvent.click(await screen.findByLabelText(/정리 대상 선택:/));
+    const trigger = screen.getByRole("button", { name: /선택 항목 영구 삭제/ });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("alertdialog", { name: "원천 객체 영구 삭제" });
+    expect(within(dialog).getByLabelText("hard-delete 확인 문구")).toHaveFocus();
+    const focus = vi.spyOn(trigger, "focus");
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
   it("정리 대상을 선택해 typed-confirmation 일괄 영구 삭제(T-212)를 호출한다", async () => {
     renderPanel("reconcile");
     await screen.findByText("정합성 실행");
