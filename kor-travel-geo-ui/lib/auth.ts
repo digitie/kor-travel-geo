@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { verifyAdminPassword } from "@kor-travel/ui/admin-password";
 import { createLoginPathSanitizer } from "@kor-travel/ui/navigation";
 import { clientIpForThrottle, trustedClientIp } from "@/lib/request-ip";
 
@@ -93,7 +94,8 @@ export async function verifyAdminLogin(
   if (!passwordHash || !sessionSecretIsStrong(sessionSecret)) {
     return "misconfigured";
   }
-  const passwordMatches = await verifyPassword(input.password, passwordHash);
+  // 반복 횟수는 서버 설정에서만 온다. 기존 Geo의 Web Crypto unsigned long 범위를 유지한다.
+  const passwordMatches = await verifyAdminPassword(input.password, passwordHash, 0xffff_ffff);
   const usernameMatches = constantTimeEqual(input.username.trim(), expectedUsername);
   return usernameMatches && passwordMatches ? "ok" : "invalid";
 }
@@ -313,21 +315,6 @@ export function clearLoginFailures(request: RequestLike): void {
 }
 
 export const sanitizeLocalPath = createLoginPathSanitizer({ decode: true, fallback: "/debug/geocode" });
-
-async function verifyPassword(password: string, encoded: string): Promise<boolean> {
-  const parts = encoded.split("$");
-  if (parts.length !== 4 || parts[0] !== PASSWORD_HASH_ALGORITHM) {
-    return false;
-  }
-  const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations < 100_000) {
-    return false;
-  }
-  const salt = base64UrlDecode(parts[2]);
-  const expected = base64UrlDecode(parts[3]);
-  const actual = await pbkdf2(password, salt, iterations);
-  return constantTimeEqualBytes(actual, expected);
-}
 
 async function decodeSignedSession(
   value: string,

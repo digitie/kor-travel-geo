@@ -261,6 +261,41 @@ describe("실패 알림 화면", () => {
     allowed_actions: []
   };
 
+  it("다음 쪽을 기다리는 동안 이전 커서를 숨기고 필터·쪽 크기를 바꾸면 처음부터 조회한다", async () => {
+    const requests: URLSearchParams[] = [];
+    const token = "opaque+/=";
+    const page = { data: { items: [] }, meta: { ...META, page: { next_cursor: token } } };
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    fetchMock.mockImplementation(async (input: string) => {
+      const params = new URL(input, "https://geo.test").searchParams;
+      requests.push(params);
+      if (params.has("cursor") && !params.has("state")) return pending;
+      return Response.json(page);
+    });
+    render(<FailureInboxScreen signature={null} />, { wrapper: wrapper() });
+    const next = await screen.findByRole("button", { name: "다음" });
+    fireEvent.click(next);
+    await waitFor(() => expect(requests.at(-1)?.get("cursor")).toBe(token));
+    expect(next).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("상태"), { target: { value: "open" } });
+    await waitFor(() => expect(next).toBeEnabled());
+    expect(requests.at(-1)?.get("state")).toBe("open");
+    expect(requests.at(-1)?.has("cursor")).toBe(false);
+    await act(async () => {
+      finish(Response.json({ data: { items: [] }, meta: META }));
+      await pending;
+    });
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    await waitFor(() => expect(requests.at(-1)?.get("cursor")).toBe(token));
+    fireEvent.change(screen.getByLabelText("쪽 크기"), { target: { value: "20" } });
+    await waitFor(() => expect(requests.at(-1)?.get("page_size")).toBe("20"));
+    expect(requests.at(-1)?.get("state")).toBe("open");
+    expect(requests.at(-1)?.has("cursor")).toBe(false);
+    expect(screen.getByRole("button", { name: "처음" })).toBeDisabled();
+  });
+
   it.each(["failure", "failures"])("%s 재조회가 403이면 목록·상세의 이전 표본을 모두 닫는다", async name => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const path = "/api/proxy/v1/ops/failures";

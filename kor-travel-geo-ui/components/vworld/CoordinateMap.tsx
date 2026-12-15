@@ -1,17 +1,17 @@
 "use client";
 
+import { MapTileNotice, mapTileState, type MapTileState } from "@kor-travel/ui/map-presentation";
 import { GPUInitializationError, setWorkerUrl } from "maplibre-gl";
 import type {
   ErrorEvent as MapLibreErrorEvent,
   Map as MapLibreMap,
   MapMouseEvent
 } from "maplibre-gl";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getVWorldMaxZoom,
   isVWorldTileError,
   Marker,
-  redactVWorldUrl,
   useMap,
   useMapLoaded,
   VWorldMap,
@@ -54,25 +54,9 @@ type MapBBox = [number, number, number, number];
 type MapResourceError = Error & {
   status?: number | string;
   statusText?: string;
-  url?: string;
 };
 
-// Map load/error state in a single reducer so the init effect dispatches one
-// action per event instead of juggling several independent setState setters.
-type MapStatus = { error: string | null };
-type MapStatusAction = { type: "loaded" } | { type: "error"; message: string };
-const INITIAL_MAP_STATUS: MapStatus = { error: null };
-
-function mapStatusReducer(state: MapStatus, action: MapStatusAction): MapStatus {
-  switch (action.type) {
-    case "loaded":
-      return state.error === null ? state : { error: null };
-    case "error":
-      return state.error === action.message ? state : { error: action.message };
-    default:
-      return state;
-  }
-}
+type MapNotice = { message: string; tiles?: MapTileState };
 
 export function CoordinateMap({
   point,
@@ -124,10 +108,9 @@ function LoadedCoordinateMap({
   onClick?: (point: Coordinate) => void;
 }) {
   const [initialCenter] = useState(() => point ?? DEFAULT_CENTER);
-  const transientTileErrorsRef = useRef(0);
+  const tiles = useRef<MapTileState | null>(null);
   const loadedOnceRef = useRef(false);
-  const [status, dispatchStatus] = useReducer(mapStatusReducer, INITIAL_MAP_STATUS);
-  const { error } = status;
+  const [notice, setNotice] = useState<MapNotice | null>(null);
   const mapBounds = useMemo(
     () => boundsFromBBox(bbox, point) ?? boundsFromGeoJson(geometry?.geojson, point),
     [bbox, geometry?.geojson, point]
@@ -138,28 +121,32 @@ function LoadedCoordinateMap({
   }, [mapBounds, point]);
   const handleLoad = useCallback(() => {
     loadedOnceRef.current = true;
-    transientTileErrorsRef.current = 0;
-    dispatchStatus({ type: "loaded" });
+    tiles.current = mapTileState(tiles.current, { type: "reset" });
+    setNotice(null);
   }, []);
   const handleError = useCallback((event: MapLibreErrorEvent) => {
-    if (isVWorldTileError(event)) {
-      if (isAbortedTileError(event)) {
-        return;
-      }
-      transientTileErrorsRef.current += 1;
-      warnMapTileError(event);
-      const overlayMessage = tileErrorOverlayMessage(
-        event,
-        transientTileErrorsRef.current,
-        loadedOnceRef.current
-      );
-      if (overlayMessage) {
-        dispatchStatus({ type: "error", message: overlayMessage });
-      }
+    if (!isVWorldTileError(event)) {
+      setNotice({ message: "지도 로딩 실패" });
       return;
     }
+    if (isAbortedTileError(event)) return;
 
-    dispatchStatus({ type: "error", message: "지도 로딩 실패" });
+    const status = tileErrorStatus(event);
+    // 오류 본문과 주소에 인증키가 들어갈 수 있으므로 상태 코드만 기록한다.
+    console.warn("VWorld tile load warning", { status });
+    const authError = status === 401 || status === 403;
+    if (loadedOnceRef.current && !authError) return;
+    tiles.current = mapTileState(tiles.current, {
+      type: "failure",
+      threshold: authError ? 1 : TILE_ERROR_OVERLAY_THRESHOLD
+    });
+    // 기존 정책대로 404도 누적하되 해당 응답 자체로는 안내를 띄우지 않는다.
+    if (status !== 404 && tiles.current.visible) {
+      setNotice({
+        tiles: tiles.current,
+        message: authError ? "VWorld 인증키 또는 도메인 설정을 확인하세요" : "지도 타일 로딩이 지연되고 있습니다"
+      });
+    }
   }, []);
   const emitClickedCoordinate = useCallback((event: MapMouseEvent) => {
     onClick?.({ x: event.lngLat.lng, y: event.lngLat.lat });
@@ -189,7 +176,9 @@ function LoadedCoordinateMap({
         <GeometryOverlay geometry={geometry} />
         {point ? <Marker color="#2563eb" lngLat={[point.x, point.y]} /> : null}
       </VWorldMap>
-      {error ? <MapOverlay text={error} /> : null}
+      {notice?.tiles ? (
+        <MapTileNotice state={notice.tiles} message={notice.message} className="vworld-map-overlay" />
+      ) : notice ? <MapOverlay text={notice.message} /> : null}
     </div>
   );
 }
@@ -336,18 +325,6 @@ function expandBBoxWithPoint(bbox: CoordinateBBox, point?: Coordinate | null): C
   };
 }
 
-function warnMapTileError(event: MapLibreErrorEvent): void {
-  const error = event.error as MapResourceError;
-
-  console.warn("VWorld tile load warning", {
-    message: error.message,
-    sourceId: "sourceId" in event ? event.sourceId : undefined,
-    status: tileErrorStatus(event),
-    statusText: error.statusText,
-    url: redactVWorldUrl(error.url)
-  });
-}
-
 function isAbortedTileError(event: MapLibreErrorEvent): boolean {
   const error = event.error as MapResourceError;
   const message = error.message.toLowerCase();
@@ -359,28 +336,6 @@ function isAbortedTileError(event: MapLibreErrorEvent): boolean {
     statusText.includes("aborted") ||
     statusText.includes("cancelled")
   );
-}
-
-function tileErrorOverlayMessage(
-  event: MapLibreErrorEvent,
-  errorCount: number,
-  loadedOnce: boolean
-): string | null {
-  const status = tileErrorStatus(event);
-
-  if (status === 401 || status === 403) {
-    return "VWorld 인증키 또는 도메인 설정을 확인하세요";
-  }
-
-  if (status === 404 || loadedOnce) {
-    return null;
-  }
-
-  if (errorCount >= TILE_ERROR_OVERLAY_THRESHOLD) {
-    return "지도 타일 로딩이 지연되고 있습니다";
-  }
-
-  return null;
 }
 
 function tileErrorStatus(event: MapLibreErrorEvent): number | null {

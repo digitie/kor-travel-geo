@@ -1,5 +1,6 @@
 "use client";
 
+import { useDialogFocusReturn } from "@kor-travel/ui/dialog-focus-return";
 import { createPaginationBar } from "@kor-travel/ui/pagination-bar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Clock, Download, Play, RotateCw, X } from "lucide-react";
@@ -968,6 +969,8 @@ function DecisionModal({
   returnFocusRef: MutableRefObject<HTMLButtonElement | null>;
 }) {
   const reasons = decisionReasons[form.state];
+  const reasonRef = useRef<HTMLSelectElement>(null);
+  const focusReturn = useDialogFocusReturn({ initialFocus: reasonRef, finalFocus: returnFocusRef });
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -976,18 +979,7 @@ function DecisionModal({
       open
     >
       <DialogContent
-        onOpenAutoFocus={(event) => {
-          // 접근성 계약 (T-227): 열리면 포커스가 reason select로 이동한다.
-          event.preventDefault();
-          document.getElementById("consistency-decision-reason")?.focus();
-        }}
-        onCloseAutoFocus={(event) => {
-          const trigger = returnFocusRef.current;
-          if (!trigger?.isConnected) return;
-          event.preventDefault();
-          trigger.focus();
-          returnFocusRef.current = null;
-        }}
+        {...focusReturn}
         showCloseButton={false}
       >
         <DialogHeader>
@@ -1000,6 +992,7 @@ function DecisionModal({
           <Field>
             <FieldLabel htmlFor="consistency-decision-reason">판정 사유</FieldLabel>
             <NativeSelect
+              ref={reasonRef}
               id="consistency-decision-reason"
               onChange={(event) => onChange({ ...form, reasonCode: event.target.value })}
               value={form.reasonCode}

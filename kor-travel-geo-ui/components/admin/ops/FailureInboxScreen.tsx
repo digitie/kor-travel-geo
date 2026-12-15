@@ -1,5 +1,6 @@
 "use client";
 
+import { useOpsFailurePaging } from "@kor-travel/ui/ops-failure-paging";
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
@@ -9,11 +10,9 @@ import {
   isOpsAccessDenied,
   JsonModal,
   KstTime,
-  OPS_DEFAULT_PAGE_SIZE,
   OpsLink,
   OpsScreenFallback,
   OpsSection,
-  type FailureInboxFilters,
   type FailureInboxLinks,
   type OpsActionHandlers,
   type OpsMeta,
@@ -64,9 +63,8 @@ function FailureInboxContent({ signature, onDenied }: { signature: string | null
     throw error;
   };
   const [actionStore] = useState(createOpsActionStateStore);
-  const [filters, setFilters] = useState<FailureInboxFilters>({});
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [pageSize, setPageSize] = useState<number>(OPS_DEFAULT_PAGE_SIZE);
+  const { cursor, ...paging } = useOpsFailurePaging();
+  const { filters, pageSize } = paging;
   const list = useQuery({
     queryKey: ["ops", "failures", filters.state ?? null, Boolean(filters.include_canceled), cursor, pageSize],
     queryFn: ({ signal }) =>
@@ -131,19 +129,7 @@ function FailureInboxContent({ signature, onDenied }: { signature: string | null
       <FailureInbox
         items={list.data?.data.items ?? null}
         meta={visibleMeta}
-        filters={filters}
-        onFiltersChange={(next) => {
-          setFilters(next);
-          setCursor(null);
-        }}
-        hasPrev={cursor !== null}
-        onFirst={() => setCursor(null)}
-        onNext={setCursor}
-        pageSize={pageSize}
-        onPageSize={(size) => {
-          setPageSize(size);
-          setCursor(null);
-        }}
+        {...paging}
         links={LINKS}
         actions={actions}
         actionStore={actionStore}

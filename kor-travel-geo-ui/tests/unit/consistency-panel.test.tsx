@@ -209,6 +209,20 @@ describe("ConsistencyPanel", () => {
   });
 
 
+  it("판정 사유에 초점을 두고 닫으면 스크롤 이동 없이 승인 버튼으로 돌아간다", async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "#1" }));
+    const trigger = screen.getByRole("button", { name: "승인" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "정합성 판정" });
+    expect(within(dialog).getByLabelText("판정 사유")).toHaveFocus();
+    const focus = vi.spyOn(trigger, "focus");
+    fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
   it("샘플을 선택하기 전에는 무거운 지도 컴포넌트를 로드하지 않는다", async () => {
     renderPanel();
 

@@ -6,8 +6,8 @@ import re
 from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 
+from kortravelcommon.origins import normalize_origin
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -16,18 +16,11 @@ _PG_SEARCH_PATH_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
 def _canonical_origin(raw: str) -> str:
-    parsed = urlsplit(raw.rstrip("/"))
-    scheme = parsed.scheme.lower()
-    if scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError(f"ops live origin must be http(s)://host[:port]: {raw!r}")
-    if parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
-        raise ValueError(f"ops live origin must not carry a path/query/credentials: {raw!r}")
-    host = parsed.hostname.lower()
-    if ":" in host:
-        host = f"[{host}]"
-    port = parsed.port
-    default = 443 if scheme == "https" else 80
-    return f"{scheme}://{host}" + ("" if port in (None, default) else f":{port}")
+    # Geo는 명시한 HTTP도 허용하되 잘못된 항목이 하나라도 있으면 기동을 거부한다.
+    origin = normalize_origin(raw, http="allow")
+    if origin is None:
+        raise ValueError("실시간 연결 허용 출처는 http(s)://host[:port] 형식이어야 합니다.")
+    return origin
 
 
 def _default_mvm_res_code_actions() -> dict[str, LoadCodeAction]:

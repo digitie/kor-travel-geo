@@ -10,14 +10,14 @@ if (!("require" in globalThis)) {
   });
 }
 
-if (!window.URL.createObjectURL) {
+if (typeof window !== "undefined" && !window.URL.createObjectURL) {
   Object.defineProperty(window.URL, "createObjectURL", {
     configurable: true,
     value: () => "blob:maplibre-worker"
   });
 }
 
-if (!window.URL.revokeObjectURL) {
+if (typeof window !== "undefined" && !window.URL.revokeObjectURL) {
   Object.defineProperty(window.URL, "revokeObjectURL", {
     configurable: true,
     value: () => undefined
@@ -28,7 +28,7 @@ if (!window.URL.revokeObjectURL) {
 // jsdom one and lacks the Web Storage methods (getItem/setItem/clear), so tests
 // that touch window.localStorage throw `is not a function`. Install a minimal
 // in-memory Storage when the methods are missing.
-if (typeof window.localStorage?.setItem !== "function") {
+if (typeof window !== "undefined" && typeof window.localStorage?.setItem !== "function") {
   const store = new Map<string, string>();
   const memoryStorage: Storage = {
     get length() {

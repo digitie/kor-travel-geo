@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,6 +23,22 @@ describe("admin auth", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("깨진 해시가 있어도 검증 예외나 평문 대체 없이 거부한다", async () => {
+    const env = await makeEnv(TEST_PASSWORD);
+    env.KTG_UI_ADMIN_PASSWORD_HASH = env.KTG_UI_ADMIN_PASSWORD_HASH.replace(/[^$]+$/, "!");
+    await expect(verifyAdminLogin({ username: "admin", password: TEST_PASSWORD }, env))
+      .resolves.toBe("invalid");
+  });
+
+  it("기존 Geo 설정의 반복 횟수가 공용 기본 상한을 넘어도 검증한다", async () => {
+    const env = await makeEnv(TEST_PASSWORD);
+    env.KTG_UI_ADMIN_PASSWORD_HASH = await hashAdminPasswordForEnv(
+      TEST_PASSWORD, new Uint8Array(16).fill(3), 2_000_001
+    );
+    await expect(verifyAdminLogin({ username: "admin", password: TEST_PASSWORD }, env))
+      .resolves.toBe("ok");
   });
 
   it("PBKDF2 env hash로 관리자 비밀번호를 검증한다", async () => {

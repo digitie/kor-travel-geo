@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
+from kortravelcommon import public_api_keys as common_keys
 from pydantic import SecretStr
 
 from kortravelgeo.api.app import create_app
@@ -38,6 +40,16 @@ def _settings() -> Iterator[None]:
         yield
     finally:
         reset_settings()
+
+
+def test_shared_keys_keep_existing_digests_and_revocation() -> None:
+    assert public_api_keys.generate_public_api_key is common_keys.generate_public_api_key
+    assert public_api_keys.hash_public_api_key is common_keys.hash_public_api_key
+    issued = public_api_keys.generate_public_api_key()
+    assert len(issued) == 32 and issued.isascii() and issued.isalnum()
+    active = frozenset({hashlib.sha256(issued.encode()).hexdigest()})
+    assert public_api_keys.public_api_key_matches(f" {issued} ", active)
+    assert not public_api_keys.public_api_key_matches(issued, frozenset())
 
 
 class _FakeV2Client:
