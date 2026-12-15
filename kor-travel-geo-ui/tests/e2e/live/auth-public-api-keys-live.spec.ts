@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import { expect, test, type APIResponse } from "@playwright/test";
 
 import { ADMIN_PAGES, adminPageHeading } from "../../../lib/admin-pages";
@@ -26,9 +28,13 @@ test.describe("LIVE admin auth and session security", () => {
   test("unauthenticated admin navigation redirects to login with next path", async ({ page }) => {
     await page.goto("/admin/settings");
 
-    await expect(page.getByRole("heading", { name: "관리자 로그인" })).toBeVisible({
-      timeout: LIVE_TIMEOUT
-    });
+    const main = page.getByRole("main");
+    await expect(main).toHaveCount(1, { timeout: LIVE_TIMEOUT });
+    await expect(main).toHaveAttribute("data-kt-surface");
+    await expect(main.getByRole("heading", { name: "관리자 로그인" })).toBeVisible();
+    const form = main.getByTestId("geo-common-login");
+    await expect(form.getByLabel("아이디", { exact: true })).toHaveValue("admin");
+    await expect(main.getByText("Geocoder Admin UI", { exact: true })).toBeVisible();
     expect(page.url()).toContain("/login");
     expect(decodeURIComponent(page.url())).toContain("next=/admin/settings");
   });
@@ -51,9 +57,16 @@ test.describe("LIVE admin auth and session security", () => {
       page.getByRole("button", { name: "로그인" }).click()
     ]);
     expect(failedLogin.status()).toBe(401);
-    await expect(page.getByText("아이디 또는 비밀번호가 올바르지 않습니다.")).toBeVisible();
+    await expect(page.getByTestId("geo-common-login").getByRole("alert")).toHaveText(
+      "아이디 또는 비밀번호가 올바르지 않습니다."
+    );
+    const password = page.getByLabel("비밀번호", { exact: true });
+    await expect(password).toHaveValue("");
+    await expect(password).toHaveAttribute("aria-invalid", "true");
+    await expect(password).toBeFocused();
+    const historyLength = await page.evaluate(() => window.history.length);
 
-    await page.getByLabel("비밀번호").fill(credentials.password);
+    await password.fill(credentials.password);
     const [successfulLogin] = await Promise.all([
       page.waitForResponse(
         (res) => res.url().includes("/api/auth/login") && res.request().method() === "POST"
@@ -62,6 +75,7 @@ test.describe("LIVE admin auth and session security", () => {
     ]);
     expect(successfulLogin.status()).toBe(200);
     await page.waitForURL("**/admin/settings", { timeout: LIVE_TIMEOUT });
+    expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
 
     await expect(
       page.getByRole("heading", { name: adminPageHeading(ADMIN_PAGES.settings.title), exact: true })

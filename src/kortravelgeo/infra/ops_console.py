@@ -29,6 +29,16 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from kortravelgeo.infra.ops_console_config import (
+    OPS_CONSOLE_BRIDGE_KEY,
+    OPS_CONSOLE_LEDGER_KEY,
+    OPS_CONSOLE_LOCK_TIMEOUT,
+    OPS_CONSOLE_MAINTENANCE_ROLES,
+    OPS_CONSOLE_NAMESPACE,
+    OPS_CONSOLE_RUNTIME_ROLES,
+    OPS_CONSOLE_SCHEMA,
+    OPS_CONSOLE_SCHEMA_KEY,
+)
 from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_GRANTS, RUNTIME_ROLE
 from kortravelgeo.infra.ops_console_sql import OPS_CONSOLE_UPGRADE_SQL
 
@@ -50,16 +60,6 @@ __all__ = [
 ]
 
 _LOGGER = logging.getLogger(__name__)
-
-OPS_CONSOLE_SCHEMA = "ops"
-#: 'KG' + 0x00B0 — geo의 bigint advisory 키 접두(0x4B47_xxxx)와 같은 규칙으로 고른 int4.
-OPS_CONSOLE_NAMESPACE = 0x4B47_00B0
-OPS_CONSOLE_SCHEMA_KEY = 0
-OPS_CONSOLE_LEDGER_KEY = 1
-OPS_CONSOLE_BRIDGE_KEY = 2
-OPS_CONSOLE_LOCK_TIMEOUT = "30s"
-OPS_CONSOLE_RUNTIME_ROLES: tuple[str, ...] = ()
-OPS_CONSOLE_MAINTENANCE_ROLES: tuple[str, ...] = ()
 
 _SCHEMA_LOCK_SQL = text("SELECT pg_advisory_xact_lock(:ns, :key)")
 _LOCK_ARGS = {"ns": OPS_CONSOLE_NAMESPACE, "key": OPS_CONSOLE_SCHEMA_KEY}

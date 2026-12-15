@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -13,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import DBAPIError
 
+from kortravelgeo.api import ops_console
 from kortravelgeo.api.app import create_app
 from kortravelgeo.api.ops_console import (
     GeoOpsLogHandler,
@@ -276,3 +279,36 @@ def test_ops_console_db_pools_stay_inside_the_budget() -> None:
     assert read + 3 + 1 == 9  # 조회 + 기록(2+1) + leader
     with pytest.raises(ValueError, match="at least 3"):
         Settings(ops_pg_pool_size=1, ops_pg_max_overflow=1)
+
+
+async def test_purge_keeps_done_only_job_and_isolates_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+    engine = Mock()
+
+    async def ledger(*args: object, **kwargs: object) -> None:
+        order.append("ops.ops_event")
+        raise RuntimeError
+
+    async def older(_: object, table: str, *args: object, **kwargs: object) -> int:
+        assert kwargs["budget_seconds"] == ops_console.PURGE_BUDGET_SECONDS
+        order.append(table)
+        return 1
+
+    async def done(_: object) -> int:
+        order.append("ops.ops_action")
+        return 2
+
+    monkeypatch.setattr(ops_console, "purge_ledger", ledger)
+    monkeypatch.setattr(ops_console, "purge_older_than", older)
+    monkeypatch.setattr(ops_console, "_purge_done_actions", done)
+    result = await ops_console.purge_ops_tables(engine)
+    tables = [table for table, _, _ in ops_console.TABLE_RETENTION]
+    assert order == ["ops.ops_event", *tables, "ops.ops_action"]
+    assert result == {"ops.ops_event": -1, **dict.fromkeys(tables, 1), "ops.ops_action": 2}
+    monkeypatch.setattr(ops_console, "purge_ledger", AsyncMock(side_effect=asyncio.CancelledError))
+    order.clear()
+    with pytest.raises(asyncio.CancelledError):
+        await ops_console.purge_ops_tables(engine)
+    assert order == []

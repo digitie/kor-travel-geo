@@ -40,6 +40,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 from kortravelcommon.ops.action_handler import ActionAccess
 from kortravelcommon.ops.calllog import QueueCallSink
+from kortravelcommon.ops.capabilities import build_ops_capabilities
 from kortravelcommon.ops.context import actor_var
 from kortravelcommon.ops.dagster_actions import DAGSTER_TARGETS
 from kortravelcommon.ops.events import LedgerConfig, purge_ledger
@@ -54,10 +55,9 @@ from kortravelcommon.ops.live import (
 )
 from kortravelcommon.ops.log_handler import OpsLogHandler, ops_log_writer
 from kortravelcommon.ops.models import OpsCapabilities, OpsEnvelope, OpsProblem
-from kortravelcommon.ops.purge import purge_older_than
+from kortravelcommon.ops.purge import purge_older_than, run_purge_jobs
 from kortravelcommon.ops.request_id import RequestIdMiddleware
 from kortravelcommon.ops.request_log import RequestLogMiddleware, request_log_writer
-from kortravelcommon.ops.resource_router import can_read_resources
 from kortravelcommon.ops.store import call_log_writer
 from sqlalchemy import text
 
@@ -434,8 +434,6 @@ async def purge_ops_tables(engine: AsyncEngine) -> dict[str, int]:
 
     표마다 30초 예산이고 한 표의 실패가 다른 표를 막지 않는다.
     """
-    counts: dict[str, int] = {}
-
     async def ledger() -> int:
         _, deleted = await purge_ledger(
             engine, OPS_CONSOLE_SCHEMA, keep=LEDGER_RETENTION, budget_seconds=PURGE_BUDGET_SECONDS
@@ -453,17 +451,12 @@ async def purge_ops_tables(engine: AsyncEngine) -> dict[str, int]:
     async def actions() -> int:
         return await _purge_done_actions(engine)
 
-    jobs: list[tuple[str, Callable[[], Awaitable[int]]]] = [("ops.ops_event", ledger)]
-    jobs += [(table, older_than(table, column, keep)) for table, column, keep in TABLE_RETENTION]
+    jobs = [(table, older_than(table, column, keep)) for table, column, keep in TABLE_RETENTION]
     jobs.append(("ops.ops_action", actions))
-    for table, job in jobs:
-        try:
-            counts[table] = await job()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            counts[table] = -1
-            _LOGGER.warning("ops purge failed for %s", table, exc_info=True)
+    counts, failed = await run_purge_jobs(("ops.ops_event", ledger), jobs)
+    for table in failed:
+        counts[table] = -1
+        _LOGGER.warning("ops purge failed for %s", table)
     _LOGGER.info("ops purge done counts=%s", counts)
     return counts
 
@@ -684,11 +677,9 @@ def install_ops_live(
     principal = _principal_dependency(settings, live_enabled=live_enabled)
     app.add_exception_handler(OpsProblemError, _ops_problem_response)  # type: ignore[arg-type]
     app.include_router(build_live_router(hub, authenticate=principal), prefix=OPS_PREFIX)
-    offered = OpsCapabilities(
-        capabilities=sorted({*capabilities, *(("live",) if live_enabled else ())}),
-        topics=sorted(t.name for t in topics) if live_enabled else [],
-        actions=sorted(actions),
-    )
+    screens = sorted({*capabilities, "live"})
+    registered_topics = sorted(topics, key=lambda spec: spec.name)
+    registered_actions = sorted(actions)
     router = APIRouter()
 
     @router.get(
@@ -700,16 +691,15 @@ def install_ops_live(
     async def ops_capabilities(
         request: Request, _principal: Principal = Depends(principal)
     ) -> dict[str, Any]:
-        data = offered.model_dump()
         access: GeoActionAccess = request.state.ops_access
-        data["actions"] = access.visible(offered.actions)
-        data["topics"] = (
-            sorted(t.name for t in topics if t.permits(_principal.scopes)) if live_enabled else []
-        )
-        if SCOPE_LOGS not in _principal.scopes:
-            data["capabilities"] = [name for name in data["capabilities"] if name != "logs"]
-        if not can_read_resources(_principal.scopes):
-            data["capabilities"] = [name for name in data["capabilities"] if name != "resources"]
+        # Geo는 호출 집계도 로그 권한이 필요하다. ticket의 불투명한 주체는 조작자가 아니다.
+        data = build_ops_capabilities(
+            access,
+            capabilities=screens if access.logs else [name for name in screens if name != "calls"],
+            topics=registered_topics,
+            actions=registered_actions,
+            live_enabled=live_enabled,
+        ).model_dump()
         return {
             "data": data,
             "meta": {"request_id": getattr(request.state, "request_id", ""), "duration_ms": 0},

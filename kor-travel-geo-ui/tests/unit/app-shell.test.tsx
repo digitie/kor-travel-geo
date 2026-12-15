@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -153,6 +155,24 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(document.querySelector('[data-slot="admin-shell-rail"]')).toBeNull();
   });
 
+  it("로그아웃 응답 대기 중 중복 요청을 차단하고 실패하면 다시 시도할 수 있다", async () => {
+    let finish!: (response: Response) => void;
+    const request = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", request);
+    renderShell();
+    const button = screen.getByRole("button", { name: "로그아웃" });
+    fireEvent.click(button);
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(button);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({ method: "POST" }));
+    await act(async () => finish(new Response(null, { status: 503 })));
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    expect(button).toHaveAccessibleDescription("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+  });
+
   it("로그아웃 실패를 알리고 화면에 머문다", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
     renderShell();
@@ -216,7 +236,12 @@ describe("AppShell — Common AdminShell 연결", () => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
     renderShell();
     expect(screen.getByRole("button", { name: "좌측 메뉴 펼치기" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: `GA — ${GEO_ADMIN_AREA} 관리 홈` })).toHaveTextContent("GA");
+    const brand = screen.getByRole("link", { name: `GA — ${GEO_ADMIN_AREA} 관리 홈` });
+    expect(brand).toHaveTextContent("GA");
+    expect(brand).toHaveAttribute("data-slot", "admin-brand-link");
+    expect(brand).toHaveAttribute("href", ADMIN_PAGES.home.path);
+    expect(brand).toHaveAttribute("title", GEO_ADMIN_AREA);
+    expect(brand).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "Geocode" })).toHaveAttribute("href", "/debug/geocode");
   });
 

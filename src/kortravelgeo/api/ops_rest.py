@@ -38,6 +38,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from kortravelcommon.dagster_ops import RunControlError
+from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.action_store import (
     REPLAY_HEADERS,
@@ -62,6 +63,7 @@ from kortravelcommon.ops.dagster_actions import (
     validate_dagster_action,
 )
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
+from kortravelcommon.ops.dagster_events import matches_event, next_event_cursor
 from kortravelcommon.ops.events import emit_event, read_live_position
 from kortravelcommon.ops.failure_actions import (
     FAILURE_TARGETS,
@@ -213,7 +215,7 @@ query KtOpsGeoRuns($filter: RunsFilter!, $cursor: String, $limit: Int!) {
         updateTime
         creationTime
         tags { key value }
-        repositoryOrigin { repositoryLocationName }
+        repositoryOrigin { repositoryLocationName repositoryName }
       }
     }
     ... on InvalidPipelineRunsFilterError { message }
@@ -253,7 +255,7 @@ query KtOpsGeoRunLogs($runId: ID!, $afterCursor: String, $limit: Int!) {
       hasMore
       events {
         __typename
-        ... on MessageEvent { message timestamp level stepKey eventType }
+        ... on MessageEvent { runId message timestamp level stepKey eventType }
       }
     }
     ... on RunNotFoundError { message }
@@ -454,6 +456,11 @@ class OpsRest:
             await self._http.aclose()
             self._http = None
         # 엔진은 앱이 실시간 채널과 나눠 쓰는 것이라 여기서 닫지 않는다(lifespan이 마지막에 닫는다).
+
+    def owns_run(self, node: object, run_id: str | None = None) -> bool:
+        return matches_run(
+            node, location=self.location, repository=self.repository, expected_run_id=run_id,
+        )
 
     @property
     def repository_tag(self) -> dict[str, str]:
@@ -680,15 +687,30 @@ async def _replacement_run(rest: OpsRest, run_id: str) -> tuple[str, float | Non
     """
     data = await rest.gql("KtOpsGeoRuns", {
         "filter": {"tags": [{"key": _SOURCE_RUN_TAG, "value": run_id}, rest.repository_tag]},
-        "cursor": None, "limit": 1,
+        "cursor": None, "limit": 2,
     })
     runs = data.get("runsOrError") or {}
-    if runs.get("__typename") != "Runs":
+    rows = runs.get("results") if isinstance(runs, dict) else None
+    if not isinstance(rows, list) or runs.get("__typename") != "Runs":
         raise DagsterUnavailable("runs query failed")
-    for node in runs.get("results") or []:
+    if not rows:
+        return None
+    # 모호한 대체 실행을 미실행으로 취급하면 복구 과정에서 다시 전송할 수 있다.
+    if len(rows) != 1 or not rest.owns_run(rows[0]):
+        raise DagsterUnavailable("ambiguous replacement")
+    node = rows[0]
+    tags = node.get("tags")
+    if not isinstance(tags, list) or not all(isinstance(tag, dict) for tag in tags):
+        raise DagsterUnavailable("invalid replacement tags")
+    parents = [tag.get("value") for tag in tags if tag.get("key") == _SOURCE_RUN_TAG]
+    try:
+        replacement = str(UUID(node["runId"]))
+        if replacement == str(UUID(run_id)) or parents != [run_id]:
+            raise DagsterUnavailable("invalid replacement")
         created = node.get("creationTime")
-        return str(node.get("runId")), float(created) if created is not None else None
-    return None
+        return replacement, float(created) if created is not None else None
+    except (TypeError, ValueError) as exc:
+        raise DagsterUnavailable("invalid replacement") from exc
 
 
 async def _attributable(rest: OpsRest, origin: ActionRecord, replacement: str,
@@ -719,10 +741,7 @@ async def _run_preflight(
         node = (await rest.gql("KtOpsGeoRunDetail", {"runId": str(run_id)})).get("runOrError") or {}
     except DagsterUnavailable:
         return "blocked", 409, None, _PREFLIGHT_UNAVAILABLE
-    repository = node.get("repositoryOrigin") or {}
-    if (node.get("__typename") != "Run" or node.get("runId") != run_id
-            or repository.get("repositoryLocationName") != rest.location
-            or repository.get("repositoryName") != rest.repository):
+    if not rest.owns_run(node, run_id) or node.get("__typename") != "Run":
         raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found", result="rejected")
     actions = _run_actions(rest, node, caller)
     reason = next((a.disabled_reason for a in actions if a.action == req.action), "FORBIDDEN")
@@ -842,10 +861,7 @@ async def _probe_unknown(rest: OpsRest, record: ActionRecord
     # 가능성은 남는다(감사 기록에 재조회 확정임이 resolved_by·resolved_request_id로 남는다).
     if record.action in {"run.cancel", "run.force_terminate"}:
         node = (await rest.gql("KtOpsGeoRunDetail", {"runId": target})).get("runOrError") or {}
-        repository = node.get("repositoryOrigin") or {}
-        if (node.get("__typename") == "Run" and node.get("runId") == target
-                and repository.get("repositoryLocationName") == rest.location
-                and repository.get("repositoryName") == rest.repository
+        if (rest.owns_run(node, target) and node.get("__typename") == "Run"
                 and node.get("status") == "CANCELED"):
             return "accepted", 202, None
         return None
@@ -1047,14 +1063,13 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 "filter": {"statuses": sorted(_ACTIVE), "tags": [rest.repository_tag]},
                 "limit": 500})
             result = data.get("runsOrError") or {}
-            if result.get("__typename") != "Runs" or not isinstance(result.get("results"), list):
+            if (not isinstance(result, dict) or result.get("__typename") != "Runs"
+                    or not isinstance(result.get("results"), list)):
                 raise DagsterUnavailable("runs query failed")
             now = time.time()
             running, stalled = [], []
             for node in result["results"]:
-                if (node.get("repositoryOrigin") or {}).get("repositoryLocationName") != (
-                    rest.location
-                ):
+                if not rest.owns_run(node):
                     continue
                 begin = node.get("startTime")
                 item = OpsOverviewRun(
@@ -1230,20 +1245,25 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         except DagsterUnavailable as exc:
             raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
         result = data.get("runsOrError") or {}
-        if result.get("__typename") != "Runs":
+        if (isinstance(result, dict)
+                and result.get("__typename") == "InvalidPipelineRunsFilterError"):
             raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
-        nodes = [n for n in result.get("results") or []
-                 if (n.get("repositoryOrigin") or {}).get("repositoryLocationName")
-                 == rest.location]
+        raw = result.get("results") if isinstance(result, dict) else None
+        if not isinstance(raw, list) or result.get("__typename") != "Runs":
+            raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable")
+        next_cursor = None
+        if len(raw) == page_size:
+            # 마지막 행이 다른 저장소여도 원본 페이지의 경계를 유지한다.
+            last = raw[-1].get("runId") if isinstance(raw[-1], dict) else None
+            if not isinstance(last, str) or not last.strip() or last == after:
+                raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable")
+            next_cursor = rest.cursor.encode(kind="ops.runs", fingerprint=fp, key=last)
+        nodes = [n for n in raw if rest.owns_run(n)]
         async with engine.connect() as conn:
             sigs = {r[0]: r[1] for r in await conn.execute(text(
                 "SELECT run_id, signature FROM ops.ops_failure_occurrence WHERE run_id = ANY(:r)"),
                 {"r": [str(n["runId"]) for n in nodes]})} if nodes else {}
         items = [_run_list_item(n, rest.location, sigs.get(str(n["runId"]))) for n in nodes]
-        raw = result.get("results") or []
-        next_cursor = (rest.cursor.encode(kind="ops.runs", fingerprint=fp,
-                                          key=str(raw[-1]["runId"]))
-                       if len(raw) == page_size else None)
         return {"data": OpsRunList(items=items).model_dump(mode="json"),
                 "meta": _meta(request, started, extra=extra,
                               page={"page_size": page_size, "next_cursor": next_cursor})}
@@ -1258,8 +1278,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         except DagsterUnavailable as exc:
             raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
         node = data.get("runOrError") or {}
-        origin = (node.get("repositoryOrigin") or {}).get("repositoryLocationName")
-        if node.get("__typename") != "Run" or origin != rest.location:
+        if not rest.owns_run(node, run_id) or node.get("__typename") != "Run":
             raise OpsHttpError(404, "RUN_NOT_FOUND", "Not Found")
         return cast("dict[str, Any]", node)
 
@@ -1339,7 +1358,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             raise OpsHttpError(403, "SCOPE_DENIED", "Forbidden")
         if min_level is not None and min_level not in _LOG_LEVELS:
             raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity")
-        await _run_node(run_id)  # 코드 위치 확인
+        await _run_node(run_id)  # 저장소와 요청한 실행 ID까지 확인한다.
         fp = query_fingerprint("seq", {"run_id": run_id, "min_level": min_level,
                                        "step_key": step_key, "errors_only": errors_only})
         after = None
@@ -1353,33 +1372,56 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                                       "limit": page_size})
         except DagsterUnavailable as exc:
             raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
-        conn_data = data.get("logsForRun") or {}
+        conn_data = data.get("logsForRun")
+        if not isinstance(conn_data, dict) or conn_data.get("__typename") != "EventConnection":
+            raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable")
         floor = _LOG_LEVELS.index("ERROR" if errors_only else (min_level or "DEBUG"))
         items: list[OpsRunEvent] = []
         steps: Counter[str] = Counter()
         errors: Counter[str] = Counter()
-        for index, event in enumerate(conn_data.get("events") or []):
-            level = str(event.get("level") or "INFO").upper()
-            level = level if level in _LOG_LEVELS else "INFO"
-            key = event.get("stepKey")
-            if _LOG_LEVELS.index(level) < floor or (step_key and key != step_key):
-                continue
-            group = key or "(run)"
-            steps[group] += 1
-            if _LOG_LEVELS.index(level) >= _LOG_LEVELS.index("ERROR"):
-                errors[group] += 1
-            ts = event.get("timestamp")
-            at = _ts(int(ts) / 1000) if ts else None
-            if at is None:
-                continue  # 시각 없는 이벤트는 시각을 지어내지 않고 뺀다
-            items.append(OpsRunEvent(
-                log_id=f"{run_id}:{ts}:{after or ''}:{index}",
-                at=at, level=cast("Any", level), step_key=key,
-                event=str(event.get("eventType") or "LOG_MESSAGE"),
-                message=redact_text(str(event.get("message") or ""))[:2048]))
-        next_cursor = (rest.cursor.encode(kind="ops.run_events", fingerprint=fp,
-                                          key=conn_data.get("cursor"))
-                       if conn_data.get("hasMore") and conn_data.get("cursor") else None)
+        try:
+            # 필터에 가려지는 행까지 출처를 확인한 뒤에만 다음 커서를 계산한다.
+            if not matches_run_events(conn_data.get("events"), run_id):
+                raise ValueError("이벤트 실행 ID 불일치")
+            position = next_event_cursor(
+                after=after, has_more=conn_data.get("hasMore"), cursor=conn_data.get("cursor"),
+            )
+            for index, event in enumerate(conn_data["events"]):
+                if any(event.get(field) is not None and not isinstance(event[field], str)
+                       for field in ("level", "stepKey", "eventType", "message")):
+                    raise ValueError("이벤트 필드 오류")
+                level = (event.get("level") or "INFO").upper()
+                level = level if level in _LOG_LEVELS else "INFO"
+                key = event.get("stepKey")
+                if not matches_event(
+                    level=level, allowed_levels=_LOG_LEVELS[floor:], step=key,
+                    steps=(step_key,) if step_key else (),
+                ):
+                    continue
+                group = key or "(run)"
+                steps[group] += 1
+                if level in ("ERROR", "CRITICAL"):
+                    errors[group] += 1
+                ts = event.get("timestamp")
+                if ts is None or ts == "":
+                    continue
+                if type(ts) not in (str, int, float):
+                    raise ValueError("이벤트 시각 오류")
+                at = datetime.fromtimestamp(int(ts) / 1000, UTC)
+                items.append(OpsRunEvent(
+                    log_id=f"{run_id}:{ts}:{after or ''}:{index}",
+                    at=at, level=cast("Any", level), step_key=key,
+                    event=event.get("eventType") or "LOG_MESSAGE",
+                    message=redact_text(event.get("message") or "")[:2048],
+                ))
+        except (ValueError, OverflowError, OSError) as exc:
+            raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable") from exc
+        next_cursor = (
+            rest.cursor.encode(kind="ops.run_events", fingerprint=fp, key=position)
+            if position is not None else None
+        )
+        if next_cursor is not None and len(next_cursor) > 2048:
+            raise OpsHttpError(503, "DAGSTER_UNAVAILABLE", "Service Unavailable")
         payload = OpsRunEventList(items=items, step_counts=dict(steps),
                                   error_counts=dict(errors))
         return {"data": payload.model_dump(mode="json"),

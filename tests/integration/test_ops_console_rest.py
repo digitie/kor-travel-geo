@@ -358,7 +358,9 @@ def test_reexecute_points_at_the_existing_replacement_and_unknown_is_probed(
         assert tags["kortravel/operator-source-run"] == run_id
         if state["preflight_down"]:
             raise DagsterUnavailable("down")
-        results = [{"runId": replacement, "creationTime": state["created"]}] \
+        results = [{"runId": replacement, "creationTime": state["created"],
+                    "repositoryOrigin": failed["repositoryOrigin"],
+                    "tags": [{"key": "kortravel/operator-source-run", "value": run_id}]}] \
             if state["replaced"] else []
         return {"runsOrError": {"__typename": "Runs", "results": results}}
 
@@ -433,7 +435,9 @@ def test_recover_of_a_sent_reexecute_accepts_its_own_replacement(app: FastAPI) -
     async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
         if operation == "KtOpsGeoRunDetail":
             return {"runOrError": {"__typename": "Run", **failed}}
-        results = [{"runId": replacement, "creationTime": state["created"]}] \
+        results = [{"runId": replacement, "creationTime": state["created"],
+                    "repositoryOrigin": failed["repositoryOrigin"],
+                    "tags": [{"key": "kortravel/operator-source-run", "value": run_id}]}] \
             if state["replaced"] else []
         return {"runsOrError": {"__typename": "Runs", "results": results}}
 
