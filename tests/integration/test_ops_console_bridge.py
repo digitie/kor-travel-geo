@@ -1,17 +1,18 @@
 """운영 콘솔 Dagster 브리지 콜백(run 요약·실패 서명·경보 전달)을 실제 PostgreSQL로
 확인한다(T-329, opt-in).
 
-Dagster는 띄우지 않는다 — `FailureRecorder`에 가짜 GraphQL 실행기를 주고, common 브리지가
-부르는 것과 같은 transaction 안에서 콜백을 부른다.
+Dagster는 띄우지 않는다. 가짜 GraphQL 응답으로 실제 브리지 주기와 종료 콜백을 확인한다.
 ``ktgctl init-db`` + ``alembic stamp head`` DB가 필요하다.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import time
 import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -19,7 +20,7 @@ import pytest
 from kortravelcommon.ops.dagster_bridge import BridgeRun
 from sqlalchemy import text
 
-from kortravelgeo.api.ops_bridge import FailureRecorder, TelegramAlertSender
+from kortravelgeo.api.ops_bridge import FailureRecorder, OpsBridge, TelegramAlertSender
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.asyncio
 LOCATION = "kortravelgeo_dagster.definitions"
+REPOSITORY = "__repository__"
 _APP_FRAME = '  File "/app/src/kortravelgeo/loaders/x.py", line 9, in load'
 
 
@@ -65,11 +67,12 @@ def _failed_run(run_id: str, job: str, *, error_class: str = "ValueError") -> di
     now = time.time()
     return {
         "__typename": "Run", "runId": run_id, "jobName": job, "status": "FAILURE",
+        "repositoryOrigin": {"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY},
         "startTime": now - 30, "endTime": now, "parentRunId": None,
         "tags": [{"key": "dagster/schedule_name", "value": "nightly"},
                  {"key": "dagster/failure_reason", "value": "STEP_FAILURE"}],
         "eventConnection": {"events": [{
-            "__typename": "ExecutionStepFailureEvent", "stepKey": "load_step[3]",
+            "__typename": "ExecutionStepFailureEvent", "runId": run_id, "stepKey": "load_step[3]",
             "timestamp": str(int(now * 1000)), "message": "step failed",
             "error": {
                 "className": "DagsterExecutionStepExecutionError",
@@ -86,8 +89,15 @@ def _failed_run(run_id: str, job: str, *, error_class: str = "ValueError") -> di
 def _ok_run(run_id: str, job: str) -> dict[str, Any]:
     now = time.time()
     return {"__typename": "Run", "runId": run_id, "jobName": job, "status": "SUCCESS",
+            "repositoryOrigin": {"repositoryLocationName": LOCATION, "repositoryName": REPOSITORY},
             "startTime": now - 5, "endTime": now + 1, "parentRunId": None, "tags": [],
             "eventConnection": {"events": []}}
+
+
+async def _prepare(recorder: FailureRecorder, run: BridgeRun) -> BridgeRun:
+    payload = await recorder.prepare_finished(run, None)
+    assert payload is not None
+    return replace(run, terminal_payload=payload)
 
 
 async def _finish(engine: AsyncEngine, recorder: FailureRecorder, fake: FakeGraphQL,
@@ -95,14 +105,104 @@ async def _finish(engine: AsyncEngine, recorder: FailureRecorder, fake: FakeGrap
     bridge_run = BridgeRun(run["runId"], LOCATION, run["jobName"], run["status"],
                            run["endTime"], run["startTime"], run["endTime"])
     fake.runs[run["runId"]] = run
+    bridge_run = await _prepare(recorder, bridge_run)
     async with engine.begin() as conn:
         await recorder(conn, bridge_run)
+
+
+@pytest.mark.parametrize("mismatch", ["detail", "logs", "tail"])
+async def test_poll_defers_only_unverified_run_and_retries_without_losing_events(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, mismatch: str,
+) -> None:
+    delayed, valid = str(uuid.uuid4()), str(uuid.uuid4())
+    fake = FakeGraphQL()
+    async with engine.connect() as conn:
+        watermark = await conn.scalar(text(
+            "SELECT runs_updated_after FROM ops.ops_bridge_state WHERE id = 1"
+        ))
+    anchor = max(time.time() - 120, watermark or 0)
+    for key in (delayed, valid):
+        row = _failed_run(key, f"job_{key}", error_class=f"E{key[:8]}")
+        row["updateTime"] = anchor if key == delayed else anchor + 120
+        fake.runs[key] = row
+    calls: list[tuple[str, str]] = []
+    retry = False
+    final_cursor = base64.b64encode(b'{"type":"STORAGE_ID","value":1123}').decode()
+
+    async def respond(*args: Any, **kwargs: Any) -> httpx.Response:
+        request = kwargs["json"]
+        op, variables = request["operationName"], request["variables"]
+        if op == "KtOpsRunsUpdatedSince":
+            # 보류한 실행이 30초 겹침 구간 밖에 있어도 다음 주기에 다시 읽어야 한다.
+            rows = [run for run in fake.runs.values()
+                    if run["updateTime"] > variables["filter"]["updatedAfter"]]
+            return httpx.Response(200, json={"data": {
+                "runsOrError": {"__typename": "Runs", "results": rows},
+            }})
+        key = variables["runId"]
+        calls.append((op, key))
+        invalid = key == delayed and not retry
+        if op == "KtOpsRunEvents":
+            event = {"runId": key, "timestamp": "1700000000000", "stepKey": "load_step",
+                     "eventType": "STEP_FAILURE", "level": "ERROR"}
+            if invalid and mismatch == "logs":
+                del event["runId"]
+            data = {"logsForRun": {"__typename": "EventConnection", "events": [event],
+                                   "hasMore": False, "cursor": final_cursor}}
+        else:
+            data = await fake.execute(op, variables)
+            if op == "KtOpsGeoRunTail":
+                assert json.loads(base64.b64decode(variables["afterCursor"]))["value"] == 123
+                if invalid and mismatch == "tail":
+                    data["logsForRun"]["events"] = [{"runId": valid}]
+            elif invalid and mismatch == "detail":
+                data["runOrError"]["jobName"] = "foreign"
+        return httpx.Response(200, json={"data": data})
+
+    async def counts(key: str) -> tuple[int, ...]:
+        async with engine.connect() as conn:
+            return tuple((await conn.execute(text("""
+                SELECT (SELECT count(*) FROM ops.ops_bridge_run WHERE run_id = :r),
+                       (SELECT count(*) FROM ops.ops_event WHERE data->>'run_id' = :r),
+                       (SELECT count(*) FROM ops.ops_run_summary WHERE run_id = :r),
+                       (SELECT count(*) FROM ops.ops_failure_occurrence WHERE run_id = :r),
+                       (SELECT count(*) FROM ops.ops_alert_delivery WHERE run_id = :r)
+            """), {"r": key})).one())
+
+    monkeypatch.setattr("kortravelgeo.api.ops_bridge.bounded_request", respond)
+    settings = Settings(pg_dsn=os.environ["KTG_TEST_PG_DSN"], ops_telegram_bot_token="123:abc",
+                        ops_telegram_chat_id="-1")
+    bridge = OpsBridge(settings, engine=engine)
+    try:
+        first = await bridge.bridge.poll_once()
+        assert first and first.runs_seen == 2
+        assert first.run_ids == [valid] and first.finished == 1
+        assert await counts(delayed) == (0, 0, 0, 0, 0)
+        assert await counts(valid) == (1, 3, 1, 1, 1)
+        assert calls.count(("KtOpsGeoRunTail", delayed)) == int(mismatch == "tail")
+        bridge.recorder.batch_committed()
+        retry = True
+        second = await bridge.bridge.poll_once()
+        assert second and second.run_ids == [delayed] and second.finished == 1
+        for key in (delayed, valid):
+            assert await counts(key) == (1, 3, 1, 1, 1)
+            async with engine.connect() as conn:
+                assert (await conn.execute(text(
+                    "SELECT finished, log_cursor FROM ops.ops_bridge_run WHERE run_id = :r"
+                ), {"r": key})).one() == (True, final_cursor)
+        assert calls.count(("KtOpsGeoRunFinished", valid)) == 1
+        assert calls.count(("KtOpsGeoRunTail", valid)) == 1
+    finally:
+        await bridge.stop()
 
 
 async def test_failure_signature_lifecycle_and_alert_delivery(engine: AsyncEngine) -> None:
     job = f"t329_job_{uuid.uuid4().hex[:8]}"
     fake = FakeGraphQL()
-    recorder = FailureRecorder(fake, telegram_enabled=True)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        fake,  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=True,
+    )
     first, second = str(uuid.uuid4()), str(uuid.uuid4())
     await _finish(engine, recorder, fake, _failed_run(first, job))
     await _finish(engine, recorder, fake, _failed_run(first, job))  # 재처리 — 두 번 세지 않는다
@@ -168,7 +268,10 @@ async def test_failure_signature_lifecycle_and_alert_delivery(engine: AsyncEngin
 async def test_infra_failures_get_a_fixed_signature_without_telegram(engine: AsyncEngine) -> None:
     job = f"t329_job_{uuid.uuid4().hex[:8]}"
     fake = FakeGraphQL()
-    recorder = FailureRecorder(fake, telegram_enabled=True)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        fake,  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=True,
+    )
     run = _failed_run(str(uuid.uuid4()), job)
     run["tags"] = [{"key": "dagster/failure_reason", "value": "UNEXPECTED_TERMINATION"}]
     run["eventConnection"] = {"events": []}
@@ -186,7 +289,10 @@ async def test_infra_failures_get_a_fixed_signature_without_telegram(engine: Asy
 async def test_failed_delivery_waits_for_backoff(engine: AsyncEngine) -> None:
     job = f"t329_job_{uuid.uuid4().hex[:8]}"
     fake = FakeGraphQL()
-    recorder = FailureRecorder(fake, telegram_enabled=True)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        fake,  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=True,
+    )
     run = _failed_run(str(uuid.uuid4()), job, error_class=f"E{uuid.uuid4().hex[:6]}")
     await _finish(engine, recorder, fake, run)
     calls: list[int] = []
@@ -211,7 +317,10 @@ async def test_hangul_messages_are_not_stored_and_bad_runs_are_skipped(
 ) -> None:
     job = f"t329_job_{uuid.uuid4().hex[:8]}"
     fake = FakeGraphQL()
-    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        fake,  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=False,
+    )
     run = _failed_run(str(uuid.uuid4()), job, error_class=f"E{uuid.uuid4().hex[:6]}")
     cause = run["eventConnection"]["events"][0]["error"]["cause"]
     cause["message"] = '잘못된 값: "서울특별시 종로구 세종대로 209"'
@@ -237,16 +346,19 @@ async def test_dagster_outage_retries_the_cycle_then_records_without_facts(
         async def execute(self, operation: str, variables: dict[str, Any]) -> dict[str, Any]:
             raise DagsterUnavailable("HTTP_502")
 
-    recorder = FailureRecorder(Down(), telegram_enabled=False)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        Down(),  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=False,
+    )
     run_id = str(uuid.uuid4())
     run = BridgeRun(run_id, LOCATION, f"t329_job_{uuid.uuid4().hex[:8]}", "SUCCESS",
                     time.time(), time.time() - 1, time.time())
     for _ in range(2):  # 주기 전체를 되돌려 다음 주기가 다시 처리한다
         with pytest.raises(DagsterUnavailable):
-            async with engine.begin() as conn:
-                await recorder(conn, run)
+            await _prepare(recorder, run)
+    prepared = await _prepare(recorder, run)
     async with engine.begin() as conn:  # 세 번째에는 사실 없이라도 기록하고 넘어간다
-        await recorder(conn, run)
+        await recorder(conn, prepared)
     async with engine.connect() as conn:
         status = await conn.scalar(text(
             "SELECT status FROM ops.ops_run_summary WHERE run_id = :r"), {"r": run_id})
@@ -266,7 +378,10 @@ async def test_tail_error_retries_before_recording_failure(engine: AsyncEngine) 
             return await super().execute(operation, variables)
 
     fake = TransientError()
-    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        fake,  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=False,
+    )
     run = _failed_run(str(uuid.uuid4()), f"t329_job_{uuid.uuid4().hex[:8]}")
     with pytest.raises(DagsterUnavailable):
         await _finish(engine, recorder, fake, run)
@@ -300,7 +415,10 @@ async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
             return await super().execute(operation, variables)
 
     fake = NoTail()
-    recorder = FailureRecorder(fake, telegram_enabled=False)  # type: ignore[arg-type]
+    recorder = FailureRecorder(
+        fake,  # type: ignore[arg-type]
+        location=LOCATION, repository=REPOSITORY, telegram_enabled=False,
+    )
     runs = []
     for _ in range(2):
         run_id = str(uuid.uuid4())
@@ -311,11 +429,11 @@ async def test_tail_failure_preserves_timeout_tags_across_batch_rollbacks(
                               row["startTime"], row["endTime"]))
     for _ in range(4):
         with pytest.raises(DagsterUnavailable):
-            async with engine.begin() as conn:
-                for run in runs:
-                    await recorder(conn, run)
+            for run in runs:
+                await _prepare(recorder, run)
+    prepared = [await _prepare(recorder, run) for run in runs]
     async with engine.begin() as conn:
-        for run in runs:
+        for run in prepared:
             await recorder(conn, run)
     recorder.batch_committed()
     async with engine.connect() as conn:

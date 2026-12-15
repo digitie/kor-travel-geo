@@ -10,11 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from kortravelcommon.ops.action_store import ActionBegin, ActionRecord
 from kortravelcommon.ops.dagster_actions import DAGSTER_TARGETS
+from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.failure_actions import FAILURE_TARGETS
 
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
-from kortravelgeo.api.ops_rest import GeoActionStore
+from kortravelgeo.api.ops_rest import GeoActionStore, _replacement_run
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -57,7 +58,33 @@ def test_capabilities_follow_role_changes(api: tuple[TestClient, Mock]) -> None:
     ):
         response = client.get("/v1/ops/capabilities", headers=_headers(role))
         assert response.status_code == 200
-        assert response.json()["data"]["actions"] == expected
+        data = response.json()["data"]
+        assert data["actions"] == expected
+        screens = {"dagster", "datasets", "failures", "overview"}
+        if role != _VIEWER:
+            screens.update(("logs", "calls", "resources"))
+        assert set(data["capabilities"]) - {"live"} == screens
+    assert client.get("/v1/ops/resources", headers=_headers(_VIEWER)).status_code == 403
+
+
+@pytest.mark.parametrize("invalid", ["id", "repository", "missing"])
+def test_run_identity_checked_before_events(api: tuple[TestClient, Mock], invalid: str) -> None:
+    client, _ = api
+    rest = cast("FastAPI", client.app).state.ops_rest
+    run_id = str(uuid4())
+    origin = {"repositoryLocationName": rest.location, "repositoryName": rest.repository}
+    if invalid == "repository":
+        origin["repositoryName"] = "other"
+    if invalid == "missing":
+        del origin["repositoryName"]
+    rest.gql = AsyncMock(return_value={"runOrError": {
+        "__typename": "Run", "runId": str(uuid4()) if invalid == "id" else run_id,
+        "repositoryOrigin": origin,
+    }})
+    path = f"/v1/ops/dagster/runs/{run_id}/events"
+    assert client.get(path, headers=_headers(_VIEWER)).status_code == 403
+    assert client.get(path, headers=_headers(_ADMIN)).status_code == 404
+    rest.gql.assert_awaited_once_with("KtOpsGeoRunDetail", {"runId": run_id})
 
 
 def _run_record(key: str, result: str | None) -> ActionRecord:
@@ -192,3 +219,94 @@ def test_switch_checks_role_and_repository_state(
     query, change = rest.raw_gql.await_args_list
     assert query.args[1]["selector"]["repositoryLocationName"] == rest.location
     assert change.args[1] == {"id": "state-1"}
+
+
+def test_failure_rejects_alias_and_null_before_ledger(api: tuple[TestClient, Mock]) -> None:
+    client, store = api
+    for kind, params in (("signature", {}), ("failure_signature", {"memo": None})):
+        response = client.post(
+            _ACTIONS, headers={**_headers(_OPERATOR), "Idempotency-Key": str(uuid4())},
+            json={"action": "failure.ack", "target": {"kind": kind, "id": "sig"}, "params": params},
+        )
+        assert response.status_code == 422
+    store.begin.assert_not_awaited()
+
+
+def test_dagster_events_use_raw_page_and_validate_progress(api: tuple[TestClient, Mock]) -> None:
+    client, _ = api
+    rest = cast("FastAPI", client.app).state.ops_rest
+    run_id = str(uuid4())
+    path = f"/v1/ops/dagster/runs/{run_id}/events"
+    node = {
+        "__typename": "Run", "runId": run_id,
+        "repositoryOrigin": {"repositoryLocationName": rest.location,
+                             "repositoryName": rest.repository},
+    }
+    row = {"level": "ERROR", "timestamp": "1010000", "message": "token=fixture-secret"}
+    page: dict[str, object] = {
+        "__typename": "EventConnection", "hasMore": True, "cursor": "raw-next",
+        "events": [{**row, "runId": "foreign"}, {**row, "level": "INFO"}],
+    }
+    rest.gql = AsyncMock(return_value={"runOrError": node, "logsForRun": page})
+    params = {"min_level": "CRITICAL", "errors_only": "true"}
+    first = client.get(path, params=params, headers=_headers(_ADMIN)).json()
+    assert first["data"]["items"] == []
+    cursor = first["meta"]["page"]["next_cursor"]
+    assert cursor and cursor != "raw-next"
+    assert client.get(path, params={"cursor": cursor}, headers=_headers(_ADMIN)).status_code == 422
+    params["cursor"] = cursor
+    patches: list[dict[str, object]] = [
+        {}, {"cursor": "x" * 2048}, {"cursor": " "}, {"cursor": None}, {"cursor": 0},
+        {"hasMore": "true"}, {"hasMore": None}, {"__typename": "PythonError"},
+        {"events": {}}, {"events": [1]}, {"events": [{**row, "timestamp": "fixture-secret"}]},
+    ]
+    for patch in patches:
+        rest.gql.return_value["logsForRun"] = {**page, **patch}
+        if "events" in patch or "__typename" in patch:
+            rest.gql.return_value["logsForRun"]["hasMore"] = False
+        failed = client.get(path, params=params, headers=_headers(_ADMIN))
+        assert failed.status_code == 503
+        assert "fixture-secret" not in failed.text
+    rest.gql.return_value["logsForRun"] = {
+        **page, "hasMore": False, "events": [
+            {**row, "runId": "other"}, {**row, "timestamp": None}, row, row,
+        ],
+    }
+    final = client.get(path, params=params, headers=_headers(_ADMIN))
+    assert rest.gql.await_args.args[1]["afterCursor"] == "raw-next"
+    assert "fixture-secret" not in final.text
+    data = final.json()["data"]
+    assert [i["log_id"] for i in data["items"]] == [
+        f"{run_id}:1010000:raw-next:2", f"{run_id}:1010000:raw-next:3",
+    ]
+    assert data["error_counts"] == data["step_counts"] == {"(run)": 3}
+    assert final.json()["meta"]["page"]["next_cursor"] is None
+
+
+async def test_replacement_requires_unique_owned_child(api: tuple[TestClient, Mock]) -> None:
+    client, _ = api
+    rest = cast("FastAPI", client.app).state.ops_rest
+    parent, child = str(uuid4()), str(uuid4())
+    row = {
+        "runId": child, "tags": [{"key": "kortravel/operator-source-run", "value": parent}],
+        "repositoryOrigin": {"repositoryLocationName": rest.location,
+                             "repositoryName": rest.repository},
+    }
+    result = {"__typename": "Runs", "results": [row]}
+    rest.gql = AsyncMock(return_value={"runsOrError": result})
+    assert await _replacement_run(rest, parent) == (child, None)
+    for rows in ([row, row], [{**row, "runId": parent}], [{**row, "tags": [None]}],
+                 [{**row, "repositoryOrigin": {}}], [{**row, "tags": []}]):
+        result["results"] = rows
+        with pytest.raises(DagsterUnavailable):
+            await _replacement_run(rest, parent)
+    rest.raw_gql.assert_not_awaited()
+
+
+def test_invalid_raw_run_boundary_stops_before_join(api: tuple[TestClient, Mock]) -> None:
+    client, _ = api
+    rest = cast("FastAPI", client.app).state.ops_rest
+    rest.snapshot_meta = AsyncMock(return_value={})
+    rest.gql = AsyncMock(return_value={"runsOrError": {"__typename": "Runs", "results": [{}]}})
+    response = client.get("/v1/ops/dagster/runs?page_size=1", headers=_headers(_VIEWER))
+    assert response.status_code == 503

@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import runpy
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
 from kortravelcommon.ops.store import store_patch_sql
 from sqlalchemy import text
 
@@ -42,7 +45,37 @@ def _sha(statements: tuple[str, ...]) -> str:
 
 
 def test_current_ddl_matches_pinned_common_generator() -> None:
-    assert TARGET.read_text(encoding="utf-8") == render()
+    assert TARGET.read_bytes() == render().encode("utf-8")
+
+
+def test_cli_checks_raw_bytes_without_importing_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = tmp_path / "scripts/gen_ops_console_sql.py"
+    script.parent.mkdir()
+    script.write_bytes((_ROOT / "scripts/gen_ops_console_sql.py").read_bytes())
+    target = tmp_path / "src/kortravelgeo/infra/ops_console_sql.py"
+    target.parent.mkdir(parents=True)
+    for module in ("ops_console", "ops_console_sql"):
+        monkeypatch.setitem(sys.modules, f"kortravelgeo.infra.{module}", None)
+
+    def invoke(*args: str) -> int:
+        monkeypatch.setattr(sys, "argv", [str(script), *args])
+        with pytest.raises(SystemExit) as exc:
+            runpy.run_path(str(script), run_name="__main__")
+        assert isinstance(exc.value.code, int)
+        return exc.value.code
+
+    assert invoke("--check") == 1
+    assert not target.exists()
+    expected = TARGET.read_bytes()
+    for stale in (b"raise AssertionError()", expected.replace(b"\n", b"\r\n"), b"\xff"):
+        target.write_bytes(stale)
+        assert invoke("--check") == 1
+        assert target.read_bytes() == stale
+    assert invoke() == 0
+    assert target.read_bytes() == expected
+    assert invoke("--check") == 0
 
 
 def test_revision_0033_is_frozen() -> None:
