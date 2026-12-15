@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
 import hmac
-import secrets
-import string
 from collections.abc import Sequence
 from typing import Any, cast
 from uuid import UUID, uuid4
 
+from kortravelcommon.public_api_keys import (
+    generate_public_api_key as generate_public_api_key,
+)
+from kortravelcommon.public_api_keys import (
+    hash_public_api_key as hash_public_api_key,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -21,30 +24,12 @@ from kortravelgeo.dto.admin import (
 from kortravelgeo.exceptions import InvalidInputError, NotFoundError
 
 PUBLIC_API_KEY_QUERY_PARAM = "key"
-PUBLIC_API_KEY_LENGTH = 32
-PUBLIC_API_KEY_ALPHABET = string.ascii_letters + string.digits
 
 _PUBLIC_API_KEY_SELECT = """
 SELECT public_api_key_id::text AS public_api_key_id,
        label, key_hint, state, created_at, created_by, revoked_at, revoked_by
   FROM ops.public_api_keys
 """
-
-
-def generate_public_api_key() -> str:
-    """Return a VWorld-style opaque API key value.
-
-    VWorld keys are carried as the ``key`` query parameter. We keep the same
-    wire shape and use 32 URL-safe alphanumeric characters so the value is safe
-    in query strings without additional encoding.
-    """
-
-    return "".join(secrets.choice(PUBLIC_API_KEY_ALPHABET) for _ in range(PUBLIC_API_KEY_LENGTH))
-
-
-def hash_public_api_key(api_key: str) -> str:
-    key = api_key.strip()
-    return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 def public_api_key_matches(api_key: str, key_hashes: frozenset[str]) -> bool:

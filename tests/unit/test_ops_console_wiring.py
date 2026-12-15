@@ -171,7 +171,13 @@ def test_call_log_transport_is_off_without_a_sink() -> None:
 def test_live_origins_are_canonicalized_and_unsafe_values_rejected() -> None:
     settings = Settings(ops_live_allowed_origins="https://Geo-Admin.test:443/, http://x.test:8080")
     assert settings.ops_live_allowed_origins == ("https://geo-admin.test", "http://x.test:8080")
-    for bad in ("null", "*", "https://a.test/path", "ftp://a.test"):
+    assert Settings(ops_live_allowed_origins="http://[::1]:80/").ops_live_allowed_origins == (
+        "http://[::1]",
+    )
+    for bad in (
+        "null", "*", "https://a.test/path", "ftp://a.test", "https://a.test:0",
+        "https://*.test", "https://a.test?", "https://a.test,https://@b.test",
+    ):
         with pytest.raises(ValueError):
             Settings(ops_live_allowed_origins=bad)
 
