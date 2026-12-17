@@ -9,6 +9,7 @@
 @import "@kor-travel/tokens/radix.css";
 @import "@kor-travel/tokens/font.css";
 @import "@kor-travel/ui/dagster.css";
+@import "@kor-travel/ui/map-engine.css";
 @import "@kor-travel/ui/ops-log-console.css";
 @import "@kor-travel/ui/ops-call-explorer.css";
 @source "../node_modules/@kor-travel/ui/dist";
@@ -1161,29 +1162,6 @@ body {
   margin: 12px 0 0;
 }
 
-.wizard-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  list-style: none;
-  margin: 0 0 14px;
-  padding: 0;
-}
-
-.wizard-step {
-  background: rgba(148, 163, 184, 0.12);
-  border-radius: 999px;
-  color: var(--muted, #64748b);
-  font-size: 12px;
-  padding: 5px 12px;
-}
-
-.wizard-step.active {
-  background: var(--brand, #2563eb);
-  color: #fff;
-  font-weight: 700;
-}
-
 .wizard-error,
 .wizard-blocker {
   align-items: center;
@@ -1237,11 +1215,6 @@ body {
   border-radius: 8px;
   margin: 10px 0 0;
   padding: 10px 12px;
-}
-
-.wizard-list.blocker {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
 }
 
 .wizard-list.warn {

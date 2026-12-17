@@ -206,7 +206,7 @@ async def test_failed_shared_load_is_not_cached_and_close_releases_tasks() -> No
     assert all(isinstance(value, RuntimeError) for value in outcomes)
     assert cache.size_bytes == 0
     await cache.aclose()
-    assert not cache._tasks
+    assert not cache._cache._tasks
 
 
 @pytest.mark.asyncio
@@ -233,7 +233,7 @@ async def test_many_unique_inflight_keys_are_bounded_and_excess_load_bypasses() 
 
     value, hit = await cache.get_or_load("extra", immediate, service="search")
     assert value["value"] == "bypass" and not hit
-    assert len(cache._tasks) == 128
+    assert len(cache._cache._tasks) == 128
     release.set()
     await asyncio.gather(*requests)
     await cache.aclose()
@@ -259,4 +259,4 @@ async def test_close_cancels_active_shared_work_and_all_waiters() -> None:
     outcomes = await asyncio.gather(*requests, return_exceptions=True)
     assert all(isinstance(outcome, asyncio.CancelledError) for outcome in outcomes)
     assert stopped.is_set() and cache.size_bytes == 0
-    assert not cache._tasks and not cache._flights
+    assert not cache._cache._tasks and not cache._cache._flights

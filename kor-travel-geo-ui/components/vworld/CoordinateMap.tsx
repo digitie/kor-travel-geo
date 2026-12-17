@@ -18,8 +18,7 @@ import {
   type VWorldMapFallbackInfo,
   type VWorldLayerType
 } from "@/lib/vworld";
-import { useVWorldApiKey } from "@/lib/vworld-key";
-import { isMapUsable } from "@/components/vworld/map-utils";
+import { MapEngineState, isMapUsable, useVWorldKey } from "@kor-travel/ui/map-engine";
 
 // 번들러가 라이브러리의 import.meta.url을 바꿔도 같은 설치 버전의 worker를 제공한다.
 setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -71,10 +70,11 @@ export function CoordinateMap({
   onClick?: (point: Coordinate) => void;
   layerType?: VWorldLayerType;
 }) {
-  const { apiKey, loading } = useVWorldApiKey();
+  // 키 판정(빈 값·자리표시자·허용 밖 문자 = 키 없음)은 공용 VWorldKeyProvider가 한다(lib/vworld-key.tsx가 값을 넘긴다).
+  const { apiKey, configured, loading } = useVWorldKey();
 
-  if (!apiKey) {
-    return <CoordinateFallback point={point} note={loading ? "VWorld API 키 확인 중" : "VWorld API 키 미설정"} />;
+  if (!configured) {
+    return <CoordinateFallback point={point} keyState={loading ? "key-loading" : "keyless"} />;
   }
 
   return (
@@ -381,13 +381,24 @@ function MapOverlay({ text }: { text: string }) {
   );
 }
 
-function CoordinateFallback({ point, note }: { point: Coordinate | null; note: string }) {
+function CoordinateFallback({
+  point,
+  keyState
+}: {
+  point: Coordinate | null;
+  keyState: "key-loading" | "keyless";
+}) {
   return (
-    <div className="map-box">
+    <div className="map-box relative">
       <div className="map-marker">
         <strong>{point ? `${point.x.toFixed(6)}, ${point.y.toFixed(6)}` : "좌표 대기"}</strong>
-        <span>{point ? "EPSG:4326" : note}</span>
+        <span>{point ? "EPSG:4326" : "지도 없이 좌표만 표시합니다"}</span>
       </div>
+      <MapEngineState
+        kind={keyState}
+        overlay
+        message={keyState === "key-loading" ? "VWorld API 키 확인 중" : "VWorld API 키 미설정"}
+      />
     </div>
   );
 }

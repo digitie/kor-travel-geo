@@ -4,11 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SESSION_TTL_SECONDS,
   checkDurableLoginRateLimit,
-  checkLoginRateLimit,
-  clearLoginFailures,
   createSessionCookieValue,
   hashAdminPasswordForEnv,
-  recordLoginFailure,
+  loginBucket,
+  loginGuard,
   requestHasSameOrigin,
   revokeSessionCookieValue,
   sanitizeLocalPath,
@@ -94,7 +93,7 @@ describe("admin auth", () => {
     ).resolves.toBe(false);
 
     const revocable = await createSessionCookieValue(source, env, now);
-    await revokeSessionCookieValue(revocable, env, now);
+    await revokeSessionCookieValue(revocable, source, env, now);
     await expect(verifySessionCookieValue(revocable, env, now, source)).resolves.toBe(false);
   });
 
@@ -123,17 +122,26 @@ describe("admin auth", () => {
     ).resolves.toBe(true);
   });
 
-  it("로그인 실패 횟수를 IP 기준으로 제한하고 성공 후 초기화할 수 있다", () => {
-    const source = new Headers({ "x-forwarded-for": `198.51.100.${Date.now() % 255}` });
+  it("로그인 실패 횟수를 IP 기준으로 제한하고 성공 후 초기화할 수 있다", async () => {
+    // durable 저장소(감사 행 조회)는 백엔드 없이 허용으로 떨어진다 — 메모리 제한만 판정한다.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
+    const env = { KTG_UI_TRUSTED_PROXY_HOPS: "1" };
+    const bucket = loginBucket(
+      { headers: new Headers({ "x-forwarded-for": `198.51.100.${Date.now() % 255}` }) },
+      env
+    );
+    const invalid = async () => "invalid" as const;
 
-    expect(checkLoginRateLimit({ headers: source })).toEqual({ allowed: true });
     for (let i = 0; i < 5; i += 1) {
-      recordLoginFailure({ headers: source });
+      expect(await loginGuard.attempt(bucket, invalid)).toEqual({ outcome: "invalid" });
     }
-    expect(checkLoginRateLimit({ headers: source }).allowed).toBe(false);
+    const limited = await loginGuard.attempt(bucket, async () => "ok" as const);
+    expect(limited.outcome).toBe("limited");
 
-    clearLoginFailures({ headers: source });
-    expect(checkLoginRateLimit({ headers: source })).toEqual({ allowed: true });
+    // 다른 IP 버킷은 영향을 받지 않고, 성공하면 그 버킷을 초기화한다.
+    const other = loginBucket({ headers: new Headers({ "x-forwarded-for": "192.0.2.7" }) }, env);
+    expect(await loginGuard.attempt(other, invalid)).toEqual({ outcome: "invalid" });
+    expect(await loginGuard.attempt(other, async () => "ok" as const)).toEqual({ outcome: "ok" });
   });
 
   it("audit 로그 기반 durable 로그인 제한을 적용한다", async () => {
@@ -207,6 +215,7 @@ async function makeEnv(password: string): Promise<Record<string, string>> {
 
 function originRequest(origin: string | null): {
   headers: Headers;
+  url: string;
   nextUrl: { host: string; protocol: string };
 } {
   const headers = new Headers({ host: "internal:12505" });
@@ -215,6 +224,7 @@ function originRequest(origin: string | null): {
   }
   return {
     headers,
+    url: "http://internal:12505/api/auth/login",
     nextUrl: { host: "internal:12505", protocol: "http:" }
   };
 }

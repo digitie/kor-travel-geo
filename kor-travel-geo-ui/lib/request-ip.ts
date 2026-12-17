@@ -1,40 +1,30 @@
+import {
+  parseTrustedProxyHops,
+  trustedClientIp as commonTrustedClientIp
+} from "@kor-travel/ui/admin-request";
+
 type HeaderReader = { get(name: string): string | null };
 type IpRequestLike = { headers: HeaderReader };
 type Env = Record<string, string | undefined>;
 
 const TRUSTED_PROXY_HOPS_ENV = "KTG_UI_TRUSTED_PROXY_HOPS";
-const MAX_IP_LENGTH = 128;
 
-/** Number of trusted reverse proxies in front of the UI (0 = reachable directly, default). */
+/**
+ * Number of trusted reverse proxies in front of the UI (0 = reachable directly, default).
+ * Parsing is `@kor-travel/ui/admin-request`'s `parseTrustedProxyHops` (an old boolean flag
+ * `true`/`on`/`yes` reads as 1 hop; invalid, negative or >16 reads as 0).
+ */
 export function trustedProxyHops(env: Env = process.env): number {
-  const raw = Number((env[TRUSTED_PROXY_HOPS_ENV] ?? "").trim());
-  return Number.isInteger(raw) && raw >= 0 ? raw : 0;
+  return parseTrustedProxyHops(env[TRUSTED_PROXY_HOPS_ENV]);
 }
 
 /**
- * Best-effort genuine client IP, hardened against `X-Forwarded-For` spoofing.
- *
- * `X-Forwarded-For` is only trusted when the deployment declares how many reverse proxies sit in
- * front of the UI via `KTG_UI_TRUSTED_PROXY_HOPS`. With N>0 trusted proxies that each APPEND their
- * immediate peer to XFF, the genuine client IP is the Nth entry from the right of the chain
- * (`chain[length - N]`); a client cannot forge it by prepending extra entries. Returns `null` when
- * there is no trustworthy IP (0 trusted hops, or fewer entries than declared hops) so callers do
- * not act on a client-controlled value.
+ * Best-effort genuine client IP, hardened against `X-Forwarded-For` spoofing: the Nth entry from
+ * the right of the XFF chain when `KTG_UI_TRUSTED_PROXY_HOPS`=N>0, otherwise `null` (see the
+ * common `trustedClientIp` — it also rejects values that are not IP-shaped tokens).
  */
 export function trustedClientIp(request: IpRequestLike, env: Env = process.env): string | null {
-  const hops = trustedProxyHops(env);
-  if (hops <= 0) {
-    return null;
-  }
-  const chain = (request.headers.get("x-forwarded-for") ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-  const index = chain.length - hops;
-  if (index < 0 || index >= chain.length) {
-    return null;
-  }
-  return chain[index].slice(0, MAX_IP_LENGTH);
+  return commonTrustedClientIp(request, { trustedProxyHops: trustedProxyHops(env) });
 }
 
 /**

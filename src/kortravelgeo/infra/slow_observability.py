@@ -7,6 +7,7 @@ import logging
 import random
 import re
 from collections import deque
+from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
@@ -138,6 +139,18 @@ def reset_request_observability_context(token: Token[_RequestContext | None]) ->
     _REQUEST_CONTEXT.reset(token)
 
 
+def current_request_observability_context() -> _RequestContext | None:
+    """The calling request's context, to re-enter in work that runs in a fresh context."""
+    return _REQUEST_CONTEXT.get()
+
+
+def adopt_request_observability_context(context: _RequestContext | None) -> None:
+    """Enter ``context`` in the current (task-local) context — e.g. a Common ``ResultCache``
+    load, which runs in an empty context, keeps the first request's route on slow-query
+    samples (the pre-Common cache's load task inherited it)."""
+    _REQUEST_CONTEXT.set(context)
+
+
 @contextmanager
 def suppress_slow_observability() -> Any:
     token = _SUPPRESS_SAMPLING.set(True)
@@ -153,11 +166,17 @@ def record_slow_api_request(
     route: str,
     status_code: int,
     elapsed_ms: float,
+    timing: Mapping[str, float | int] | None = None,
 ) -> None:
+    """``timing``: Common ``ServerTimingMiddleware`` cost breakdown (SQL count/ms, pool wait,
+    CPU) stored in the sample context next to the request duration."""
     if not _config.enabled or _SUPPRESS_SAMPLING.get():
         return
     if elapsed_ms < _config.slow_request_ms:
         return
+    context: dict[str, Any] = {"source": "api_middleware", "slow": True}
+    if timing:
+        context.update(timing)
     _enqueue(
         SlowObservabilitySample(
             slow_sample_id=str(uuid4()),
@@ -169,7 +188,7 @@ def record_slow_api_request(
             elapsed_ms=round(elapsed_ms, 3),
             threshold_ms=_config.slow_request_ms,
             sample_rate=_config.sample_rate,
-            context={"source": "api_middleware", "slow": True},
+            context=context,
         )
     )
 

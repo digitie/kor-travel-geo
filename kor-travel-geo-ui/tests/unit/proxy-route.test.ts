@@ -8,18 +8,15 @@ vi.mock("@/lib/auth", () => ({
   adminUsernameFromEnv: vi.fn().mockReturnValue("e2e-admin")
 }));
 
-// Mock the metrics sink but keep backendRouteForMetrics real (the handler uses it to label
-// the upstream histogram). recordProxyUpstream/recordUiRequest become spies we can assert on.
-vi.mock("@/lib/metrics", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/metrics")>();
-  return {
-    ...actual,
+// Mock the metrics sink: recordProxyUpstream/recordRequest become spies we can assert on.
+vi.mock("@/lib/metrics", () => ({
+  uiMetrics: {
     recordProxyUpstream: vi.fn(),
-    recordUiRequest: vi.fn()
-  };
-});
+    recordRequest: vi.fn()
+  }
+}));
 
-import { recordProxyUpstream, recordUiRequest } from "@/lib/metrics";
+import { uiMetrics } from "@/lib/metrics";
 import { GET, POST } from "@/app/api/proxy/[...path]/route";
 import { requestHasValidSession } from "@/lib/auth";
 
@@ -40,8 +37,8 @@ const context = { params: Promise.resolve({ path: ["v1", "admin", "tables"] }) }
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockReset();
-  vi.mocked(recordProxyUpstream).mockClear();
-  vi.mocked(recordUiRequest).mockClear();
+  vi.mocked(uiMetrics.recordProxyUpstream).mockClear();
+  vi.mocked(uiMetrics.recordRequest).mockClear();
 });
 
 afterEach(() => {
@@ -98,7 +95,7 @@ describe("BFF proxy route handler", () => {
       expect.anything(),
       expect.objectContaining({ signal: controller.signal, cache: "no-store" })
     );
-    expect(recordProxyUpstream).toHaveBeenCalledWith(
+    expect(uiMetrics.recordProxyUpstream).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 200 })
     );
   });
@@ -135,10 +132,10 @@ describe("BFF proxy route handler", () => {
     const res = await GET(makeRequest(controller.signal), context);
 
     expect(res.status).toBe(499);
-    expect(recordProxyUpstream).toHaveBeenCalledWith(
+    expect(uiMetrics.recordProxyUpstream).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 499 })
     );
-    expect(recordUiRequest).toHaveBeenCalledWith(
+    expect(uiMetrics.recordRequest).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 499 })
     );
   });
@@ -149,10 +146,10 @@ describe("BFF proxy route handler", () => {
 
     await expect(GET(makeRequest(controller.signal), context)).rejects.toThrow("ECONNREFUSED");
 
-    expect(recordProxyUpstream).toHaveBeenCalledWith(
+    expect(uiMetrics.recordProxyUpstream).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 500 })
     );
-    expect(recordUiRequest).toHaveBeenCalledWith(
+    expect(uiMetrics.recordRequest).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 500 })
     );
   });
@@ -240,8 +237,9 @@ describe("BFF proxy route handler", () => {
         const [target, init] = fetchMock.mock.calls[0];
         expect(target.pathname).toBe(`/v1/ops/${path}`);
         expect(init.headers.get("x-ktg-roles")).toBe("source_file_viewer");
-        expect(recordProxyUpstream).toHaveBeenCalledWith(expect.objectContaining({
-          backendRoute: path.startsWith("timeline/") ? "/v1/ops/timeline/:id" : `/v1/ops/${path}`
+        // 라벨 접기(timeline/:id)는 lib/metrics의 backendRoute가 한다(metrics.test.ts).
+        expect(uiMetrics.recordProxyUpstream).toHaveBeenCalledWith(expect.objectContaining({
+          backendRoute: `/v1/ops/${path}`
         }));
       }
     );

@@ -9,10 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/Panel";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
-import { IssueList } from "@/components/admin/shared/IssueList";
+import { IssueList } from "@kor-travel/ui/issue-list";
 import { JsonDetails } from "@/components/admin/shared/JsonDetails";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
-import { TypedConfirmField } from "@/components/admin/shared/TypedConfirmField";
+import { TypedConfirmField } from "@kor-travel/ui/typed-confirm-field";
 import { DbLifecycleNotice } from "@/components/admin/backups/DbLifecycleNotice";
 import { nestedRecord, textValue } from "@/components/admin/backups/manifest-utils";
 import {

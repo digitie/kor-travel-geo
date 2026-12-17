@@ -7,8 +7,8 @@ import { useCallback, useId, useMemo, useReducer, useRef, useState } from "react
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
-import { TypedConfirmField } from "@/components/admin/shared/TypedConfirmField";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
+import { TypedConfirmField } from "@kor-travel/ui/typed-confirm-field";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { RetentionWarning } from "@/components/admin/source-files/RetentionWarning";
 import {

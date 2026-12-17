@@ -7,7 +7,7 @@ import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDial
 import { EmptyState } from "@/components/admin/shared/EmptyState";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { NumberField } from "@/components/admin/shared/NumberField";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

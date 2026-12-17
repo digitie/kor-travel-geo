@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoordinateMap } from "@/components/vworld/CoordinateMap";
 import { CoordinateMapSkeleton, LazyCoordinateMap } from "@/components/vworld/LazyCoordinateMap";
-import { isMapUsable } from "@/components/vworld/map-utils";
+import { isMapUsable } from "@kor-travel/ui/map-engine";
 
 // maplibre-gl v6 is named-exports-only (no default export) — mock the shape it
 // actually has. GPUInitializationError is a real class (not just a value) because

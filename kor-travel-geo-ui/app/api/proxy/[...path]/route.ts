@@ -1,10 +1,6 @@
 import { NextRequest } from "next/server";
 import { adminUsernameFromEnv, requestHasValidSession } from "@/lib/auth";
-import {
-  backendRouteForMetrics,
-  recordProxyUpstream,
-  recordUiRequest
-} from "@/lib/metrics";
+import { uiMetrics } from "@/lib/metrics";
 import {
   buildProxyRequestInit,
   buildProxyTarget,
@@ -45,7 +41,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       );
     }
     const upstreamStartedAt = performance.now();
-    const backendRoute = backendRouteForMetrics(params.path);
+    // 라벨 정규화(UUID·ULID·숫자·긴 토큰 → :id, timeline 접기)는 지표 기록 때 lib/metrics가 한다.
+    const backendRoute = `/${params.path.join("/")}`;
     let upstreamStatusCode = 500;
     try {
       const dispatcher = sourceArchiveDispatcherFor(request.method, params.path);
@@ -80,7 +77,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       }
       throw error;
     } finally {
-      recordProxyUpstream({
+      uiMetrics.recordProxyUpstream({
         method: request.method,
         backendRoute,
         statusCode: upstreamStatusCode,
@@ -88,7 +85,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       });
     }
   } finally {
-    recordUiRequest({
+    uiMetrics.recordRequest({
       method: request.method,
       route: "/api/proxy/[...path]",
       statusCode,

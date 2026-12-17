@@ -18,7 +18,7 @@ import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { JsonDetails } from "@/components/admin/shared/JsonDetails";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

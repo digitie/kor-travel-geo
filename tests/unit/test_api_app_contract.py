@@ -15,6 +15,7 @@ from kortravelgeo.api.app import (
     ClientDisconnectCancellationMiddleware,
     _install_client_disconnect_cancellation,
     _install_performance_monitoring,
+    _install_request_timing,
     create_app,
 )
 from kortravelgeo.infra import metrics, slow_observability
@@ -191,7 +192,7 @@ async def test_performance_monitoring_uses_stable_route_label_for_unmatched_404(
 
 
 @pytest.mark.asyncio
-async def test_performance_monitoring_enqueues_slow_request_sample() -> None:
+async def test_request_timing_enqueues_slow_request_sample() -> None:
     app = FastAPI()
 
     @app.get("/items/{item_id}")
@@ -205,7 +206,7 @@ async def test_performance_monitoring_enqueues_slow_request_sample() -> None:
         ops_slow_sample_min_interval_ms=0,
     )
     slow_observability.configure_slow_observability(settings)
-    _install_performance_monitoring(app, settings)
+    _install_request_timing(app, settings)
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -219,6 +220,9 @@ async def test_performance_monitoring_enqueues_slow_request_sample() -> None:
     assert len(samples) == 1
     assert samples[0].sample_type == "api_request"
     assert samples[0].route == "/items/{item_id}"
+    # Common ServerTimingMiddleware cost breakdown rides along in the sample context.
+    assert samples[0].context["sql_count"] == 0
+    assert {"sql_ms", "pool_wait_ms", "cpu_ms"} <= set(samples[0].context)
     assert "서울특별시" not in str(slow_observability.sample_record(samples[0]))
 
 
@@ -518,3 +522,44 @@ async def test_disconnect_after_response_complete_does_not_cancel_public_request
         if message["type"] == "http.response.body"
     )
     assert body == b"OK"
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "expected_status", "route", "expected_route"),
+    [
+        ("none", "CancelledError", 499, "/v2/geocode", "/v2/geocode"),
+        ("none", "RuntimeError", 500, "unmatched", "/<unmatched>"),
+        (503, "none", 503, "/v2/reverse", "/v2/reverse"),
+    ],
+)
+def test_slow_request_sample_maps_common_timing_sample(
+    status: int | str, error: str, expected_status: int, route: str, expected_route: str
+) -> None:
+    from datetime import UTC, datetime
+
+    from kortravelcommon.web.timing import RequestSample, RequestTiming
+
+    settings = Settings(
+        ops_slow_samples_enabled=True,
+        api_slow_request_ms=1,
+        ops_slow_sample_min_interval_ms=0,
+    )
+    slow_observability.configure_slow_observability(settings)
+    timing = RequestTiming()
+    timing.statements = 3
+    try:
+        app_module._record_slow_request_sample(
+            RequestSample(
+                route=route, method="GET", status=status, started_at=datetime.now(UTC),
+                duration_ms=12.0, cpu_ms=1.0, loop_cpu_ms=1.0, timing=timing, slow=True,
+                error=error, inflight_start=1, inflight_end=0,
+            )
+        )
+        samples = slow_observability.pop_slow_samples_for_tests()
+    finally:
+        slow_observability.reset_slow_observability_for_tests()
+
+    assert len(samples) == 1
+    assert samples[0].status_code == expected_status
+    assert samples[0].route == expected_route
+    assert samples[0].context["sql_count"] == 3

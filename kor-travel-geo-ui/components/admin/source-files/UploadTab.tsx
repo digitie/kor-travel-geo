@@ -6,7 +6,7 @@ import { useMemo, useReducer, useState } from "react";
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
 import { UploadWizardDialog } from "@/components/admin/source-files/UploadWizardDialog";
 import { Button } from "@/components/ui/button";

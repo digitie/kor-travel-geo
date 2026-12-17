@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { recordUiRequest } from "@/lib/metrics";
+import { uiMetrics } from "@/lib/metrics";
 import { resolveVWorldApiKey } from "@/lib/runtime-config";
 import { sessionIsValidInNode } from "@/lib/session-guard";
 
@@ -33,7 +33,7 @@ export async function GET() {
     statusCode = response.status;
     return response;
   } finally {
-    recordUiRequest({
+    uiMetrics.recordRequest({
       method: "GET",
       route: "/api/runtime-config",
       statusCode,

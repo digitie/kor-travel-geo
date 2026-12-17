@@ -16,7 +16,7 @@ import pytest
 from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COMMON_COMMIT = "51a7a81c6b850bc06d422c99635cc363eb4e93e0"
+_COMMON_COMMIT = "8b0797fe765762623ac8b14041634a75d29638a1"
 
 
 def test_dagster_package_installs_exact_common_with_explicit_grpc_extra() -> None:
@@ -44,7 +44,7 @@ def test_main_and_api_dependencies_do_not_require_common_dagster_or_grpc() -> No
         Requirement(value) for value in project["optional-dependencies"]["api"]
         if Requirement(value).name == "kor-travel-common"
     )
-    assert common.extras == {"ops"}
+    assert common.extras == {"ops", "web", "geoip"}
 
 
 def test_installed_common_is_the_declared_commit() -> None:

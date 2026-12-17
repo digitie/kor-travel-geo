@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsPanel } from "@/components/admin/SettingsPanel";
 import { NumberField } from "@/components/admin/shared/NumberField";
-import { TypedConfirmField } from "@/components/admin/shared/TypedConfirmField";
+import { TypedConfirmField } from "@kor-travel/ui/typed-confirm-field";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
 
 vi.mock("@/lib/vworld-key", () => ({ useVWorldApiKey: () => ({ loading: true }) }));

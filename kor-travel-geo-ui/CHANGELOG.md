@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Changed
+- 관리 UI 세션·로그인 실패 제한·Origin 검사·client IP·BFF 부품, 새로고침 버튼·마법사 단계·문제 목록·확인 문구 입력,
+  `/api/metrics`·Web Vitals, VWorld 키·지도 상태 안내를 `@kor-travel/ui` 공용 구현으로 바꿨다(Common 임시 통합 pin,
+  릴리스 뒤 재고정). 지표 이름(`ktg_ui_*`)과 세션 쿠키는 같다. 자리표시자 세션 비밀은 거부되고, 같은 버킷의 동시 로그인은
+  429(재시도 1초)이며, 저장소를 읽을 수 없으면 503이다.
 - 운영 화면을 kor-travel-common 공용 운영 콘솔(`@kor-travel/ui/ops`)로 바꿨다(T-329). `/admin/ops`는 운영 개요,
   `/admin/ops/dagster`(+ `jobs/[jobKey]`·`runs/[runId]`)는 Dagster 카탈로그·job·실행 상세(이벤트 로그 cursor·오류만·step 필터,
   백업 artifact 내려받기, "Dagster에서 열기"), `/admin/ops/failures`·`/admin/ops/schedules`·`/admin/ops/datasets`는 실패 알림·

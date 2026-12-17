@@ -10,7 +10,10 @@ type MapEvents = {
 const map = vi.hoisted(() => vi.fn<(props: MapEvents) => null>(() => null));
 
 vi.mock("maplibre-gl", () => ({ setWorkerUrl: vi.fn() }));
-vi.mock("@/lib/vworld-key", () => ({ useVWorldApiKey: () => ({ apiKey: "fixture" }) }));
+vi.mock("@kor-travel/ui/map-engine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@kor-travel/ui/map-engine")>()),
+  useVWorldKey: () => ({ apiKey: "fixture", configured: true, loading: false })
+}));
 vi.mock("@/lib/vworld", () => ({
   VWorldMap: map,
   getVWorldMaxZoom: () => 19,

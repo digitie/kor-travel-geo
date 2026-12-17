@@ -1,7 +1,18 @@
+import {
+  buildBffRequestInit,
+  buildBffTarget,
+  filterBffResponseHeaders,
+  forwardBffRequestHeaders,
+  type BffRequestInit
+} from "@kor-travel/ui/admin-bff";
 import { KNOWN_ADMIN_ROLES, type AdminRole } from "@/lib/roles";
 
+// 대상 검증·헤더 허용 목록 복사·스트리밍 요청 설정은 @kor-travel/ui/admin-bff 프리미티브를 쓴다.
+// 공용 `createBffHandler`는 쓰지 않는다 — 장시간 원천 작업의 전용 undici dispatcher, upstream 지표,
+// 기존 오류 의미(대상 거절 403, upstream 오류 전파)와 Origin 선택 전달을 route가 직접 다룬다.
+
 // `idempotency-key`는 운영 콘솔 동작(`POST /v1/ops/actions`)의 멱등 키다(같은 의도의 재시도는 같은 키).
-const ALLOWED_FORWARD_HEADERS = new Set(["accept", "content-type", "user-agent", "idempotency-key"]);
+const ALLOWED_FORWARD_HEADERS = ["accept", "content-type", "user-agent", "idempotency-key"];
 // 브라우저 `Origin`은 실시간 채널 ticket 발급에만 넘긴다. API가 허용 목록과 대조하고 ticket을 그 origin에
 // 묶는다. 다른 경로에 넘기면 API의 Origin 판정(CSRF 등)이 BFF 뒤에서 뜻하지 않게 바뀔 수 있어 넘기지 않는다.
 const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
@@ -11,7 +22,7 @@ const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
 // Response, so copying content-encoding would claim a compression the bytes no longer have
 // (ERR_CONTENT_DECODING_FAILED in the browser), and content-length for a re-streamed body is
 // the runtime's job, not ours to restate.
-const ALLOWED_RESPONSE_HEADERS = new Set([
+const ALLOWED_RESPONSE_HEADERS = [
   "content-type",
   "cache-control",
   "retry-after",
@@ -19,7 +30,7 @@ const ALLOWED_RESPONSE_HEADERS = new Set([
   // 운영 콘솔 동작 재생 표시(같은 멱등 키의 저장된 결과)와 HTTP 상관 키.
   "idempotency-replayed",
   "x-request-id"
-]);
+];
 const KNOWN_ADMIN_ROLE_SET = new Set<string>(KNOWN_ADMIN_ROLES);
 
 const LIVE_E2E_ADMIN_PROXY_ENV = "KTG_LIVE_E2E_ADMIN_PROXY";
@@ -27,7 +38,7 @@ const LIVE_E2E_ADMIN_ACTOR_ENV = "KTG_LIVE_E2E_ADMIN_ACTOR";
 const LIVE_E2E_ADMIN_ROLES_ENV = "KTG_LIVE_E2E_ADMIN_ROLES";
 const ADMIN_PROXY_SECRET_ENV = "KTG_ADMIN_PROXY_SECRET";
 
-export type ProxyRequestInit = RequestInit & { duplex?: "half" };
+export type ProxyRequestInit = BffRequestInit;
 type Env = Record<string, string | undefined>;
 
 export type LiveE2EAdminIdentity = {
@@ -40,11 +51,12 @@ export function buildProxyTarget(
   search: string,
   internalBase: string
 ): URL | null {
-  const target = new URL(`/${pathSegments.join("/")}`, internalBase);
-  target.search = search;
-  return target.pathname.startsWith("/v1/") || target.pathname.startsWith("/v2/")
-    ? target
-    : null;
+  try {
+    // segment의 `/`·`\`·`.`·`..`·제어 문자와 /v1/·/v2/ 밖 경로는 공용 검증이 거절한다.
+    return buildBffTarget(pathSegments, search, internalBase, { allowPrefixes: ["/v1/", "/v2/"] });
+  } catch {
+    return null;
+  }
 }
 
 function isEnabled(value: string | undefined): boolean {
@@ -90,12 +102,7 @@ export function forwardedProxyHeaders(
   sessionIdentity: LiveE2EAdminIdentity | null = null,
   options: { forwardOrigin?: boolean } = {}
 ): Headers {
-  const headers = new Headers();
-  source.forEach((value, key) => {
-    if (ALLOWED_FORWARD_HEADERS.has(key.toLowerCase())) {
-      headers.set(key, value);
-    }
-  });
+  const headers = forwardBffRequestHeaders(source, { allow: ALLOWED_FORWARD_HEADERS });
   if (options.forwardOrigin) {
     const origin = source.get("origin");
     if (origin) {
@@ -115,12 +122,7 @@ export function forwardedProxyHeaders(
 }
 
 export function filteredResponseHeaders(upstream: Headers): Headers {
-  const headers = new Headers();
-  upstream.forEach((value, key) => {
-    if (ALLOWED_RESPONSE_HEADERS.has(key.toLowerCase())) {
-      headers.set(key, value);
-    }
-  });
+  const headers = filterBffResponseHeaders(upstream, { allow: ALLOWED_RESPONSE_HEADERS });
   if (!headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
@@ -133,19 +135,9 @@ export function buildProxyRequestInit(
   body: ReadableStream<Uint8Array> | null,
   signal?: AbortSignal
 ): ProxyRequestInit {
-  const init: ProxyRequestInit = {
-    method,
-    headers,
-    cache: "no-store",
-    // Propagate the client's abort to the upstream fetch. Without this, a
-    // cancelled/navigated-away request leaks the undici connection (the backend
-    // keeps running and the response stream is never drained) — repeated leaks
-    // exhaust the pool and later requests stall. (cf. kor-travel-concierge #111)
-    signal
-  };
-  if (method !== "GET" && method !== "HEAD" && body !== null) {
-    init.body = body;
-    init.duplex = "half";
-  }
-  return init;
+  // 클라이언트 취소를 upstream fetch로 넘긴다. 없으면 취소된 요청이 undici 연결을 새게 해
+  // pool이 마른다(cf. kor-travel-concierge #111). 공용 기본은 `redirect: "manual"`이지만 기존
+  // Geo BFF는 내부 API 리디렉션(FastAPI 끝 슬래시 307 등)을 서버에서 따라갔으므로 그대로 둔다 —
+  // 대상은 내부 API 한 곳이고 리디렉션 위치는 브라우저에 전달하지 않는다.
+  return { ...buildBffRequestInit(method, headers, body, signal), redirect: "follow" };
 }

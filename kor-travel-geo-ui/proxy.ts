@@ -1,7 +1,7 @@
 // Pre-render request gate (Next 16 `proxy` convention, formerly `middleware`).
 //
 // Runs in the **Node runtime**, so unlike the old Edge middleware it sees the revocation list
-// in `lib/auth.ts` (pinned to `globalThis`). That makes this the authoritative gate for every
+// (`@kor-travel/ui/admin-session` memory store, pinned to `globalThis` — see `lib/auth.ts`). That makes this the authoritative gate for every
 // request shape — document, RSC, and client-side navigation alike — which a layout `redirect()`
 // cannot be: for an RSC request Next streams a 200 carrying the redirect digest *and* the
 // rendered payload, and on client-side navigation Next skips already-matching segments so the

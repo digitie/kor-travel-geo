@@ -13,7 +13,7 @@ import { AdminTabs, AdminTabsContent } from "@/components/admin/shared/AdminTabs
 import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { NumberField } from "@/components/admin/shared/NumberField";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

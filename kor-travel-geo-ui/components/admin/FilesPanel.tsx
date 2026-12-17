@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { StatStrip } from "@/components/admin/shared/StatStrip";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";

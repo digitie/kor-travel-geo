@@ -35,7 +35,7 @@ from kortravelgeo.core.source_events import (
     SOURCE_UPLOAD_REGISTER,
 )
 from kortravelgeo.exceptions import ForbiddenError
-from kortravelgeo.infra.geoip import _parse_ip
+from kortravelgeo.infra.geoip import parse_ip
 from kortravelgeo.settings import Settings, get_settings
 
 #: Re-exported for backward compatibility: the source-management audit
@@ -128,7 +128,7 @@ class RequestContext:
 def _peer_is_trusted(request: Request, settings: Settings) -> bool:
     proxies = settings.admin_trusted_proxy_cidrs or settings.geoip_trusted_proxies
     peer_host = request.client.host if request.client else None
-    return peer_in_networks(_parse_ip(peer_host), proxies)
+    return peer_in_networks(parse_ip(peer_host), proxies)
 
 
 def _parse_roles(raw: str | None) -> frozenset[str]:

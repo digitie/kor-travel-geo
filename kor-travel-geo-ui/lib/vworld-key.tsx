@@ -1,5 +1,6 @@
 "use client";
 
+import { VWorldKeyProvider as EngineVWorldKeyProvider } from "@kor-travel/ui/map-engine";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, use, useMemo } from "react";
 import { usePathname } from "next/navigation";
@@ -107,7 +108,15 @@ export function VWorldKeyProvider({ children }: { children: React.ReactNode }) {
     [apiKey, envApiKey, loading, resetApiKey, saveApiKey, source]
   );
 
-  return <VWorldKeyContext value={value}>{children}</VWorldKeyContext>;
+  // 지도 엔진 연결부(@kor-travel/ui/map-engine)는 공용 Provider에서 키를 읽는다. 조회·탭 범위 재정의는
+  // 이 Provider가 맡고, 그 결과(값·조회 중 여부)만 넘긴다 — 키 형식 판정은 공용 Provider가 한다.
+  return (
+    <VWorldKeyContext value={value}>
+      <EngineVWorldKeyProvider value={apiKey} loading={loading}>
+        {children}
+      </EngineVWorldKeyProvider>
+    </VWorldKeyContext>
+  );
 }
 
 export function useVWorldApiKey() {
