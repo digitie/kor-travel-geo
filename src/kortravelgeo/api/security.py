@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
+from kortravelcommon.admin_roles import ADMIN, BASELINE_ROLES, OPERATOR, VIEWER, expand_roles
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.ops.context import actor_var
 
@@ -45,14 +46,19 @@ from kortravelgeo.settings import Settings, get_settings
 __all__ = [
     "ACTOR_HEADER",
     "ADMIN_PROXY_SECRET_HEADER",
+    "BASELINE_ROLE_GRANTS",
     "KNOWN_ADMIN_ROLES",
     "ROLES_HEADER",
+    "ROLE_ADMIN",
     "ROLE_DESTRUCTIVE_ADMIN",
+    "ROLE_IMPLIES",
+    "ROLE_OPERATOR",
     "ROLE_REBUILD_OPERATOR",
     "ROLE_SCHEDULER",
     "ROLE_SOURCE_FILE_MANAGER",
     "ROLE_SOURCE_FILE_VIEWER",
     "ROLE_SYSTEM",
+    "ROLE_VIEWER",
     "SOURCE_AUDIT_EVENT_TYPES",
     "SOURCE_FORCED_PROMOTION",
     "SOURCE_HARD_DELETE",
@@ -90,6 +96,40 @@ ROLE_SCHEDULER = "scheduler"
 #: for ``system:<job_kind>`` actors.
 ROLE_SYSTEM = "system"
 
+# --- 공통 기준 역할(kor-travel-common ADR-024, AC-10·AC-11) ------------------------
+#: ``viewer`` ⊂ ``operator`` ⊂ ``admin``. Geo 고유 역할은 그대로 두고 두 방향으로 대응시킨다.
+ROLE_VIEWER = VIEWER
+ROLE_OPERATOR = OPERATOR
+ROLE_ADMIN = ADMIN
+
+#: 앱 역할 → 기준 역할(AC-11). 화면 표시와 ``has_role(…, implies=ROLE_IMPLIES)`` 검사에 쓴다.
+#: ``scheduler``는 Dagster 시스템 경로 전용이라 기준 역할에 대응시키지 않는다.
+ROLE_IMPLIES: dict[str, str] = {
+    ROLE_SOURCE_FILE_VIEWER: VIEWER,
+    ROLE_SOURCE_FILE_MANAGER: OPERATOR,
+    ROLE_REBUILD_OPERATOR: OPERATOR,
+    ROLE_DESTRUCTIVE_ADMIN: ADMIN,
+}
+
+#: 기준 역할이 주는 Geo 역할. 기존 라우트 가드(``require_role(ROLE_SOURCE_FILE_MANAGER)`` 등)를
+#: 바꾸지 않고 ``KTG_ADMIN_SESSION_ROLES=admin`` 같은 기준 역할 세션을 받기 위한 표다. 요청이
+#: 직접 실어 온 기준 역할만 펼친다(앱 역할에서 유도한 기준 역할은 다시 펼치지 않는다 —
+#: ``destructive_admin`` 하나만 가진 세션이 원천 파일 관리 권한을 얻지 않게).
+BASELINE_ROLE_GRANTS: dict[str, frozenset[str]] = {
+    VIEWER: frozenset({ROLE_SOURCE_FILE_VIEWER}),
+    OPERATOR: frozenset(
+        {ROLE_SOURCE_FILE_VIEWER, ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR}
+    ),
+    ADMIN: frozenset(
+        {
+            ROLE_SOURCE_FILE_VIEWER,
+            ROLE_SOURCE_FILE_MANAGER,
+            ROLE_REBUILD_OPERATOR,
+            ROLE_DESTRUCTIVE_ADMIN,
+        }
+    ),
+}
+
 #: Roles that may be carried by a request via X-KTG-Roles. ``system`` is
 #: intentionally excluded: external callers must never claim to be the system.
 KNOWN_ADMIN_ROLES: frozenset[str] = frozenset(
@@ -99,6 +139,9 @@ KNOWN_ADMIN_ROLES: frozenset[str] = frozenset(
         ROLE_REBUILD_OPERATOR,
         ROLE_DESTRUCTIVE_ADMIN,
         ROLE_SCHEDULER,
+        ROLE_VIEWER,
+        ROLE_OPERATOR,
+        ROLE_ADMIN,
     }
 )
 
@@ -124,6 +167,11 @@ class RequestContext:
     def has_any_role(self, roles: frozenset[str]) -> bool:
         return bool(self.roles & roles)
 
+    @property
+    def baseline_roles(self) -> frozenset[str]:
+        """공통 기준 역할로 본 실효 역할(:data:`ROLE_IMPLIES`와 위계를 펼친 값)."""
+        return expand_roles(self.roles, implies=ROLE_IMPLIES) & frozenset(BASELINE_ROLES)
+
 
 def _peer_is_trusted(request: Request, settings: Settings) -> bool:
     proxies = settings.admin_trusted_proxy_cidrs or settings.geoip_trusted_proxies
@@ -132,17 +180,28 @@ def _peer_is_trusted(request: Request, settings: Settings) -> bool:
 
 
 def _parse_roles(raw: str | None) -> frozenset[str]:
+    """X-KTG-Roles를 읽는다. 모르는 값은 버리고, 없으면 빈 집합(fail-closed)이다.
+
+    요청이 실어 온 기준 역할(``viewer``·``operator``·``admin``)은 :data:`BASELINE_ROLE_GRANTS`로
+    Geo 역할을 더한다. Geo 역할만 실어 온 요청의 역할 집합은 바뀌지 않는다.
+    """
     if not raw:
         return frozenset()
-    return frozenset(
+    presented = frozenset(
         part.strip() for part in raw.split(",") if part.strip() in KNOWN_ADMIN_ROLES
     )
+    granted = set(presented)
+    for role in presented:
+        granted |= BASELINE_ROLE_GRANTS.get(role, frozenset())
+    return frozenset(granted)
 
 
 def _admin_proxy_secret_matches(request: Request, settings: Settings) -> bool:
     expected = settings.admin_proxy_secret
     if expected is None:
-        return True
+        # 개발 환경은 신뢰 CIDR만으로 받는다. 운영(KTG_ENVIRONMENT=production)은 공유 비밀이
+        # 없으면 어떤 프록시 헤더도 믿지 않는다(fail-closed, kor-travel-common AC-15).
+        return not settings.is_production
     actual = (request.headers.get(ADMIN_PROXY_SECRET_HEADER) or "").strip()
     if not actual:
         return False

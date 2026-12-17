@@ -1,21 +1,29 @@
 "use client";
 
 import { createFormFields } from "@kor-travel/ui/shared-fields";
-import { Copy, Eye, EyeOff, KeyRound, RotateCcw, Save, Trash2 } from "lucide-react";
-import { FormEvent, Fragment, useCallback, useEffect, useState } from "react";
-import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
-import { EmptyState } from "@/components/admin/shared/EmptyState";
+import {
+  AuthEventTable,
+  PublicApiKeyPanel,
+  SecretField,
+  SettingsSection,
+  type AuthEventRow,
+  type PublicApiKeyCreateInput,
+  type PublicApiKeyRow,
+  type SettingsNotice
+} from "@kor-travel/ui/settings";
+import { Eye, EyeOff, KeyRound, RotateCcw, Save } from "lucide-react";
+import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { NumberField } from "@/components/admin/shared/NumberField";
 import { RefreshButton } from "@/components/admin/shared/RefreshButton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAdminRuntime } from "@/lib/admin-runtime";
 import {
   AuditEvent,
   RustfsConnectionCheck,
@@ -31,6 +39,7 @@ import {
   requestJson,
   savePublicApiKeyForRequests
 } from "@/lib/api";
+import { sessionHasAnyRole } from "@/lib/roles";
 import { httpUrlSchema, s3BucketSchema } from "@/lib/schemas";
 import { toast } from "@/lib/toast";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -42,32 +51,24 @@ const sourceLabels = {
   loading: "확인 중"
 };
 
-/** 섹션 공용 결과 알림 (성공/안내는 status, 오류는 alert로 살아있는 영역). */
-type SectionNotice = {
-  tone: "success" | "info" | "error";
-  text: string;
-};
+/** 공개 API 키 생성·폐기 API(`_PUBLIC_API_KEY_MANAGER`)가 받는 역할. 확인창 대신 구역 설명에 안내한다. */
+const PUBLIC_API_KEY_MANAGER_ROLES = ["source_file_manager", "destructive_admin"];
+/** 공개 API 키 라벨 최대 길이(백엔드 `PublicApiKeyCreateRequest.label` max_length). */
+const PUBLIC_API_KEY_LABEL_MAX_LENGTH = 80;
+const RUSTFS_FORM_ID = "rustfs-config-form";
 
-function NoticeAlert({ notice }: { notice: SectionNotice }) {
-  return (
-    <Alert
-      role={notice.tone === "error" ? "alert" : "status"}
-      variant={
-        notice.tone === "error" ? "destructive" : notice.tone === "success" ? "success" : "info"
-      }
-    >
-      <AlertDescription>{notice.text}</AlertDescription>
-    </Alert>
-  );
-}
-
+/**
+ * 관리 화면 "설정". 공개 API 키·로그인 기록·RustFS 비밀값은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓰고,
+ * 저장·전송은 이 파일의 어댑터가 맡는다. VWorld 지도 키는 서버에 저장하지 않는 현재 탭 전용 값이라
+ * Geo 고유 폼을 `SettingsSection` 안에 둔다.
+ */
 export function SettingsPanel() {
   const { apiKey, envApiKey, loading, resetApiKey, saveApiKey, source } = useVWorldApiKey();
   const [rustfsConfig, setRustfsConfig] = useState<RustfsStorageConfig | null>(null);
   const [rustfsDraft, setRustfsDraft] = useState<RustfsDraft | null>(null);
   const [rustfsBusy, setRustfsBusy] = useState(false);
   const [rustfsLoadError, setRustfsLoadError] = useState<string | null>(null);
-  const [rustfsNotice, setRustfsNotice] = useState<SectionNotice | null>(null);
+  const [rustfsNotice, setRustfsNotice] = useState<SettingsNotice | null>(null);
   const effectiveRustfsDraft = rustfsDraft ?? rustfsConfigToDraft(rustfsConfig);
 
   useEffect(() => {
@@ -106,10 +107,11 @@ export function SettingsPanel() {
       const config = await patchJson<RustfsStorageConfig>("/admin/storage/rustfs/config", patch);
       setRustfsConfig(config);
       setRustfsDraft(rustfsConfigToDraft(config));
+      setRustfsNotice({ tone: "success", message: "RustFS 설정을 저장했습니다." });
       toast.success("RustFS 설정을 저장했습니다.");
     } catch (error) {
       const message = getErrorMessage(error);
-      setRustfsNotice({ tone: "error", text: message });
+      setRustfsNotice({ tone: "error", message });
       toast.error("RustFS 설정 저장 실패", message);
     } finally {
       setRustfsBusy(false);
@@ -123,10 +125,10 @@ export function SettingsPanel() {
       const result = await postJson<RustfsConnectionCheck>("/admin/storage/rustfs/check", {});
       setRustfsNotice({
         tone: result.ok ? "success" : "error",
-        text: result.ok ? result.message ?? "연결되었습니다." : result.message ?? "연결 실패"
+        message: result.ok ? result.message ?? "연결되었습니다." : result.message ?? "연결 실패"
       });
     } catch (error) {
-      setRustfsNotice({ tone: "error", text: getErrorMessage(error) });
+      setRustfsNotice({ tone: "error", message: getErrorMessage(error) });
     } finally {
       setRustfsBusy(false);
     }
@@ -134,7 +136,10 @@ export function SettingsPanel() {
 
   return (
     <div className="grid two">
-      <Panel title="VWorld 인증키">
+      <SettingsSection
+        title="VWorld 인증키"
+        description="지도 타일에 쓰는 키입니다. 여기서 저장한 값은 서버에 보내지 않고 현재 탭에서만 우선 적용됩니다."
+      >
         {loading ? (
           <div aria-busy="true" className="form-grid">
             <Skeleton className="h-11 w-full" />
@@ -147,8 +152,8 @@ export function SettingsPanel() {
             saveApiKey={saveApiKey}
           />
         )}
-      </Panel>
-      <Panel title="현재 적용 상태">
+      </SettingsSection>
+      <SettingsSection title="현재 적용 상태">
         <div className="settings-status">
           <div>
             <span>적용 출처</span>
@@ -166,28 +171,28 @@ export function SettingsPanel() {
         <div className="settings-icon">
           <KeyRound size={28} />
         </div>
-      </Panel>
-      <Panel
-        badges={
-          <HelpTip label="공개 API 키 도움말">
-            DB에 활성 공개 API 키가 없으면 백엔드 환경변수 <code>KTG_VWORLD_API_KEY</code>가
-            기본 key로 사용됩니다.
-          </HelpTip>
+      </SettingsSection>
+      <PublicApiKeysSection />
+      <LoginHistorySection />
+      <SettingsSection
+        title="RustFS 저장소"
+        description="원천 파일 업로드 저장소입니다. 비밀 키는 저장된 값을 보여 주지 않으며, 비워 두면 기존 값을 유지합니다."
+        save={
+          effectiveRustfsDraft
+            ? {
+                onSave: () => undefined,
+                formId: RUSTFS_FORM_ID,
+                pending: rustfsBusy,
+                notice: rustfsNotice
+              }
+            : undefined
         }
-        title="공개 API 키"
       >
-        <PublicApiKeysSection />
-      </Panel>
-      <Panel title="로그인 기록">
-        <LoginHistorySection />
-      </Panel>
-      <Panel title="RustFS 저장소">
         {effectiveRustfsDraft ? (
           <RustfsConfigForm
             busy={rustfsBusy}
             config={rustfsConfig}
             draft={effectiveRustfsDraft}
-            notice={rustfsNotice}
             onCheck={checkRustfsConfig}
             onDraftChange={setRustfsDraft}
             onSubmit={saveRustfsConfig}
@@ -203,7 +208,7 @@ export function SettingsPanel() {
             <Skeleton className="h-11 w-44" />
           </div>
         )}
-      </Panel>
+      </SettingsSection>
     </div>
   );
 }
@@ -219,177 +224,186 @@ type RustfsDraft = {
   secretKey: string;
 };
 
-type PublicApiKeysState = {
-  busy: boolean;
-  generatedKey: string | null;
-  /** id of the key whose plaintext is in `generatedKey`, so revoke can match it exactly. */
-  generatedKeyId: string | null;
-  label: string;
-  notice: SectionNotice | null;
-  publicKeys: PublicApiKeySummary[] | null;
-};
+function toPublicApiKeyRow(item: PublicApiKeySummary): PublicApiKeyRow {
+  return {
+    id: item.public_api_key_id,
+    label: item.label,
+    keyHint: item.key_hint,
+    state: item.state,
+    createdAt: item.created_at,
+    revokedAt: item.revoked_at
+  };
+}
 
+/**
+ * 공개 API 키 어댑터. 발급한 키는 이 브라우저의 API 요청 키로 바로 적용하고, 폐기한 키는 요청 키에서 뺀다.
+ * 화면에 원문이 떠 있는 키를 폐기하면(issue #515) 패널을 다시 만들어 원문을 지운다 — 공용 패널은 원문을
+ * 외부에서 지울 수단이 없어 폐기 결과 안내는 이 구역이 대신 보인다.
+ */
 function PublicApiKeysSection() {
-  const [state, setState] = useState<PublicApiKeysState>({
-    busy: false,
-    generatedKey: null,
-    generatedKeyId: null,
-    label: "",
-    notice: null,
-    publicKeys: null
-  });
+  const { sessionRoles } = useAdminRuntime();
+  // 세션 역할을 모르면(레이아웃 밖 렌더·시험) 막지 않는다. 권한 판정은 API가 한다.
+  const canEdit = sessionRoles === null || sessionHasAnyRole(sessionRoles, PUBLIC_API_KEY_MANAGER_ROLES);
+  const [keys, setKeys] = useState<PublicApiKeySummary[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [panelGeneration, setPanelGeneration] = useState(0);
+  const [revokedShownKey, setRevokedShownKey] = useState(false);
+  /** 패널이 지금 원문을 보여 주는 키의 id. 폐기 대상과 id로 정확히 맞춘다. */
+  const shownKeyId = useRef<string | null>(null);
+  const revokedNoticeRef = useRef<HTMLParagraphElement>(null);
 
-  const patchState = useCallback((patch: Partial<PublicApiKeysState>) => {
-    setState((current) => ({ ...current, ...patch }));
+  // 패널을 다시 만들면 폐기 버튼과 확인창이 사라지므로 결과 안내로 포커스를 옮긴다(body로 빠지지 않게).
+  // 확인창이 닫히며 포커스를 되돌리는 시점과 겹쳐도 한 번 더 바로잡는다.
+  useEffect(() => {
+    if (!revokedShownKey) return undefined;
+    const focus = () => revokedNoticeRef.current?.focus();
+    focus();
+    const timer = setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body) focus();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [revokedShownKey]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setKeys(await requestJson<PublicApiKeySummary[]>("/admin/public-api-keys"));
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const loadPublicApiKeys = useCallback(async () => {
-    patchState({ notice: null });
-    try {
-      patchState({ publicKeys: await requestJson<PublicApiKeySummary[]>("/admin/public-api-keys") });
-    } catch (error) {
-      patchState({ notice: { tone: "error", text: getErrorMessage(error) } });
-    }
-  }, [patchState]);
-
   useEffect(() => {
-    void loadPublicApiKeys();
-  }, [loadPublicApiKeys]);
+    void load();
+  }, [load]);
 
-  async function createPublicApiKey(event: FormEvent) {
-    event.preventDefault();
-    patchState({ busy: true, generatedKey: null, generatedKeyId: null, notice: null });
-    try {
-      const result = await postJson<PublicApiKeyCreateResponse>("/admin/public-api-keys", {
-        label: state.label.trim() || null
-      });
-      savePublicApiKeyForRequests(result.key);
-      setState((current) => ({
-        ...current,
-        generatedKey: result.key,
-        generatedKeyId: result.item.public_api_key_id,
-        label: "",
-        notice: {
-          tone: "success",
-          text: "공개 API 키를 생성하고 이 브라우저의 API 요청 key로 적용했습니다."
-        },
-        publicKeys: [result.item, ...(current.publicKeys ?? [])]
-      }));
-    } catch (error) {
-      patchState({ notice: { tone: "error", text: getErrorMessage(error) } });
-    } finally {
-      patchState({ busy: false });
-    }
+  async function create({ label }: PublicApiKeyCreateInput) {
+    const result = await postJson<PublicApiKeyCreateResponse>("/admin/public-api-keys", {
+      label: label || null
+    });
+    savePublicApiKeyForRequests(result.key);
+    shownKeyId.current = result.item.public_api_key_id;
+    setRevokedShownKey(false);
+    setKeys((current) => [result.item, ...(current ?? [])]);
+    return { key: result.key };
   }
 
-  async function revokePublicApiKey(publicApiKeyId: string) {
-    patchState({ busy: true, notice: null });
-    try {
-      const result = await deleteJson<PublicApiKeySummary>(
-        `/admin/public-api-keys/${publicApiKeyId}`
-      );
-      clearPublicApiKeyForRequestsByHint(result.key_hint);
-      setState((current) => ({
-        ...current,
-        notice: { tone: "success", text: "공개 API 키를 폐기했습니다." },
-        // Drop the just-revoked key's plaintext from the screen — it was still sitting in the
-        // "생성된 키" box under a "이 키는 지금 한 번만 표시됩니다" notice (issue #515). Matched
-        // on the id rather than the key_hint suffix, so it is exact.
-        generatedKey:
-          current.generatedKeyId === result.public_api_key_id ? null : current.generatedKey,
-        generatedKeyId:
-          current.generatedKeyId === result.public_api_key_id ? null : current.generatedKeyId,
-        publicKeys: (current.publicKeys ?? []).map((item) =>
-          item.public_api_key_id === result.public_api_key_id ? result : item
-        )
-      }));
-    } catch (error) {
-      patchState({ notice: { tone: "error", text: getErrorMessage(error) } });
-    } finally {
-      patchState({ busy: false });
+  async function revoke(publicApiKeyId: string) {
+    setRevokedShownKey(false);
+    const result = await deleteJson<PublicApiKeySummary>(`/admin/public-api-keys/${publicApiKeyId}`);
+    clearPublicApiKeyForRequestsByHint(result.key_hint);
+    setKeys((current) =>
+      (current ?? []).map((item) =>
+        item.public_api_key_id === result.public_api_key_id ? result : item
+      )
+    );
+    if (shownKeyId.current === result.public_api_key_id) {
+      shownKeyId.current = null;
+      setRevokedShownKey(true);
+      setPanelGeneration((generation) => generation + 1);
     }
   }
 
   return (
-    <PublicApiKeyPanel
-      busy={state.busy}
-      generatedKey={state.generatedKey}
-      label={state.label}
-      notice={state.notice}
-      publicKeys={state.publicKeys}
-      onCopyGeneratedKey={async () => {
-        if (!state.generatedKey) return;
-        // navigator.clipboard is undefined in insecure contexts (plain-http LAN/IP origins),
-        // which this internal console can be served over. Feature-detect and fall back to a
-        // manual-copy hint (the generated-key input is readOnly + selects on focus) instead of
-        // throwing an unhandled rejection that silently loses the once-shown key.
-        try {
-          if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(state.generatedKey);
-            patchState({ notice: { tone: "success", text: "생성된 키를 복사했습니다." } });
-            return;
-          }
-        } catch {
-          // fall through to the manual-copy hint
+    <div className="grid min-w-0 gap-2">
+      <PublicApiKeyPanel
+        key={panelGeneration}
+        canEdit={canEdit}
+        description={
+          <>
+            <span>
+              키는 생성 직후 한 번만 표시되며, 새로 만든 키는 이 브라우저의 API 요청 키로 바로 적용됩니다. 폐기한
+              키는 즉시 거부되며 되돌릴 수 없습니다. DB에 활성 공개 API 키가 없으면 백엔드 환경변수{" "}
+              <code>KTG_VWORLD_API_KEY</code>가 기본 키로 사용됩니다.
+            </span>
+            <RoleRequirementNote roles={PUBLIC_API_KEY_MANAGER_ROLES} note="키 생성·폐기" />
+          </>
         }
-        patchState({
-          notice: {
-            tone: "info",
-            text: "이 브라우저에서 자동 복사를 쓸 수 없습니다. ‘생성된 키’ 입력란을 클릭해 전체 선택 후 Ctrl+C로 복사하세요."
-          }
-        });
-      }}
-      onCreate={createPublicApiKey}
-      onClearGeneratedKey={() =>
-        patchState({
-          generatedKey: null,
-          generatedKeyId: null,
-          notice: { tone: "info", text: "생성된 키 표시를 지웠습니다." }
-        })
-      }
-      onLabelChange={(label) => patchState({ label })}
-      onRefresh={loadPublicApiKeys}
-      onRevoke={revokePublicApiKey}
-    />
+        error={error}
+        keys={keys?.map(toPublicApiKeyRow) ?? null}
+        labelMaxLength={PUBLIC_API_KEY_LABEL_MAX_LENGTH}
+        loading={loading}
+        onCreate={create}
+        onRetry={() => void load()}
+        onRevoke={revoke}
+      />
+      {revokedShownKey ? (
+        <p
+          ref={revokedNoticeRef}
+          role="status"
+          tabIndex={-1}
+          data-slot="settings-notice"
+          data-tone="success"
+          className="text-xs text-kt-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kt-focus"
+        >
+          공개 API 키를 폐기했습니다.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
-type LoginHistoryState = {
-  error: string | null;
-  events: AuditEvent[] | null;
-};
+function loginEventToRow(event: AuditEvent): AuthEventRow {
+  const payload = event.payload_redacted ?? {};
+  const username = typeof payload.attempted_username === "string" ? payload.attempted_username : null;
+  const reason = typeof payload.reason === "string" ? payload.reason : event.error_code ?? null;
+  const ip = event.client_ip_hash ? `ip:${event.client_ip_hash.slice(0, 10)}` : "ip:-";
+  const ua = event.user_agent_hash ? `ua:${event.user_agent_hash.slice(0, 10)}` : "ua:-";
+  return {
+    id: event.audit_event_id,
+    at: event.occurred_at,
+    type: event.action === "admin_auth.logout" ? "logout" : "login",
+    // 감사 기록의 거부(denied)·실패(failed)는 공용 표에서 모두 실패다.
+    outcome: event.outcome === "succeeded" ? "success" : "failure",
+    username,
+    reason,
+    client: `${ip} · ${ua}`
+  };
+}
 
+/** 로그인·로그아웃 감사 기록을 함께 읽어 최신 50건을 공용 로그인 기록 표로 보인다. */
 function LoginHistorySection() {
-  const [state, setState] = useState<LoginHistoryState>({ error: null, events: null });
+  const [rows, setRows] = useState<AuthEventRow[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const loadLoginEvents = useCallback(async () => {
-    setState((current) => ({ ...current, error: null }));
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [logins, logouts] = await Promise.all([
         requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=50&action=admin_auth.login"),
         requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=50&action=admin_auth.logout")
       ]);
-      setState({
-        error: null,
-        events: [...logins, ...logouts]
-          .sort((left, right) => right.occurred_at.localeCompare(left.occurred_at))
+      setRows(
+        [...logins, ...logouts]
+          .sort((left, right) => Date.parse(right.occurred_at) - Date.parse(left.occurred_at))
           .slice(0, 50)
-      });
-    } catch (error) {
-      setState((current) => ({ ...current, error: getErrorMessage(error) }));
+          .map(loginEventToRow)
+      );
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadLoginEvents();
-  }, [loadLoginEvents]);
+    void load();
+  }, [load]);
 
   return (
-    <LoginHistoryPanel
-      error={state.error}
-      events={state.events}
-      onRefresh={loadLoginEvents}
-    />
+    <SettingsSection
+      title="로그인 기록"
+      description="관리 화면 로그인·로그아웃 기록 최근 50건입니다. 접속지는 해시 앞자리만 보입니다."
+      actions={<RefreshButton busy={loading} onClick={() => void load()} />}
+    >
+      <AuthEventTable rows={rows} loading={loading} error={error} onRetry={() => void load()} />
+    </SettingsSection>
   );
 }
 
@@ -478,211 +492,6 @@ function VWorldKeyForm({
   );
 }
 
-function LoginHistoryPanel({
-  error,
-  events,
-  onRefresh
-}: {
-  error: string | null;
-  events: AuditEvent[] | null;
-  onRefresh: () => Promise<void>;
-}) {
-  return (
-    <div className="form-grid">
-      <div className="button-row">
-        <RefreshButton onClick={() => void onRefresh()} />
-      </div>
-      {error ? (
-        <Alert role="alert" variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <div className="public-key-list">
-        {events === null ? (
-          error ? null : (
-            <>
-              <Skeleton className="h-[54px] w-full" />
-              <Skeleton className="h-[54px] w-full" />
-              <Skeleton className="h-[54px] w-full" />
-            </>
-          )
-        ) : events.length === 0 ? (
-          <EmptyState>저장된 로그인 기록이 없습니다.</EmptyState>
-        ) : (
-          events.map((event) => (
-            <div className="public-key-item" key={event.audit_event_id}>
-              <div>
-                <strong>{loginEventTitle(event)}</strong>
-                <span>{loginEventDetail(event)}</span>
-              </div>
-              <div className="public-key-actions">
-                <Badge
-                  data-state={event.outcome === "succeeded" ? "active" : "revoked"}
-                  tone={event.outcome === "succeeded" ? "ok" : "error"}
-                >
-                  {loginOutcomeLabel(event.outcome)}
-                </Badge>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-function loginEventTitle(event: AuditEvent): string {
-  const payload = event.payload_redacted ?? {};
-  const username =
-    typeof payload.attempted_username === "string" ? payload.attempted_username : "unknown";
-  const type = event.action === "admin_auth.logout" ? "로그아웃" : "로그인";
-  return `${type} · ${username} · ${event.occurred_at}`;
-}
-
-function loginEventDetail(event: AuditEvent): string {
-  const payload = event.payload_redacted ?? {};
-  const reason = typeof payload.reason === "string" ? payload.reason : "-";
-  const ip = event.client_ip_hash ? `ip:${event.client_ip_hash.slice(0, 10)}` : "ip:-";
-  const ua = event.user_agent_hash ? `ua:${event.user_agent_hash.slice(0, 10)}` : "ua:-";
-  return `${reason} · ${ip} · ${ua}`;
-}
-
-function loginOutcomeLabel(outcome: AuditEvent["outcome"]): string {
-  if (outcome === "succeeded") return "성공";
-  if (outcome === "denied") return "거부";
-  if (outcome === "failed") return "실패";
-  return outcome;
-}
-
-function PublicApiKeyPanel({
-  busy,
-  generatedKey,
-  label,
-  notice,
-  publicKeys,
-  onCopyGeneratedKey,
-  onCreate,
-  onClearGeneratedKey,
-  onLabelChange,
-  onRefresh,
-  onRevoke
-}: {
-  busy: boolean;
-  generatedKey: string | null;
-  label: string;
-  notice: SectionNotice | null;
-  publicKeys: PublicApiKeySummary[] | null;
-  onCopyGeneratedKey: () => Promise<void>;
-  onCreate: (event: FormEvent) => Promise<void>;
-  onClearGeneratedKey: () => void;
-  onLabelChange: (value: string) => void;
-  onRefresh: () => Promise<void>;
-  onRevoke: (publicApiKeyId: string) => Promise<void>;
-}) {
-  return (
-    <div className="form-grid">
-      <form className="form-grid" onSubmit={onCreate}>
-        <Field>
-          <FieldLabel htmlFor="public-api-key-label">키 이름</FieldLabel>
-          <Input
-            id="public-api-key-label"
-            maxLength={80}
-            placeholder="운영 콘솔, 테스트 클라이언트"
-            value={label}
-            onChange={(event) => onLabelChange(event.target.value)}
-          />
-        </Field>
-        <div className="button-row">
-          <Button disabled={busy} type="submit">
-            <KeyRound aria-hidden="true" />
-            랜덤 키 생성
-          </Button>
-          <RefreshButton busy={busy} onClick={() => void onRefresh()} />
-        </div>
-      </form>
-      {generatedKey ? (
-        <div className="generated-key-box">
-          <Field>
-            <FieldLabel htmlFor="generated-public-api-key">생성된 키</FieldLabel>
-            <Input
-              id="generated-public-api-key"
-              readOnly
-              value={generatedKey}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-          </Field>
-          <div className="button-row">
-            <Button type="button" variant="outline" onClick={() => void onCopyGeneratedKey()}>
-              <Copy aria-hidden="true" />
-              복사
-            </Button>
-            <Button type="button" variant="outline" onClick={onClearGeneratedKey}>
-              <EyeOff aria-hidden="true" />
-              지우기
-            </Button>
-          </div>
-          <p className="form-note">이 키는 지금 한 번만 표시됩니다.</p>
-        </div>
-      ) : null}
-      <div className="public-key-list">
-        {publicKeys === null ? (
-          notice?.tone === "error" ? null : (
-            <>
-              <Skeleton className="h-[54px] w-full" />
-              <Skeleton className="h-[54px] w-full" />
-            </>
-          )
-        ) : publicKeys.length === 0 ? (
-          <EmptyState>등록된 공개 API 키가 없습니다.</EmptyState>
-        ) : (
-          publicKeys.map((item) => (
-            <div className="public-key-item" key={item.public_api_key_id}>
-              <div>
-                <strong>{item.label ?? "이름 없음"}</strong>
-                <span>····{item.key_hint}</span>
-              </div>
-              <div className="public-key-actions">
-                <Badge
-                  data-state={item.state}
-                  tone={item.state === "active" ? "ok" : "neutral"}
-                >
-                  {item.state === "active" ? "활성" : "폐기됨"}
-                </Badge>
-                {item.state === "active" ? (
-                  <ConfirmActionDialog
-                    confirmLabel="폐기"
-                    description={
-                      <>
-                        ‘{item.label ?? `····${item.key_hint}`}’ 키를 폐기합니다. 폐기한 키는
-                        즉시 무효화되며 되돌릴 수 없습니다.
-                      </>
-                    }
-                    roles={["source_file_manager"]}
-                    title="공개 API 키 폐기"
-                    trigger={
-                      <Button
-                        aria-label={`${item.label ?? item.key_hint} 키 폐기`}
-                        disabled={busy}
-                        size="icon-sm"
-                        type="button"
-                        variant="outline"
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    }
-                    onConfirm={() => void onRevoke(item.public_api_key_id)}
-                  />
-                ) : null}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-      {notice ? <NoticeAlert notice={notice} /> : null}
-    </div>
-  );
-}
-
 type RustfsDraftErrors = Partial<Record<"endpointUrl" | "bucket", string>>;
 
 function validateRustfsDraft(draft: RustfsDraft): RustfsDraftErrors {
@@ -701,11 +510,11 @@ function validateRustfsDraft(draft: RustfsDraft): RustfsDraftErrors {
 
 const { FormField } = createFormFields<number>({ Input, HelpTip, FieldMessage: Fragment });
 
+/** 저장 버튼과 결과 안내는 `SettingsSection` 저장 막대(`form={RUSTFS_FORM_ID}`)가 맡는다. */
 function RustfsConfigForm({
   busy,
   config,
   draft,
-  notice,
   onCheck,
   onDraftChange,
   onSubmit
@@ -713,7 +522,6 @@ function RustfsConfigForm({
   busy: boolean;
   config: RustfsStorageConfig | null;
   draft: RustfsDraft;
-  notice: SectionNotice | null;
   onCheck: () => Promise<void>;
   onDraftChange: (draft: RustfsDraft) => void;
   onSubmit: () => Promise<void>;
@@ -734,6 +542,7 @@ function RustfsConfigForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     if (Object.keys(errors).length > 0) {
       setShowErrors(true);
       return;
@@ -743,7 +552,7 @@ function RustfsConfigForm({
   }
 
   return (
-    <form className="form-grid" onSubmit={submit}>
+    <form className="form-grid" id={RUSTFS_FORM_ID} onSubmit={submit}>
       <Field orientation="horizontal">
         <Checkbox
           checked={draft.enabled}
@@ -786,27 +595,23 @@ function RustfsConfigForm({
           value={draft.region}
           onChange={(event) => patch({ region: event.target.value })}
         />
-        <FormField
-          {...fieldProps}
+        <SecretField
+          disabled={fieldsDisabled}
           id="rustfs-access-key"
           label="Access key"
-          hint="비워 두면 기존 값을 유지합니다."
-          autoComplete="off"
-          placeholder={config?.access_key.configured ? `설정됨 ····${config.access_key.hint ?? ""}` : "미설정"}
-          type="password"
+          name="access_key"
+          status={config?.access_key ?? { configured: false }}
           value={draft.accessKey}
-          onChange={(event) => patch({ accessKey: event.target.value })}
+          onChange={(accessKey) => patch({ accessKey })}
         />
-        <FormField
-          {...fieldProps}
+        <SecretField
+          disabled={fieldsDisabled}
           id="rustfs-secret-key"
           label="Secret key"
-          hint="비워 두면 기존 값을 유지합니다."
-          autoComplete="off"
-          placeholder={config?.secret_key.configured ? `설정됨 ····${config.secret_key.hint ?? ""}` : "미설정"}
-          type="password"
+          name="secret_key"
+          status={config?.secret_key ?? { configured: false }}
           value={draft.secretKey}
-          onChange={(event) => patch({ secretKey: event.target.value })}
+          onChange={(secretKey) => patch({ secretKey })}
         />
         <NumberField
           description="0 = 무기한 보존"
@@ -821,10 +626,6 @@ function RustfsConfigForm({
         />
       </div>
       <div className="button-row">
-        <Button disabled={busy} type="submit">
-          <Save aria-hidden="true" />
-          저장
-        </Button>
         <Button
           disabled={busy || !draft.enabled}
           type="button"
@@ -837,7 +638,6 @@ function RustfsConfigForm({
           연결 테스트는 서버에 저장된 설정 기준으로 실행됩니다. 값을 바꿨다면 먼저 저장하세요.
         </HelpTip>
       </div>
-      {notice ? <NoticeAlert notice={notice} /> : null}
     </form>
   );
 }

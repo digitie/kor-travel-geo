@@ -28,7 +28,7 @@ test.describe("VWorld 설정 UI", () => {
 
     await page.getByLabel(VWORLD_KEY_LABEL, { exact: true }).fill("browser-key");
     await page
-      .locator("section")
+      .locator("[data-slot=\"settings-section\"]")
       .filter({ has: page.getByRole("heading", { name: "VWorld 인증키" }) })
       .getByRole("button", { name: "저장" })
       .click();

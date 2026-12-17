@@ -45,6 +45,15 @@ revocation map에 등록한다. 로그인 실패는 backend `ops.audit_events` �
 - 세션 역할(`X-KTG-Roles`)은 `KTG_ADMIN_SESSION_ROLES`(쉼표 구분)가 정한다. 기본값은
   `source_file_viewer,source_file_manager,rebuild_operator`이고 `destructive_admin`은 운영자가 명시해야만 붙는다.
   `scheduler`·알 수 없는 역할이 있으면 BFF가 모든 프록시 요청을 500(`ADMIN_SESSION_ROLES_INVALID`)으로 막는다(fail-closed).
+  공통 기준 역할 `viewer`·`operator`·`admin`도 쓸 수 있으며 대응하는 Geo 역할로 펼친다(`admin` = Geo 역할 네 개 전부).
+  공통 기준(값이 없으면 `admin`)과 달리 기본값은 위와 같이 유지한다(T-226 이후 호환, `operator` 상당).
+- 관리 셸(`AppShell`)은 공통 메뉴 순서(`buildAdminMenu`: 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 →
+  시스템[파일 관리·백업·설정, 끝에 조회·진단 점검 화면])와 브랜드 색 어두운 rail(`railTone="brand"`)을 쓴다. rail 하단
+  `AdminIdentity`는 루트 레이아웃이 유효한 세션에서만 만든 사용자 이름과 역할 라벨(키 원문 없이 기준 역할로 묶음)을 보인다.
+- 설정 화면은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓴다: 공개 API 키 `PublicApiKeyPanel`(라벨 80자, 생성·폐기
+  필요 역할 안내, 원문이 떠 있는 키를 폐기하면 원문을 지움), 로그인 기록 `AuthEventTable`(로그인·로그아웃 감사 기록 병합,
+  거부·실패는 `실패`), RustFS 비밀 키 `SecretField`(저장 막대·zod 검증·연결 테스트 유지). VWorld 지도 키는 서버에
+  저장하지 않는 현재 탭 전용 값이라 Geo 폼을 `SettingsSection` 안에 둔다.
 - 운영 콘솔 동작(`POST /v1/ops/actions`)의 `Idempotency-Key`는 그대로 넘기고, 브라우저 `Origin`은 실시간 채널 ticket 발급
   (`POST /v1/ops/live/ticket`)에만 넘긴다. 응답 헤더 `Idempotency-Replayed`·`X-Request-ID`는 브라우저로 돌려준다.
 - 로그인 시도·성공·실패·로그아웃은 `/v1/admin/auth-events`를 통해 `ops.audit_events`에 저장한다.

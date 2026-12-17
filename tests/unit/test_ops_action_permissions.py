@@ -9,12 +9,12 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from kortravelcommon.ops.action_store import ActionBegin, ActionRecord
-from kortravelcommon.ops.dagster_actions import DAGSTER_TARGETS
 from kortravelcommon.ops.dagster_bridge import DagsterUnavailable
 from kortravelcommon.ops.failure_actions import FAILURE_TARGETS
 
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
+from kortravelgeo.api.ops_console import GEO_ACTIONS
 from kortravelgeo.api.ops_rest import GeoActionStore, _replacement_run
 
 if TYPE_CHECKING:
@@ -51,7 +51,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Mock]]:
 def test_capabilities_follow_role_changes(api: tuple[TestClient, Mock]) -> None:
     client, _ = api
     for role, expected in (
-        (_ADMIN, sorted({**DAGSTER_TARGETS, **FAILURE_TARGETS})),
+        # Geo가 허용한 동작만 광고한다(Common 1.7.0의 job.launch·*.reset 등은 Geo가 켜지 않았다).
+        (_ADMIN, sorted(GEO_ACTIONS)),
         (_OPERATOR, sorted(FAILURE_TARGETS)),
         ("source_file_manager", sorted(FAILURE_TARGETS)),
         (_VIEWER, []),
@@ -117,7 +118,7 @@ def test_probe_race_reads_only_the_original_action(
     assert response.status_code == 200
     assert response.json()["data"]["result"] == "unknown"
     assert store.get.await_args_list == [
-        call("same-user", key, allowed_actions=frozenset({*DAGSTER_TARGETS, *FAILURE_TARGETS})),
+        call("same-user", key, allowed_actions=frozenset(GEO_ACTIONS)),
         call("same-user", key, allowed_actions=frozenset({record.action})),
     ]
 

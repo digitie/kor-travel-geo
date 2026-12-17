@@ -68,6 +68,8 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     key: "backups",
     path: "/admin/backups",
     title: "백업/복원",
+    // 공통 메뉴 표준 이름(AC-3 `백업`). 화면 제목은 그대로 둔다.
+    navLabel: "백업",
     description: "DB 백업 생성 · 복원 · 운영 교체(Hot-swap)"
   },
   // 공용 운영 콘솔(common ops-console §3.1 IA를 /admin 접두에 맞춤).
@@ -161,6 +163,8 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
 };
 
 export interface AdminNavGroup {
+  /** `buildAdminMenu` 그룹 id. 공용 운영 그룹은 `ops-*`, 시스템은 `system`이다. */
+  id: string;
   title: string;
   keys: AdminPageKey[];
 }
@@ -176,15 +180,24 @@ const opsGroups = opsMenuGroups({
   })
 });
 
-// 공용 순서와 화면명을 관리 홈·레일·서랍에서 함께 사용한다.
+/** 시스템 그룹의 표준 항목(AC-3: 파일 관리 → 백업 → 설정). 조회·진단 화면은 AppShell이 맨 끝에 붙인다. */
+export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: "settings" } as const satisfies Record<
+  string,
+  AdminPageKey
+>;
+
+/**
+ * 공통 메뉴 순서(kor-travel-common AC-1): 홈 → 앱 도메인 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템.
+ * 관리 홈·레일·서랍이 함께 사용한다. 홈과 조회·진단(시스템 끝)은 AppShell이 더한다.
+ */
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  { id: "data", title: "데이터 관리", keys: ["consistency"] },
   ...opsGroups.map(group => {
     const keys = group.items.map(item => byPath.get(item.href!)!);
     if (group.id === "ops-monitoring") keys.push("tables");
-    return { title: group.label!, keys };
+    return { id: group.id, title: group.label!, keys };
   }),
-  { title: "데이터 관리", keys: ["files", "consistency"] },
-  { title: "시스템", keys: ["backups", "settings"] }
+  { id: "system", title: "시스템", keys: Object.values(ADMIN_SYSTEM_KEYS) }
 ];
 
 /** 조회 전용 세션에서도 테이블 통계와 앱 확장 메뉴는 유지한다. */
@@ -207,15 +220,17 @@ export function adminPageHeading(title: string): string {
 export interface DebugPageMeta {
   path: string;
   title: string;
+  /** 메뉴 라벨(AC-4 한국어). 화면 제목은 API 이름을 그대로 둔다. */
+  navLabel: string;
   description: string;
 }
 
-/** 조회·진단 화면의 경로/제목/설명 단일 소스(네비 라벨·상단 바·page.tsx가 함께 쓴다). */
+/** 조회·진단 화면의 경로/제목/설명 단일 소스(네비 라벨·상단 바·page.tsx가 함께 쓴다). 메뉴는 시스템 그룹 끝이다(AC-3). */
 export const DEBUG_PAGES = {
-  geocode: { path: "/debug/geocode", title: "Geocode", description: "주소 좌표와 POI 반경 행정구역 확인" },
-  reverse: { path: "/debug/reverse", title: "Reverse", description: "좌표 주변의 도로명·지번 후보 확인" },
-  normalize: { path: "/debug/normalize", title: "Normalize", description: "주소 문자열의 행정구역·도로명 토큰 확인" },
-  explain: { path: "/debug/explain", title: "Explain", description: "운영 엔진과 같은 search_path에서 실행 계획 확인" }
+  geocode: { path: "/debug/geocode", title: "Geocode", navLabel: "지오코딩 점검", description: "주소 좌표와 POI 반경 행정구역 확인" },
+  reverse: { path: "/debug/reverse", title: "Reverse", navLabel: "역지오코딩 점검", description: "좌표 주변의 도로명·지번 후보 확인" },
+  normalize: { path: "/debug/normalize", title: "Normalize", navLabel: "주소 정규화 점검", description: "주소 문자열의 행정구역·도로명 토큰 확인" },
+  explain: { path: "/debug/explain", title: "Explain", navLabel: "실행 계획 점검", description: "운영 엔진과 같은 search_path에서 실행 계획 확인" }
 } as const satisfies Record<string, DebugPageMeta>;
 
 /** 현재 경로의 페이지 제목·설명(가장 긴 경로 일치). 서버 렌더 첫 화면의 상단 바 제목에 쓴다. */

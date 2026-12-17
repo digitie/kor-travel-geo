@@ -17,7 +17,7 @@ vi.mock("@/lib/api", async importOriginal => ({
 afterEach(() => vi.unstubAllGlobals());
 
 describe("관리자 입력 안내", () => {
-  it("RustFS 오류는 제출 후에만 연결하고 비밀 키의 안내와 비활성 동작을 유지한다", async () => {
+  it("RustFS 오류는 제출 후에만 연결하고 비밀 키의 상태 표시와 비활성 동작을 유지한다", async () => {
     vi.stubGlobal("ResizeObserver", class {
       observe = vi.fn();
       unobserve = vi.fn();
@@ -33,7 +33,11 @@ describe("관리자 입력 안내", () => {
     expect(endpoint.getAttribute("aria-describedby")).not.toEqual(bucket.getAttribute("aria-describedby"));
     fireEvent.change(endpoint, { target: { value: "https://example.invalid" } });
     expect(endpoint).not.toHaveAttribute("aria-describedby");
-    expect(screen.getByLabelText("Secret key")).toHaveAccessibleDescription("비워 두면 기존 값을 유지합니다.");
+    // 공용 SecretField: 저장된 값은 렌더하지 않고 설정 상태만 설명으로 연결한다.
+    const secret = screen.getByLabelText("Secret key");
+    expect(secret).toHaveAttribute("type", "password");
+    expect(secret).toHaveValue("");
+    expect(secret).toHaveAccessibleDescription("미설정");
     fireEvent.click(screen.getByLabelText("RustFS 업로드 저장소 사용"));
     expect(endpoint).toBeDisabled();
     expect(screen.getByLabelText("Access key")).toBeDisabled();

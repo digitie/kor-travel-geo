@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { AdminSessionRolesError, canReadLogsAndMetrics, resolveAdminSessionRoles } from "@/lib/roles";
 import "./globals.css";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppShell, type AppShellIdentity } from "@/components/layout/AppShell";
+import { sessionIdentityRoles } from "@/lib/admin-identity";
+import { adminUsernameFromEnv } from "@/lib/auth";
+import { sessionIsValidInNode } from "@/lib/session-guard";
 import { WebVitalsReporter } from "@/components/metrics/WebVitalsReporter";
 import { GEO_ADMIN_AREA } from "@/lib/admin-pages";
 import { Providers } from "./providers";
@@ -26,14 +29,32 @@ function showLogsAndMetrics() {
   }
 }
 
+/**
+ * rail 하단 AdminIdentity(계정·권한). 유효한 세션에서만 만든다 — 로그인 화면의 RSC payload에 관리자
+ * 이름·역할을 싣지 않는다. 세션 역할 설정이 잘못되면 역할 없이(`권한 없음`) 보인다(요청은 프록시가 막는다).
+ */
+async function sessionIdentity(): Promise<AppShellIdentity | undefined> {
+  if (!(await sessionIsValidInNode())) return undefined;
+  let roles: string[] = [];
+  try {
+    roles = resolveAdminSessionRoles();
+  } catch (error) {
+    if (!(error instanceof AdminSessionRolesError)) throw error;
+  }
+  return { name: adminUsernameFromEnv(), roles: sessionIdentityRoles(roles) };
+}
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   await connection();
+  const identity = await sessionIdentity();
   return (
     <html lang="ko">
       <body>
         <Providers>
           <WebVitalsReporter />
-          <AppShell logsAndMetrics={showLogsAndMetrics()}>{children}</AppShell>
+          <AppShell logsAndMetrics={showLogsAndMetrics()} identity={identity}>
+            {children}
+          </AppShell>
         </Providers>
       </body>
     </html>

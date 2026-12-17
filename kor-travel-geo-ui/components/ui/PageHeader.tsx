@@ -35,7 +35,7 @@ export function PageHeader({ title, description, actions, section, meta }: PageH
 }
 
 function sectionForPath(pathname: string): string | undefined {
-  if (pathname.startsWith("/debug/")) return "조회·진단";
+  if (pathname.startsWith("/debug/")) return "시스템";
   if (pathname === ADMIN_PAGES.home.path) return "개요";
 
   const match = ADMIN_NAV_GROUPS.flatMap(group =>

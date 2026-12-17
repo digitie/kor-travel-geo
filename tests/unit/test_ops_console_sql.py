@@ -86,16 +86,32 @@ def test_revision_0033_is_frozen() -> None:
     assert _sha(migration.DOWNGRADE_SQL) == _0033_DOWNGRADE_SHA256
 
 
-def test_dev10_patch_matches_pinned_common() -> None:
-    path = _ROOT / "alembic/versions/0036_ops_action_requery.py"
-    spec = importlib.util.spec_from_file_location("ops_action_0036", path)
+def _migration(name: str) -> ModuleType:
+    path = _ROOT / f"alembic/versions/{name}.py"
+    spec = importlib.util.spec_from_file_location(f"ops_patch_{name}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_store_patch_matches_pinned_common() -> None:
+    # 0036(dev10 재조회 확정)은 얼린 채로 두고, 핀한 Common(1.7.0) patch 전체는 0039가 실행한다.
+    dev10 = _migration("0036_ops_action_requery")
+    assert dev10.PATCH_SQL[0] == (
+        "ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS resolved_by text NULL"
+        " CHECK (resolved_by IN ('requery'))"
+    )
+    module = _migration("0039_ops_action_resolution")
+    assert module.down_revision == "0038_ops_failure_job_at"
     assert tuple(store_patch_sql(ledger_config())) == module.PATCH_SQL
     assert all(not text(statement).compile().params for statement in module.PATCH_SQL)
     fresh = "\n".join(ops_console_sql.OPS_CONSOLE_UPGRADE_SQL)
-    assert "resolved_by" in fresh and "resolved_request_id" in fresh
+    for column in ("resolved_by", "resolved_request_id", "resolution_actor", "resolution_reason"):
+        assert column in fresh, column
+        assert any(column in statement for statement in module.PATCH_SQL), column
+    assert "ops_action_target_idx" in fresh
+
 
 def test_ddl_has_the_ledger_and_store_objects() -> None:
     joined = "\n".join(ops_console_sql.OPS_CONSOLE_UPGRADE_SQL)
