@@ -1111,18 +1111,26 @@ def test_admin_repo_active_upload_refs_scan_queued_and_running_payloads() -> Non
 
 
 @pytest.mark.asyncio
-async def test_cross_process_lock_commits_after_lock_and_unlock() -> None:
+async def test_cross_process_lock_uses_autocommit_lock_connection() -> None:
+    """Exclusive locks go through Common ``pg_advisory.exclusive``: a dedicated AUTOCOMMIT
+    connection that only holds the lock (no explicit commits needed)."""
+
+    class Result:
+        def scalar(self) -> bool:
+            return True
+
     class Conn:
         def __init__(self) -> None:
             self.statements: list[str] = []
-            self.commits = 0
+            self.isolation_level: str | None = None
 
-        async def scalar(self, statement: object, _params: dict[str, Any]) -> bool:
+        async def execute(self, statement: object, _params: dict[str, Any]) -> Result:
             self.statements.append(str(statement))
-            return True
+            return Result()
 
-        async def commit(self) -> None:
-            self.commits += 1
+        async def execution_options(self, **options: str) -> Conn:
+            self.isolation_level = options.get("isolation_level")
+            return self
 
     class Connect:
         def __init__(self, conn: Conn) -> None:
@@ -1147,10 +1155,10 @@ async def test_cross_process_lock_commits_after_lock_and_unlock() -> None:
     async with concurrency.cross_process_lock(engine, key):  # type: ignore[arg-type]
         pass
 
-    assert engine.conn.commits == 2
+    assert engine.conn.isolation_level == "AUTOCOMMIT"
     assert engine.conn.statements == [
-        "SELECT pg_try_advisory_lock(:lock_key)",
-        "SELECT pg_advisory_unlock(:lock_key)",
+        "SELECT pg_try_advisory_lock(:lock_id)",
+        "SELECT pg_advisory_unlock(:lock_id)",
     ]
 
 
