@@ -98,11 +98,22 @@ class SecretQueryParamFilter(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = _redact_arg(record.msg)
         if isinstance(record.args, tuple):
             record.args = tuple(_redact_arg(arg) for arg in record.args)
         elif isinstance(record.args, Mapping):
             record.args = {key: _redact_arg(arg) for key, arg in record.args.items()}
+        msg = _redact_arg(record.msg)
+        if msg is not record.msg and record.args and not _formats(msg, record.args):
+            # Common 규칙이 `token=%s` 같은 자리표시자까지 가렸다. 그대로 두면 형식화가 깨져
+            # 줄이 사라지고 logging이 원래 인자를 stderr에 찍는다. 원래 형식 문자열로 먼저
+            # 완성한 뒤 그 문장 전체를 가린다(`token=<값>`의 값은 인자만 봐서는 가릴 수 없다).
+            try:
+                msg = redact_log_text(str(record.msg) % record.args)
+            except (TypeError, ValueError, KeyError):
+                msg = record.msg
+            else:
+                record.args = ()
+        record.msg = msg
         if record.exc_info and not record.exc_text:
             # Formatter.format() reuses a cached exc_text, so the masked text is what is written.
             record.exc_text = logging.Formatter().formatException(record.exc_info)
@@ -115,6 +126,14 @@ class SecretQueryParamFilter(logging.Filter):
         if record.stack_info:
             record.stack_info = redact_log_text(record.stack_info)
         return True
+
+
+def _formats(msg: object, args: object) -> bool:
+    try:
+        str(msg) % args
+    except (TypeError, ValueError, KeyError):
+        return False
+    return True
 
 
 _FILTER = SecretQueryParamFilter()
