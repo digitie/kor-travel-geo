@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0039_ops_action_operator_resolution"
+revision = "0039_ops_action_resolution"
 down_revision = "0038_ops_failure_job_at"
 branch_labels = None
 depends_on = None

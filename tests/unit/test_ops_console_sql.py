@@ -102,7 +102,7 @@ def test_store_patch_matches_pinned_common() -> None:
         "ALTER TABLE ops.ops_action ADD COLUMN IF NOT EXISTS resolved_by text NULL"
         " CHECK (resolved_by IN ('requery'))"
     )
-    module = _migration("0039_ops_action_operator_resolution")
+    module = _migration("0039_ops_action_resolution")
     assert module.down_revision == "0038_ops_failure_job_at"
     assert tuple(store_patch_sql(ledger_config())) == module.PATCH_SQL
     assert all(not text(statement).compile().params for statement in module.PATCH_SQL)
