@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse, Response
+from kortravelcommon.prometheus_http import HttpObservation, instrument_http
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -60,8 +61,7 @@ from kortravelgeo.infra.metrics import (
     record_api_admission_wait,
     record_api_request,
     record_api_request_cancelled,
-    record_api_request_finished,
-    record_api_request_started,
+    record_api_requests_in_progress,
     record_db_metrics_refresh_error,
     record_db_metrics_refresh_success,
     refresh_admin_metrics,
@@ -391,24 +391,24 @@ def _install_performance_monitoring(app: FastAPI, settings: Settings) -> None:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        started = perf_counter()
         method = request.method
         context_token = set_request_observability_context(
             method, _observability_route_template(request)
         )
-        status_code = 500
         cancelled = False
-        record_api_request_started(method=method)
-        try:
-            response = await call_next(request)
-            status_code = response.status_code
-            return response
-        except asyncio.CancelledError:
-            cancelled = True
-            status_code = _CLIENT_CLOSED_STATUS_CODE
-            raise
-        finally:
-            elapsed_s = perf_counter() - started
+
+        async def call() -> Response:
+            nonlocal cancelled
+            try:
+                return await call_next(request)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+
+        def observe(sample: HttpObservation, _response: Response | None) -> None:
+            # Common은 취소를 500으로 센다. Geo는 클라이언트 종료를 499와 취소 카운터로 남긴다.
+            status_code = _CLIENT_CLOSED_STATUS_CODE if cancelled else sample.status_code
+            elapsed_s = sample.duration_seconds
             elapsed_ms = elapsed_s * 1_000
             route = _route_template(request)
             if cancelled:
@@ -420,7 +420,6 @@ def _install_performance_monitoring(app: FastAPI, settings: Settings) -> None:
                 elapsed_s=elapsed_s,
                 slow_threshold_ms=settings.api_slow_request_ms,
             )
-            record_api_request_finished(method=method)
             if settings.api_performance_logging_enabled:
                 _PERFORMANCE_LOGGER.info(
                     "api_request_cancelled" if cancelled else "api_request",
@@ -438,6 +437,12 @@ def _install_performance_monitoring(app: FastAPI, settings: Settings) -> None:
                 status_code=status_code,
                 elapsed_ms=elapsed_ms,
             )
+
+        try:
+            return await instrument_http(
+                method, call, observe, in_progress=record_api_requests_in_progress
+            )
+        finally:
             reset_request_observability_context(context_token)
 
 

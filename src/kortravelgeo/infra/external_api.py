@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from kortravelcommon.backoff import backoff_seconds
 from pydantic import SecretStr
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from kortravelgeo.core.address import address_code_set_from_mapping
 from kortravelgeo.core.confidence import external_geocode_confidence
@@ -19,6 +20,18 @@ from kortravelgeo.exceptions import ConfigError, ExternalApiError
 from kortravelgeo.infra.metrics import record_external_api_call
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
+
+# 시도 3회. 재시도 사이 대기는 Common `backoff_seconds`(0.2초부터 두 배, 상한 2초, equal jitter).
+_MAX_ATTEMPTS = 3
+_RETRY_BASE_SECONDS = 0.2
+_RETRY_CAP_SECONDS = 2.0
+
+
+def _retryable(exc: httpx.HTTPError) -> bool:
+    """시간 초과·전송 오류·5xx만 다시 시도한다. 4xx(키·입력 오류)는 즉시 실패한다."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code >= 500
+    return isinstance(exc, (httpx.TimeoutException, httpx.TransportError))
 
 
 class ExternalGeocodeClient:
@@ -116,23 +129,27 @@ class ExternalGeocodeClient:
         provider = _provider_from_url(url)
 
         async def fetch(client: httpx.AsyncClient) -> dict[str, Any]:
-            async for attempt in AsyncRetrying(
-                stop=stop_after_attempt(3),
-                wait=wait_exponential(multiplier=0.2, max=2.0),
-                retry=retry_if_exception_type(
-                    (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError)
-                ),
-                reraise=True,
-            ):
-                with attempt:
+            for attempt in range(1, _MAX_ATTEMPTS + 1):
+                try:
                     response = await client.get(url, params=params)
                     response.raise_for_status()
-                    data = response.json()
-                    if not isinstance(data, dict):
-                        msg = f"external API returned non-object JSON: {url}"
-                        raise ExternalApiError(msg)
-                    record_external_api_call(provider, "success")
-                    return data
+                except httpx.HTTPError as exc:
+                    if attempt == _MAX_ATTEMPTS or not _retryable(exc):
+                        raise
+                    await asyncio.sleep(
+                        backoff_seconds(
+                            attempt,
+                            base_seconds=_RETRY_BASE_SECONDS,
+                            cap_seconds=_RETRY_CAP_SECONDS,
+                        )
+                    )
+                    continue
+                data = response.json()
+                if not isinstance(data, dict):
+                    msg = f"external API returned non-object JSON: {url}"
+                    raise ExternalApiError(msg)
+                record_external_api_call(provider, "success")
+                return data
             msg = f"external API retry loop did not return: {url}"
             raise ExternalApiError(msg)
 

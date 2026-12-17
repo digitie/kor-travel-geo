@@ -12,8 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+from uuid import UUID
 
 import httpx
+from kortravelcommon.dagster_ops import RunAction, RunControlError, execute_run_action
 
 from kortravelgeo.core.job_recovery import OrchestratorRunState
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
@@ -32,8 +34,8 @@ class DagsterLaunchError(RuntimeError):
 
 
 class DagsterTerminateError(RuntimeError):
-    """A Dagster ``terminateRun`` mutation failed for a reason other than the run being
-    already gone (RunNotFound is treated as success — the run is terminal either way)."""
+    """A graceful terminate was refused or failed for a reason other than the run being
+    already gone (RunNotFound is treated as success — no live run of ours is left)."""
 
 
 @dataclass(frozen=True)
@@ -227,68 +229,66 @@ def _launch_error_message(result: dict[str, Any]) -> str:
     return "unknown launchRun error"
 
 
-_TERMINATE_RUN_MUTATION = """
-mutation TerminateRun($runId: String!) {
-  terminateRun(runId: $runId) {
-    __typename
-    ... on TerminateRunSuccess { run { runId } }
-    ... on TerminateRunFailure { message }
-    ... on RunNotFoundError { message }
-    ... on PythonError { message }
-    ... on UnauthorizedError { message }
-  }
-}
-"""
-
-
 async def terminate_run(
     settings: Settings,
     *,
     run_id: str,
     http_client: httpx.AsyncClient | None = None,
 ) -> None:
-    """Terminate a Dagster run via the GraphQL ``terminateRun`` mutation (T-290k §2g).
+    """Gracefully terminate a Dagster run (T-290k §2g) through Common ``dagster_ops``.
 
     Closes the app→Dagster side of a cancel so ``load_jobs`` and the Dagster run never end
-    up one-sided (dagster-boundary §6 "한쪽만 취소된 상태를 만들지 않는다"). ``RunNotFound`` is
-    treated as success — a purged/absent run is already terminal. Raises
-    :class:`DagsterTerminateError` on a genuine failure and ``httpx.HTTPError`` on transport
-    errors; the caller (cancel hook / reconciler) treats those as best-effort and lets the
-    reconciler converge any residual divergence.
+    up one-sided (dagster-boundary §6 "한쪽만 취소된 상태를 만들지 않는다"). The mutation is
+    Common's :func:`~kortravelcommon.dagster_ops.execute_run_action` ``CANCEL`` (Dagster
+    ``SAFE_TERMINATE``): it re-reads the run first and only touches a run of *this* code
+    location/repository, then checks Dagster echoed the same run id. Every request still goes to
+    the SSRF-validated internal GraphQL URL (:func:`_dagster_urls`).
+
+    A run Dagster no longer knows (or that belongs to another code location, or whose id is not a
+    Dagster UUID) is treated as success — there is no live run of ours to stop. Raises
+    :class:`DagsterTerminateError` when Dagster refuses (already finished, ``CANCELING``, not
+    terminable, GraphQL error) and ``httpx.HTTPError`` on transport errors; the caller (cancel
+    hook / reconciler) treats those as best-effort and lets the reconciler converge any residual
+    divergence.
     """
 
     urls = _dagster_urls(settings)
-    request_json = {
-        "query": _TERMINATE_RUN_MUTATION,
-        "variables": {"runId": run_id},
-    }
+    try:
+        dagster_run_id = UUID(run_id)
+    except ValueError:
+        return
 
-    async def _post(client: httpx.AsyncClient) -> None:
-        response = await client.post(urls.graphql_url, json=request_json)
-        response.raise_for_status()
-        _parse_terminate_run(response.json())
+    async def _run(client: httpx.AsyncClient) -> None:
+        async def graphql(document: str, variables: dict[str, object]) -> dict[str, Any]:
+            response = await client.post(
+                urls.graphql_url, json={"query": document, "variables": variables}
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise DagsterTerminateError("terminateRun returned a non-object response")
+            return payload
+
+        try:
+            await execute_run_action(
+                graphql,
+                run_id=dagster_run_id,
+                action=RunAction.CANCEL,
+                location_name=settings.dagster_repository_location_name,
+                repository_name=settings.dagster_repository_name,
+            )
+        except RunControlError as exc:
+            if exc.code == "run_not_found":
+                return
+            raise DagsterTerminateError(f"terminateRun failed ({exc.code})") from exc
 
     if http_client is not None:
-        await _post(http_client)
+        await _run(http_client)
         return
     async with httpx.AsyncClient(
         timeout=settings.dagster_request_timeout_seconds, **call_log_client_kwargs("dagster")
     ) as client:
-        await _post(client)
-
-
-def _parse_terminate_run(payload: object) -> None:
-    data = payload.get("data") if isinstance(payload, dict) else None
-    result = data.get("terminateRun") if isinstance(data, dict) else None
-    if not isinstance(result, dict):
-        raise DagsterTerminateError("terminateRun returned no result")
-    typename = result.get("__typename")
-    # Success, or the run is already gone/terminal — both leave no live Dagster run.
-    if typename in {"TerminateRunSuccess", "RunNotFoundError"}:
-        return
-    raise DagsterTerminateError(
-        f"terminateRun failed ({typename}): {_launch_error_message(result)}"
-    )
+        await _run(client)
 
 
 #: Dagster ``RunStatus`` → normalized :class:`OrchestratorRunState`. Any transient/in-flight

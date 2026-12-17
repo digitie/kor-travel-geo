@@ -146,7 +146,6 @@ dependencies = [
   "anyio>=4.5",
   "typer>=0.12",
   "httpx>=0.27",
-  "tenacity>=9.0",
   "rapidfuzz>=3.10",
   "structlog>=24.4",
   "orjson>=3.10",
@@ -1691,7 +1690,7 @@ LimitNOFILE=65535
 
 ### 외부 API 호출 정책
 
-- **재시도**: `tenacity`로 5xx/timeout만 3회 지수 backoff. 4xx는 즉시 실패.
+- **재시도**: 5xx/timeout/전송 오류만 3회, Common `backoff_seconds` 지수 backoff. 4xx는 즉시 실패.
 - **회로차단**: 같은 외부 서비스에 1분 내 5회 연속 실패하면 60초 폴백 호출 차단.
 - **쿼터 보호**: 일 한도 80% 도달 시 Prometheus 알람. 90% 초과 시 자동으로 인터벌 늘리거나 폴백 비활성화.
 - **로그**: 호출 1건당 한 줄 structlog(서비스명·응답 시간·상태·응답 크기). 키는 절대 로그에 남기지 않음(`SecretStr`).

@@ -360,12 +360,9 @@ def normalize_metric_method(method: str) -> str:
     return metric_method(method)
 
 
-def record_api_request_started(*, method: str) -> None:
-    API_REQUESTS_IN_PROGRESS.labels(method=normalize_metric_method(method)).inc()
-
-
-def record_api_request_finished(*, method: str) -> None:
-    API_REQUESTS_IN_PROGRESS.labels(method=normalize_metric_method(method)).dec()
+def record_api_requests_in_progress(method: str, delta: int) -> None:
+    """Common `instrument_http`의 in-flight 콜백(+1 시작, -1 종료)."""
+    API_REQUESTS_IN_PROGRESS.labels(method=normalize_metric_method(method)).inc(delta)
 
 
 def record_api_request_cancelled(*, method: str, route: str) -> None:
