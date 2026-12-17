@@ -360,8 +360,9 @@ def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
     from kortravelgeo.api.log_redaction import redact_log_text
 
     line = f"GET /v2/reverse?client_key={_SECRET}&x=1 Authorization: Bearer {_SECRET}"
-    # Common 규칙만으로는 `…_key` 이름을 가리지 않는다 — Geo 추가 규칙이 필요한 이유.
-    assert f"client_key={_SECRET}" in redact_text(line)
+    # Common 1.7.0(#228)부터 Common 규칙도 `…_key` 이름을 가린다. Geo 추가 규칙은 그 이전 Common과의
+    # 호환용으로 남고, 결과는 같다.
+    assert f"client_key={_SECRET}" not in redact_text(line)
     masked = redact_log_text(line)
     assert _SECRET not in masked
     assert "client_key=[REDACTED]&x=1" in masked
