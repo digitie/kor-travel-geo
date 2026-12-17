@@ -6,6 +6,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to the same PR supersedes the older run, so the old one is cancelled instead of
+# holding account-wide runners. main pushes and manual runs get a per-run group (run_id), so they
+# are never cancelled or replaced while pending.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   journal:
     runs-on: ubuntu-24.04
