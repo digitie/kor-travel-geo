@@ -89,7 +89,7 @@ function CacheMetricTiles({
   const exact = metrics?.exact === true;
   return (
     <StatStrip
-      ariaLabel="캐시 지표"
+      ariaLabel="캐시 수치"
       isLoading={loading}
       items={[
         {
