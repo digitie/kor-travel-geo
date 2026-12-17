@@ -8,4 +8,5 @@
 - RustFS 비밀 키 힌트는 `kortravelcommon.settings.SecretStatus`를 써서 12자 미만이면 만들지 않는다.
 - 소유자 승인 예외(2026-12-17, kor-travel-common 기준과 다름): (1) RustFS 설정 저장과 공개 API 키 생성·폐기는 AC-12(설정·키 쓰기 = `admin`)와 달리 현재 Geo 역할 요구(`source_file_manager` 또는 `destructive_admin`, 즉 operator 상당)를 유지한다. (2) `KTG_ADMIN_SESSION_ROLES`가 없을 때의 기본 세션 역할은 AC-13(없으면 `admin`)과 달리 기존 Geo 기본값(`source_file_viewer,source_file_manager,rebuild_operator`, `destructive_admin` 없음)을 유지한다.
 - 릴리스 자산(Common 제작 커밋 `ddee2322`, 카탈로그 `36d305bf`)으로 vendor tgz·lock·`common-artifacts.json`·CI common-ref를 갱신 도구로 교체하고 Python 핀을 `py-v1.7.0` 커밋으로 바꿨다.
+- Python 1.7.0이 운영 동작 원장(`ops.ops_action`)에 운영자 확정 열·제약·대상 색인을 더해 `0039_ops_action_operator_resolution`(store_patch_sql 출력, 멱등)을 추가하고 현재 DDL을 다시 생성했다. 1.7.0의 새 Dagster 동작(`job.launch`·`*.reset`·`location.reload`)은 Geo 허용 목록에 넣지 않았다. 1.7.0 가림 규칙이 `*_key` 이름도 가려 시험 기대값을 바꿨다.
 - 다음: Manager compose에 `KTG_ENVIRONMENT=production` 전달을 더해야 운영에서 proxy secret fail-closed가 켜진다(별도 저장소).
