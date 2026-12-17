@@ -177,13 +177,21 @@ async def test_import_rustfs_prefix_restores_upload_set_files(tmp_path: Path) ->
 
 
 def test_describe_rustfs_config_does_not_expose_secret_values() -> None:
-    config = describe_rustfs_config(_config(access_key="abcd1234", secret_key="xyz9876"))
+    config = describe_rustfs_config(
+        _config(access_key="abcdefgh1234", secret_key="xyzuvwrst9876")
+    )
 
     assert config.access_key.configured is True
     assert config.access_key.hint == "1234"
     assert config.secret_key.hint == "9876"
     assert "abcd" not in config.model_dump_json()
     assert "xyz" not in config.model_dump_json()
+    # 공통 설정 계약: 짧은 값(12자 미만)은 설정 여부만 알리고 힌트를 만들지 않는다.
+    short = describe_rustfs_config(_config(access_key="abcd1234", secret_key=None))
+    assert short.access_key.configured is True
+    assert short.access_key.hint is None
+    assert short.secret_key.configured is False
+    assert short.secret_key.hint is None
 
 
 class _FakeRustfsClient:
@@ -201,8 +209,8 @@ class _FakeRustfsClient:
 
 def _config(
     *,
-    access_key: str = "access",
-    secret_key: str = "secret",
+    access_key: str | None = "access",
+    secret_key: str | None = "secret",
 ) -> EffectiveRustfsConfig:
     return EffectiveRustfsConfig(
         enabled=True,
