@@ -12,7 +12,7 @@ import {
   forwardedProxyHeaders,
   shouldForwardOrigin
 } from "@/lib/proxy";
-import { AdminSessionRolesError, resolveAdminSessionRoles, type AdminRole } from "@/lib/roles";
+import { AdminSessionRolesError, resolveAdminSessionRoles, type SessionRole } from "@/lib/roles";
 import { sourceArchiveDispatcherFor } from "@/lib/source-archive-dispatcher";
 
 const INTERNAL_BASE = process.env.KTG_API_INTERNAL_URL ?? "http://localhost:12501";
@@ -33,7 +33,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     }
     // 세션 역할은 KTG_ADMIN_SESSION_ROLES가 정한다(기본은 destructive_admin 없음). 잘못된 값이면
     // 권한을 추측하지 않고 요청을 막는다(fail-closed).
-    let roles: AdminRole[];
+    let roles: SessionRole[];
     try {
       roles = resolveAdminSessionRoles();
     } catch (error) {

@@ -1,4 +1,4 @@
-import { KNOWN_ADMIN_ROLES, type AdminRole } from "@/lib/roles";
+import { KNOWN_ADMIN_ROLES, type AdminRole, type SessionRole } from "@/lib/roles";
 
 // `idempotency-key`는 운영 콘솔 동작(`POST /v1/ops/actions`)의 멱등 키다(같은 의도의 재시도는 같은 키).
 const ALLOWED_FORWARD_HEADERS = new Set(["accept", "content-type", "user-agent", "idempotency-key"]);
@@ -32,7 +32,7 @@ type Env = Record<string, string | undefined>;
 
 export type LiveE2EAdminIdentity = {
   actor: string;
-  roles: AdminRole[];
+  roles: readonly SessionRole[];
 };
 
 export function buildProxyTarget(

@@ -28,12 +28,15 @@ import {
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { AppMenu, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
+import { AdminIdentity, type AdminIdentityRole } from "@kor-travel/ui/admin-identity";
+import { buildAdminMenu, type AdminSystemMenuItem } from "@kor-travel/ui/admin-menu";
+import { AppMenu, type AppMenuGroup, type AppMenuLinkItem, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { AdminBrandLink, AdminLogoutButton, AdminShell } from "@kor-travel/ui/admin-shell";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import {
   ADMIN_NAV_GROUPS,
   ADMIN_PAGES,
+  ADMIN_SYSTEM_KEYS,
   isViewerPage,
   DEBUG_PAGES,
   GEO_ADMIN_AREA,
@@ -64,47 +67,57 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   load: FolderUp
 };
 
-type NavItem = { href: string; label: string; icon: typeof Search };
-type NavGroup = { group: string | null; items: NavItem[] };
+const debugIcons: Record<keyof typeof DEBUG_PAGES, typeof Search> = {
+  geocode: Search,
+  reverse: MapPinned,
+  normalize: Braces,
+  explain: TerminalSquare
+};
 
-/** 메뉴 그룹의 단일 정본. map처럼 개요(라벨 없는 root)가 먼저 오고, 기능 그룹이 뒤따른다. */
-const NAV_GROUPS: NavGroup[] = [
-  {
-    group: null,
-    items: [{ href: ADMIN_PAGES.home.path, label: ADMIN_PAGES.home.title, icon: LayoutDashboard }]
-  },
-  ...ADMIN_NAV_GROUPS.map((group) => ({
-    group: group.title,
-    items: group.keys.map((key) => ({
-      href: ADMIN_PAGES[key].path,
-      label: ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title,
-      icon: adminIcons[key]
-    }))
+function menuItem(href: string, label: string, Icon: typeof Search): AppMenuLinkItem {
+  return { id: href, href, label, exact: href === ADMIN_PAGES.home.path, icon: <Icon aria-hidden="true" className="size-4" /> };
+}
+
+function pageItem(key: AdminPageKey): AppMenuLinkItem {
+  const page = ADMIN_PAGES[key];
+  return menuItem(page.path, page.navLabel ?? page.title, adminIcons[key]);
+}
+
+/** 시스템 표준 항목은 라벨을 `buildAdminMenu`가 채운다(AC-3). */
+function systemItem(key: AdminPageKey): AdminSystemMenuItem {
+  const { id, href, exact, icon } = pageItem(key);
+  return { id, href, exact, icon };
+}
+
+/**
+ * 메뉴 그룹의 단일 정본. 공통 순서(kor-travel-common AC-1)는 `buildAdminMenu`가 강제한다:
+ * 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템(파일 관리·백업·설정, 끝에 조회·진단).
+ */
+const COMMON_MENU_GROUPS: AppMenuGroup[] = buildAdminMenu({
+  home: [pageItem("home")],
+  domains: ADMIN_NAV_GROUPS.filter((group) => group.id !== "system" && !group.id.startsWith("ops-")).map((group) => ({
+    id: group.id,
+    label: group.title,
+    items: group.keys.map(pageItem)
   })),
-  {
-    group: "조회·진단",
-    items: [
-      { href: DEBUG_PAGES.geocode.path, label: DEBUG_PAGES.geocode.title, icon: Search },
-      { href: DEBUG_PAGES.reverse.path, label: DEBUG_PAGES.reverse.title, icon: MapPinned },
-      { href: DEBUG_PAGES.normalize.path, label: DEBUG_PAGES.normalize.title, icon: Braces },
-      { href: DEBUG_PAGES.explain.path, label: DEBUG_PAGES.explain.title, icon: TerminalSquare }
-    ]
+  ops: ADMIN_NAV_GROUPS.filter((group) => group.id.startsWith("ops-")).map((group) => ({
+    id: group.id,
+    label: group.title,
+    items: group.keys.map(pageItem)
+  })),
+  system: {
+    files: systemItem(ADMIN_SYSTEM_KEYS.files),
+    backup: systemItem(ADMIN_SYSTEM_KEYS.backup),
+    settings: systemItem(ADMIN_SYSTEM_KEYS.settings),
+    extra: (Object.keys(DEBUG_PAGES) as Array<keyof typeof DEBUG_PAGES>).map((key) =>
+      menuItem(DEBUG_PAGES[key].path, DEBUG_PAGES[key].navLabel, debugIcons[key])
+    )
   }
-];
+});
 
-const COMMON_MENU_GROUPS = NAV_GROUPS.map((group) => ({
-  id: group.group ?? "root",
-  label: group.group ?? undefined,
-  items: group.items.map(({ href, label, icon: Icon }) => ({
-    id: href,
-    href,
-    label,
-    exact: href === ADMIN_PAGES.home.path,
-    icon: <Icon aria-hidden="true" className="size-4" />
-  }))
-}));
-
-const navHrefs = NAV_GROUPS.flatMap((group) => group.items.map((item) => item.href));
+const navHrefs = COMMON_MENU_GROUPS.flatMap((group) =>
+  group.items.flatMap((item) => (item.href ? [item.href] : []))
+);
 
 const SIDEBAR_COLLAPSED_KEY = "kor-travel-geo:sidebar-collapsed";
 const MAIN_CONTENT_ID = "main-content";
@@ -130,10 +143,24 @@ function GeoMenuLink({ children, className, ...props }: AppMenuLinkProps) {
 }
 
 const VIEWER_MENU = COMMON_MENU_GROUPS.map(group => ({
-  ...group, items: group.items.filter(item => isViewerPage(item.href))
+  ...group, items: group.items.filter(item => !item.href || isViewerPage(item.href))
 })).filter(group => group.items.length > 0);
 
-export function AppShell({ children, logsAndMetrics }: { children: ReactNode; logsAndMetrics: boolean }) {
+/** rail 하단 계정·권한 표시(AC-6). 서버 레이아웃이 세션 사용자 이름과 역할 라벨을 넘긴다. */
+export interface AppShellIdentity {
+  name: string;
+  roles: readonly AdminIdentityRole[];
+}
+
+export function AppShell({
+  children,
+  logsAndMetrics,
+  identity
+}: {
+  children: ReactNode;
+  logsAndMetrics: boolean;
+  identity?: AppShellIdentity;
+}) {
   const pathname = usePathname() ?? "/";
   // 가장 긴 경로 일치로 서버 첫 렌더 제목과 현재 메뉴를 함께 정한다.
   const activeHref = navHrefs
@@ -182,7 +209,18 @@ export function AppShell({ children, logsAndMetrics }: { children: ReactNode; lo
           testId="geo-common-menu"
         />
       }
-      railFooter={({ collapsed }) => <AdminLogoutButton collapsed={collapsed} onLogout={logout} />}
+      railTone="brand"
+      railFooter={({ collapsed }) => (
+        <>
+          <AdminIdentity
+            collapsed={collapsed}
+            name={identity?.name}
+            roles={identity?.roles ?? []}
+            testId="geo-admin-identity"
+          />
+          <AdminLogoutButton collapsed={collapsed} onLogout={logout} />
+        </>
+      )}
     >
       {children}
     </AdminShell>
