@@ -218,7 +218,7 @@ NEXT_PUBLIC_VWORLD_API_KEY=your_vworld_api_key
 - **구현 위치**: `src/kortravelgeo/infra/external_api.py`. `AsyncAddressClient.geocode(..., fallback="api")`에서 내부 v1 호환 geocode 결과가 로컬 `NOT_FOUND`일 때만 호출하고, 공개 응답은 후보 schema로 투영한다. core 계층은 HTTP와 API key를 전혀 알지 않는다.
 - **호출 순서**: vworld 주소 좌표 API를 먼저 시도하고, 키가 없거나 결과가 없으면 juso 검색 API + juso 좌표 API를 시도한다. 두 공급자 모두 실패하거나 키가 없으면 로컬 `NOT_FOUND` 응답을 그대로 반환한다.
 - **응답 매핑**: 외부 응답은 내부적으로 `GeocodeResponse`로 변환한 뒤 Python 공개 API에서는 `CandidateV2.source`에 `vworld` 또는 `juso`로 남긴다. REST v1에서는 기존처럼 `x_extension.source`에 `api_vworld` 또는 `api_juso`를 보존한다.
-- **재시도**: `tenacity`로 5xx와 timeout만 3회 지수 backoff. 4xx는 즉시 실패(키 오류, 입력 오류).
+- **재시도**: 5xx·timeout·전송 오류만 최대 3회 시도한다. 4xx(429 포함)는 즉시 실패(키 오류, 입력 오류 — 대기 상한 2초로는 쿼터 회복을 기다릴 수 없다). 대기는 Common `kortravelcommon.backoff.backoff_seconds`(0.2초부터 두 배, 상한 2초, equal jitter)로 계산한다.
 - **회로차단**: 같은 외부 서비스에 1분 내 5회 연속 실패하면 60초 동안 폴백 호출 차단(로컬만 응답). `httpx` + 자체 카운터 또는 `purgatory`.
 - **쿼터 보호**: 일 한도의 80%에 도달하면 Prometheus 알람. 90% 초과 시 자동으로 polling 인터벌 늘리거나 폴백 비활성화.
 - **로그**: 호출 1건당 한 줄 structlog — 서비스명·응답 시간·상태·응답 크기. 키 자체는 절대 로그에 남기지 않음(`SecretStr`은 repr이 `**********`).
@@ -226,20 +226,18 @@ NEXT_PUBLIC_VWORLD_API_KEY=your_vworld_api_key
 ### 재시도 패턴
 
 ```python
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
-import httpx
+from kortravelcommon.backoff import backoff_seconds
 
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=0.3, max=2.0),
-    retry=retry_if_exception_type((httpx.TimeoutException, httpx.HTTPStatusError)),
-    reraise=True,
-)
-async def call_vworld_geocode(address: str) -> dict:
-    async with httpx.AsyncClient(timeout=3.0) as cx:
-        r = await cx.get(settings.vworld_url, params={...})
-        r.raise_for_status()
-        return r.json()
+for attempt in range(1, 4):
+    try:
+        response = await client.get(url, params=params)
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        if attempt == 3 or not _retryable(exc):  # 4xx는 바로 실패
+            raise
+        await asyncio.sleep(backoff_seconds(attempt, base_seconds=0.2, cap_seconds=2.0))
+        continue
+    return response.json()
 ```
 
 ## 전체 도로명 주소 검색

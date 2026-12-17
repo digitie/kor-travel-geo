@@ -484,7 +484,8 @@ describe("SourceFilesPanel", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("저장소 용량 한도 초과");
     expect(screen.getByText("정리 대상 객체를 일괄 hard-delete 하세요")).toBeInTheDocument();
-    expect(within(alert).getByText("4.0 KB")).toBeInTheDocument();
+    // Common formatBytes는 10진(1 KB = 1000 B)이다.
+    expect(within(alert).getByText("4.1 KB")).toBeInTheDocument();
   });
 
   it("일괄 삭제 결과를 구조화 요약으로 표시한다", async () => {

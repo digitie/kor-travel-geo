@@ -206,3 +206,84 @@ async def test_external_geocode_client_reports_juso_auth_error() -> None:
     assert exc_info.value.code == "E0501"
     assert exc_info.value.message == "juso search API authentication failed"
     assert "E0001" in (exc_info.value.hint or "")
+
+
+def _vworld_ok() -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "response": {
+                "status": "OK",
+                "result": {"text": "서울특별시", "point": {"x": "127.0", "y": "37.5"}},
+            }
+        },
+    )
+
+
+async def _geocode_with(handler: object) -> object:
+    transport = httpx.MockTransport(handler)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
+            http_client=http_client,
+        )
+        return await client.geocode(GeocodeInput(address="서울특별시"))
+
+
+@pytest.mark.asyncio
+async def test_external_api_retries_5xx_and_transport_errors_with_common_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[int] = []
+
+    def fake_backoff(attempt: int, **_: object) -> float:
+        waits.append(attempt)
+        return 0.0
+
+    monkeypatch.setattr("kortravelgeo.infra.external_api.backoff_seconds", fake_backoff)
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ConnectError("boom", request=request)
+        if calls == 2:
+            return httpx.Response(503)
+        return _vworld_ok()
+
+    response = await _geocode_with(handler)
+
+    assert response is not None
+    assert calls == 3
+    assert waits == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_external_api_does_not_retry_4xx(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("kortravelgeo.infra.external_api.backoff_seconds", lambda *_, **__: 0.0)
+    calls = 0
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(401)
+
+    with pytest.raises(ExternalApiError):
+        await _geocode_with(handler)
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_external_api_gives_up_after_three_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("kortravelgeo.infra.external_api.backoff_seconds", lambda *_, **__: 0.0)
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(ExternalApiError):
+        await _geocode_with(handler)
+    assert calls == 3

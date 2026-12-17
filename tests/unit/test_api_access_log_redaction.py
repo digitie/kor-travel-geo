@@ -119,7 +119,7 @@ def test_shipped_api_cmd_access_log_masks_query_api_key(tmp_path: Path) -> None:
     assert _SECRET not in output
     access_lines = [line for line in output.splitlines() if '"POST /v2/geocode?' in line]
     assert len(access_lines) == 1, output
-    assert '"POST /v2/geocode?key=*** HTTP/1.1"' in access_lines[0]
+    assert '"POST /v2/geocode?key=[REDACTED] HTTP/1.1"' in access_lines[0]
 
 
 _LOGGER_NAMES = ("uvicorn", "uvicorn.access", "uvicorn.error", "httpx", "httpcore")
@@ -177,26 +177,27 @@ def _capture(logger_name: str, formatter: logging.Formatter) -> io.StringIO:
 def test_redact_secret_query_params_masks_value_and_keeps_name(name: str) -> None:
     text = f"/v2/geocode?address=seoul&{name}={_SECRET}&type=road"
 
-    assert redact_secret_query_params(text) == f"/v2/geocode?address=seoul&{name}=***&type=road"
+    expected = f"/v2/geocode?address=seoul&{name}=[REDACTED]&type=road"
+    assert redact_secret_query_params(text) == expected
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        (f"/v2/reverse?key={_SECRET}", "/v2/reverse?key=***"),
-        (f"/v2/reverse?key={_SECRET}&key=again", "/v2/reverse?key=***&key=***"),
-        (f"/x?a=1;token={_SECRET};b=2", "/x?a=1;token=***;b=2"),
-        (f"/x?key={_SECRET}%2B%2F%3D%3D&n=1", "/x?key=***&n=1"),
-        (f"/x?key={_SECRET}==#frag", "/x?key=***"),
-        (f"/x?key=&apikey={_SECRET}", "/x?key=***&apikey=***"),
+        (f"/v2/reverse?key={_SECRET}", "/v2/reverse?key=[REDACTED]"),
+        (f"/v2/reverse?key={_SECRET}&key=again", "/v2/reverse?key=[REDACTED]&key=[REDACTED]"),
+        (f"/x?a=1;token={_SECRET};b=2", "/x?a=1;token=[REDACTED];b=2"),
+        (f"/x?key={_SECRET}%2B%2F%3D%3D&n=1", "/x?key=[REDACTED]&n=1"),
+        (f"/x?key={_SECRET}==#frag", "/x?key=[REDACTED]"),
+        (f"/x?key=&apikey={_SECRET}", "/x?key=[REDACTED]&apikey=[REDACTED]"),
         # Starlette은 ``&``로만 나누므로 ``AB;CD``·탭 포함 값 전체가 키다. 꼬리를 남기지 않는다.
-        (f"/x?key=AB;{_SECRET}&n=1", "/x?key=***&n=1"),
-        (f"/x?key=AB\t{_SECRET}&n=1", "/x?key=***&n=1"),
+        (f"/x?key=AB;{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
+        (f"/x?key=AB\t{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
         (
             "Server error '500 Internal Server Error' for url "
             f"'https://example.invalid/download?serviceKey={_SECRET}&downloadKnd=1'",
             "Server error '500 Internal Server Error' for url "
-            "'https://example.invalid/download?serviceKey=***&downloadKnd=1'",
+            "'https://example.invalid/download?serviceKey=[REDACTED]&downloadKnd=1'",
         ),
     ],
 )
@@ -235,7 +236,7 @@ def test_access_log_line_is_masked_through_uvicorn_formatter(restore_loggers: No
     )
 
     assert stream.getvalue() == (
-        '127.0.0.1:50000 - "GET /v2/reverse?x=127&y=37&KEY=*** HTTP/1.1" 200 OK\n'
+        '127.0.0.1:50000 - "GET /v2/reverse?x=127&y=37&KEY=[REDACTED] HTTP/1.1" 200 OK\n'
     )
 
 
@@ -255,8 +256,8 @@ def test_uvicorn_error_masks_websocket_line_and_traceback(restore_loggers: None)
 
     output = stream.getvalue()
     assert _SECRET not in output
-    assert '"WebSocket /v2/geocode?key=***" 403' in output
-    assert "download?serviceKey=***&downloadKnd=1" in output
+    assert '"WebSocket /v2/geocode?key=[REDACTED]" 403' in output
+    assert "download?serviceKey=[REDACTED]&downloadKnd=1" in output
     assert "httpx.HTTPStatusError" in output
 
 
@@ -304,8 +305,8 @@ def test_httpx_request_log_is_quiet_and_masked(restore_loggers: None) -> None:
 
     output = stream.getvalue()
     assert _SECRET not in output
-    assert "GET https://api.vworld.invalid/req/address?key=***&address=seoul" in output
-    assert "addrLinkApi.do?confmKey=***&keyword=seoul" in output
+    assert "GET https://api.vworld.invalid/req/address?key=[REDACTED]&address=seoul" in output
+    assert "addrLinkApi.do?confmKey=[REDACTED]&keyword=seoul" in output
 
 
 def test_operator_configured_httpx_level_is_kept(restore_loggers: None) -> None:
@@ -338,7 +339,7 @@ def test_filter_survives_uvicorn_logging_config_applied_after_app() -> None:
 
     assert result.returncode == 0, result.stderr
     assert _SECRET not in result.stdout + result.stderr
-    assert '"GET /v2/reverse?key=*** HTTP/1.1" 200' in result.stdout
+    assert '"GET /v2/reverse?key=[REDACTED] HTTP/1.1" 200' in result.stdout
 
 
 def test_create_app_installs_redaction_once(restore_loggers: None) -> None:
@@ -351,3 +352,51 @@ def test_create_app_installs_redaction_once(restore_loggers: None) -> None:
     for name in ("uvicorn.access", "uvicorn.error", "httpx"):
         filters = logging.getLogger(name).filters
         assert sum(isinstance(item, SecretQueryParamFilter) for item in filters) == 1, name
+
+
+def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
+    from kortravelcommon.ops.redaction import redact_text
+
+    from kortravelgeo.api.log_redaction import redact_log_text
+
+    line = f"GET /v2/reverse?client_key={_SECRET}&x=1 Authorization: Bearer {_SECRET}"
+    # Common 규칙만으로는 `…_key` 이름을 가리지 않는다 — Geo 추가 규칙이 필요한 이유.
+    assert f"client_key={_SECRET}" in redact_text(line)
+    masked = redact_log_text(line)
+    assert _SECRET not in masked
+    assert "client_key=[REDACTED]&x=1" in masked
+    # Bearer 토큰은 Geo 규칙에 없고 Common 규칙이 가린다.
+    assert "Bearer [REDACTED]" in masked
+
+
+def test_filter_masks_with_common_rules(restore_loggers: None) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "upstream said %s",
+        (f"Bearer {_SECRET}",), None,
+    )
+    SecretQueryParamFilter().filter(record)
+    assert _SECRET not in record.getMessage()
+
+
+def test_filter_keeps_a_format_string_whose_placeholder_common_would_mask(
+    restore_loggers: None,
+) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "token=%s user %s", (_SECRET, "u"), None,
+    )
+    SecretQueryParamFilter().filter(record)
+    message = record.getMessage()  # 자리표시자가 남아 있어야 형식화가 깨지지 않는다
+    assert message.endswith(" user u")
+    assert _SECRET not in message
+
+
+def test_filter_handles_mapping_args_whose_placeholder_common_would_mask(
+    restore_loggers: None,
+) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "token=%(t)s user %(u)s", (), None,
+    )
+    record.args = {"t": _SECRET, "u": "u"}
+    SecretQueryParamFilter().filter(record)
+    message = record.getMessage()
+    assert message == "token=[REDACTED] user u"

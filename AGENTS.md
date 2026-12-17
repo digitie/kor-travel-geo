@@ -177,7 +177,7 @@ Windows 재설치, WSL 초기화, 새 세션에서 이어받는 상황이면 `do
 - 외부 API 관련 작업은 단순 전달용 래퍼/어댑터/게이트웨이 지양 원칙을 먼저 확인하고 문서/코드에 반영한 뒤 진행한다.
 - 하위 사용자에게는 안정된 공개 클라이언트(`AsyncAddressClient`), 타입 모델(`kortravelgeo.dto`), 열거형(`ZipSource` 등), 보조 함수를 제공한다.
 - 단순 전달용 래퍼, 장기 호환 별칭, 임시 facade를 만들지 않는다.
-- vworld·juso·epost의 발급/호출 절차는 `docs/architecture/external-apis.md`에 모아 둔다. 외부 API 호출은 `httpx.AsyncClient` + `tenacity` 재시도, 회로차단, 쿼터 보호를 갖춘다. 프론트엔드 VWorld/MapLibre 연동 문제가 발생하면 `digitie/maplibre-vworld-js`도 적극 수정 대상에 포함한다.
+- vworld·juso·epost의 발급/호출 절차는 `docs/architecture/external-apis.md`에 모아 둔다. 외부 API 호출은 `httpx.AsyncClient` + Common `backoff_seconds` 재시도, 회로차단, 쿼터 보호를 갖춘다. 프론트엔드 VWorld/MapLibre 연동 문제가 발생하면 `digitie/maplibre-vworld-js`도 적극 수정 대상에 포함한다.
 - 응답 구조는 vworld와 1:1로 호환되도록 유지하고 자체 확장은 `x_extension` 키에만 둔다.
 
 ## 작업 후 체크리스트

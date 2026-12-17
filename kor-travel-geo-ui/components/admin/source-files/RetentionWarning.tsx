@@ -3,7 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import type { SourceRetentionRecommendation } from "@/lib/source-files";
 
 /**

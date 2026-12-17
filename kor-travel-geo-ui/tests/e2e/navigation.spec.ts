@@ -67,9 +67,10 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
     await expect(page.getByRole("heading", { exact: true, name: adminPageHeading(ADMIN_PAGES.home.title) })).toBeVisible();
 
     const contentMetrics = await page.evaluate(() => {
-      const firstPanel = document.querySelector<HTMLElement>(".panel");
-      const panelHeader = firstPanel?.querySelector<HTMLElement>(".panel-header");
-      const panelTitle = panelHeader?.querySelector<HTMLElement>("h2");
+      // Panel은 e2e 훅 `section.panel` 안에 Common AdminSectionCard(card slot)를 그린다.
+      const firstPanel = document.querySelector<HTMLElement>('.panel [data-slot="card"]');
+      const panelHeader = firstPanel?.querySelector<HTMLElement>('[data-slot="card-header"]');
+      const panelTitle = panelHeader?.querySelector<HTMLElement>('[data-slot="card-title"][aria-level="2"]');
       const body = document.body;
       const heading = document.querySelector<HTMLElement>('[data-slot="admin-shell-header"] h1');
       const description = document.querySelector<HTMLElement>('[data-slot="admin-shell-header"] p[data-slot="admin-shell-description"]');
@@ -102,11 +103,11 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
       bodyLineHeight: "22.5px",
       headingFontSize: "17px",
       descriptionFontSize: "12px",
-      panelPadding: "16px",
+      panelPadding: "12px 0px",
       panelRadius: "8px",
       panelGap: "12px",
-      headerGap: "4px",
-      titleFontSize: "15px",
+      headerGap: "4px 12px",
+      titleFontSize: "17px",
     });
 
     expect(contentMetrics.headerHeight).toBeGreaterThanOrEqual(48);

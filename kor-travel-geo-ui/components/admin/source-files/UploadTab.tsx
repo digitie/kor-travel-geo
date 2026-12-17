@@ -25,7 +25,7 @@ import { Progress } from "@/components/ui/progress";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import { ApiError, getErrorMessage, postJson, requestJson } from "@/lib/api";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import { uploadSlotFile, type SlotUploadProgress } from "@/lib/multipart-upload";
 import { toast } from "@/lib/toast";
 import { useUploadSessionEvents } from "@/lib/use-upload-session-events";

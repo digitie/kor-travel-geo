@@ -24,8 +24,8 @@ def test_metrics_render_includes_external_api_and_admin_gauges() -> None:
 
 
 def test_metrics_render_includes_api_request_duration_histogram() -> None:
-    metrics.record_api_request_started(method="GET")
-    metrics.record_api_request_finished(method="GET")
+    metrics.record_api_requests_in_progress("GET", 1)
+    metrics.record_api_requests_in_progress("GET", -1)
     metrics.record_api_request(
         method="GET",
         route="/v1/healthz",

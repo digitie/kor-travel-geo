@@ -10,6 +10,12 @@ message embeds the provider URL with ``serviceKey``/``confmKey``) and in httpx's
 ``create_app()``, which uvicorn imports *after* it has applied its logging config (CLI and
 ``uvicorn.run`` alike), and logging config never removes logger filters, so the filter holds
 for the shipped ``uvicorn kortravelgeo.api.app:app`` start command.
+
+The rules are Common's (``kortravelcommon.ops.redaction`` — the same set the ops console applies
+before storing a log row), plus one Geo addition Common does not have: any query parameter whose
+name *ends* in ``key``/``token``/``secret``/``password``/``passwd`` (Common matches ``key`` only
+exactly and ``…key`` only for known provider names such as ``serviceKey``/``confmKey``).
+Apps may add rules but never remove them (Common ops-console design §10).
 """
 
 from __future__ import annotations
@@ -19,7 +25,9 @@ import re
 from collections.abc import Mapping
 from urllib.parse import unquote_plus
 
-MASK = "***"
+from kortravelcommon.ops.redaction import default_redactor, redact_text
+
+MASK = default_redactor().replacement
 
 # Normalised (lower-case, ``-``/``_`` removed) parameter names ending in one of these are
 # secret: key, apikey/api_key, servicekey/serviceKey, confmKey, token, access_token, secret,
@@ -39,8 +47,14 @@ _REDACTED_LOGGERS = ("uvicorn.access", "uvicorn.error", "httpx")
 _QUIET_LOGGERS = ("httpx", "httpcore")
 
 
+def redact_log_text(text: str) -> str:
+    """Common rules first, then the Geo suffix rule (:func:`redact_secret_query_params`)."""
+
+    return redact_secret_query_params(redact_text(text))
+
+
 def redact_secret_query_params(text: str) -> str:
-    """Return ``text`` with the values of secret-looking query parameters replaced by ``***``.
+    """Geo addition: mask values of query parameters whose name ends in a secret suffix.
 
     The parameter name and every other parameter are kept. Names are percent-decoded and
     compared case-insensitively, as Starlette would read them.
@@ -64,7 +78,7 @@ def _is_secret_name(name: str) -> bool:
 
 def _redact_arg(value: object) -> object:
     if isinstance(value, str):
-        return redact_secret_query_params(value)
+        return redact_log_text(value)
     if value is None or isinstance(value, (bool, int, float)):
         return value
     # e.g. ``httpx.URL`` in httpx's request line. Only replace the object when masking changed
@@ -73,33 +87,44 @@ def _redact_arg(value: object) -> object:
         text = str(value)
     except Exception:
         return value
-    redacted = redact_secret_query_params(text)
+    redacted = redact_log_text(text)
     return value if redacted == text else redacted
 
 
 class SecretQueryParamFilter(logging.Filter):
-    """Mask secret query values in a record's message, arguments and traceback text.
+    """Mask a record's message, arguments and traceback text with :func:`redact_log_text`.
 
     The argument tuple keeps its shape: uvicorn's ``AccessFormatter`` unpacks it positionally.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = _redact_arg(record.msg)
         if isinstance(record.args, tuple):
             record.args = tuple(_redact_arg(arg) for arg in record.args)
         elif isinstance(record.args, Mapping):
             record.args = {key: _redact_arg(arg) for key, arg in record.args.items()}
+        msg = _redact_arg(record.msg)
+        if msg is not record.msg and record.args:
+            # 가림이 형식 문자열을 바꿨다(예: `token=%s` 자리표시자). 그대로 두면 형식화가 깨져
+            # 줄이 사라지고 logging이 원래 인자를 stderr에 찍는다. 원래 형식 문자열로 먼저
+            # 완성한 뒤 그 문장 전체를 가린다(`token=<값>`의 값은 인자만 봐서는 가릴 수 없다).
+            try:
+                msg = redact_log_text(str(record.msg) % record.args)
+            except (TypeError, ValueError, KeyError):
+                msg = record.msg
+            else:
+                record.args = ()
+        record.msg = msg
         if record.exc_info and not record.exc_text:
             # Formatter.format() reuses a cached exc_text, so the masked text is what is written.
             record.exc_text = logging.Formatter().formatException(record.exc_info)
         if record.exc_text:
-            masked = redact_secret_query_params(record.exc_text)
+            masked = redact_log_text(record.exc_text)
             if masked != record.exc_text:
                 record.exc_text = masked
                 # Formatters that rebuild the traceback from exc_info (JSON/rich) would undo it.
                 record.exc_info = None
         if record.stack_info:
-            record.stack_info = redact_secret_query_params(record.stack_info)
+            record.stack_info = redact_log_text(record.stack_info)
         return True
 
 
