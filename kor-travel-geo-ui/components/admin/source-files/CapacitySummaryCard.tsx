@@ -6,7 +6,7 @@ import { RetentionWarning } from "@/components/admin/source-files/RetentionWarni
 import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requestJson } from "@/lib/api";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import {
   sourceFilesPaths,
   type SourceCapacityUsage,

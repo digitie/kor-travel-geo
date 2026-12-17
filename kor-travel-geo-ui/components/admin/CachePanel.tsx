@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { MetricTile } from "@/components/admin/shared/MetricTile";
 import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { StatStrip } from "@/components/admin/shared/StatStrip";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -88,25 +88,26 @@ function CacheMetricTiles({
 }) {
   const exact = metrics?.exact === true;
   return (
-    <div className="grid three">
-      <MetricTile
-        hint={exact ? "캐시에 저장된 항목 수" : "캐시 항목 수 (DB 통계 추정)"}
-        label="entries"
-        loading={loading}
-        value={(metrics?.entries ?? 0).toLocaleString()}
-      />
-      <MetricTile
-        hint={exact ? "현재 항목의 적중 합계" : "통계 초기화 이후 적중 누적 (추정)"}
-        label="hits"
-        loading={loading}
-        value={(metrics?.hits ?? 0).toLocaleString()}
-      />
-      <MetricTile
-        hint="만료됐지만 아직 남아 있는 항목 수"
-        label="expired"
-        loading={loading}
-        value={(metrics?.expired ?? 0).toLocaleString()}
-      />
-    </div>
+    <StatStrip
+      ariaLabel="캐시 지표"
+      isLoading={loading}
+      items={[
+        {
+          label: "entries",
+          value: metrics?.entries,
+          caption: exact ? "캐시에 저장된 항목 수" : "캐시 항목 수 (DB 통계 추정)"
+        },
+        {
+          label: "hits",
+          value: metrics?.hits,
+          caption: exact ? "현재 항목의 적중 합계" : "통계 초기화 이후 적중 누적 (추정)"
+        },
+        {
+          label: "expired",
+          value: metrics?.expired,
+          caption: "만료됐지만 아직 남아 있는 항목 수"
+        }
+      ]}
+    />
   );
 }

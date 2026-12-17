@@ -8,7 +8,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import { getErrorMessage, requestJson, type TableStat } from "@/lib/api";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import { tableDescription } from "@/lib/table-descriptions";
 
 const columns: VirtualColumn<TableStat>[] = [

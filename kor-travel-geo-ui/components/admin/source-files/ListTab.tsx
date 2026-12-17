@@ -14,7 +14,7 @@ import { Panel } from "@/components/ui/Panel";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import { getErrorMessage, postJson, requestJson } from "@/lib/api";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import { toast } from "@/lib/toast";
 import {
   sourceFilesPaths,
