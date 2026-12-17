@@ -36,7 +36,6 @@ jobs:
         ["kor-travel-geo-ui/Dockerfile"]
 
   backend:
-    needs: psycopg-policy
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -45,6 +44,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          # pip cache keeps the GDAL binding wheel built from sdist (~30s per job) and downloads.
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            docker/constraints-shared-python.txt
       - name: Install GDAL system libraries
         timeout-minutes: 12
         env:
@@ -62,6 +66,10 @@ jobs:
           ruff check .
           mypy src/kortravelgeo scripts/export_openapi.py
           lint-imports
+      # Formerly the separate "OpenAPI drift" workflow; it reuses this job's install
+      # (same [api] extra + the image's constraints) instead of a second queued runner.
+      - name: OpenAPI drift
+        run: python scripts/export_openapi.py --check --output openapi.json
       - name: Test
         env:
           TMPDIR: /tmp
@@ -74,7 +82,6 @@ jobs:
   # round trip. They skip without KTG_TEST_PG_DSN, so this job provides one and then fails if
   # anything was skipped or too few tests were collected (a silent skip is not coverage).
   integration-postgis:
-    needs: psycopg-policy
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -96,6 +103,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            docker/constraints-shared-python.txt
+      - name: Throwaway CI database tuning (durability is not needed here)
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U postgres
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
       - name: Install GDAL, PostgreSQL 18 client tools, zstd
         timeout-minutes: 12
         env:
@@ -316,7 +334,6 @@ jobs:
   # resolve: the main lib, the Dagster package, and a real Postgres-backed Dagster instance
   # through the psycopg2 storage URL the image requires (dagster_postgres is psycopg2-only).
   dagster:
-    needs: psycopg-policy
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -334,6 +351,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            kor-travel-geo-dagster/pyproject.toml
+            kor-travel-geo-dagster/docker/constraints-dagster.txt
+      - name: Throwaway CI database tuning (durability is not needed here)
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U postgres
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
       - name: Install GDAL system libraries
         timeout-minutes: 12
         env:
@@ -394,7 +423,6 @@ jobs:
 
   frontend:
     if: github.event_name != 'workflow_dispatch'
-    needs: common-policy
     runs-on: ubuntu-latest
     defaults:
       run:

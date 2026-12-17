@@ -1660,7 +1660,7 @@ python scripts/export_openapi.py --output openapi.json
 python scripts/export_openapi.py --check --output openapi.json
 ```
 
-`.github/workflows/openapi.yml`은 PR마다 패키지를 `.[api]` extra로 설치한 뒤 `--check`를 실행한다. API DTO/라우터가 바뀌었는데 `openapi.json`이 갱신되지 않으면 CI가 실패한다. 프론트엔드는 본 파일을 받아 `gen:types`.
+`.github/workflows/ci.yml`의 `backend` job이 PR마다 `.[api,loaders,dev]`를 이미지와 같은 constraints로 설치한 뒤 `OpenAPI drift` 단계에서 `--check`를 실행한다(예전 별도 `openapi.yml` workflow를 흡수). API DTO/라우터가 바뀌었는데 `openapi.json`이 갱신되지 않으면 CI가 실패한다. 프론트엔드는 본 파일을 받아 `gen:types`.
 
 ## 13. 부록
 
