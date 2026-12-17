@@ -46,7 +46,7 @@ import {
   stagePhase,
   terminalJobState
 } from "@/lib/backup-workflow";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import { selectLiveStreamIds } from "@/lib/live-stream-budget";
 import { httpUrlSchema } from "@/lib/schemas";
 import { shortHash } from "@/lib/source-files";

@@ -6,8 +6,8 @@ import { useMemo, useState } from "react";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
-import { MetricTile } from "@/components/admin/shared/MetricTile";
 import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { StatStrip } from "@/components/admin/shared/StatStrip";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +36,8 @@ import {
   type FileInventoryPage,
   type FileInventorySourceDetail
 } from "@/lib/file-inventory";
-import { formatBytes, formatTimestamp } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
+import { formatTimestamp } from "@/lib/format";
 
 const KIND_OPTIONS = [
   { value: "all", label: "전체" },
@@ -152,17 +153,23 @@ export function FilesPanel() {
 
   return (
     <div className="grid gap-4">
-      <div className="grid gap-4 md:grid-cols-4">
-        <MetricTile label="전체 파일" value={summary?.total_count ?? 0} loading={isPending} />
-        <MetricTile label="사용 중" value={summary?.in_use_count ?? 0} loading={isPending} />
-        <MetricTile label="임시/정리 대상" value={summary?.temporary_count ?? 0} loading={isPending} />
-        <MetricTile
-          label="총 용량"
-          value={formatBytes(summary?.total_bytes)}
-          loading={isPending}
-          hint={summary?.open_issue_count ? `미해결 이슈 ${summary.open_issue_count}건` : undefined}
-        />
-      </div>
+      <StatStrip
+        ariaLabel="파일 요약"
+        framed
+        isLoading={isPending}
+        items={[
+          { label: "전체 파일", value: summary?.total_count },
+          { label: "사용 중", value: summary?.in_use_count },
+          { label: "임시/정리 대상", value: summary?.temporary_count },
+          {
+            label: "총 용량",
+            value: summary ? formatBytes(summary.total_bytes) : null,
+            caption: summary?.open_issue_count
+              ? `미해결 이슈 ${summary.open_issue_count}건`
+              : undefined
+          }
+        ]}
+      />
 
       <Panel
         title="파일 인벤토리"

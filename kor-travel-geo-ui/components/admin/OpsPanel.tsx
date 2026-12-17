@@ -31,7 +31,8 @@ import {
 } from "@/lib/api";
 import { useGeoOpsRequest } from "@/lib/ops/use-geo-ops-signal";
 import { fingerprintFailureNote, recentFingerprintsMissing, sameDataAsPrevious, validDataToken } from "@/lib/dataset-token";
-import { formatBytes, formatMs } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
+import { formatMs } from "@/lib/format";
 import { shortHash } from "@/lib/source-files";
 import { toast } from "@/lib/toast";
 

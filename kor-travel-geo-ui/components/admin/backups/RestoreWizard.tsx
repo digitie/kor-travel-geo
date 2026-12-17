@@ -37,7 +37,7 @@ import {
   requestJson
 } from "@/lib/api";
 import { DB_RESTORE_SHARED_INSTANCE_TEXT, dbLifecycleBlocked } from "@/lib/backup-workflow";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import { pgIdentifierSchema } from "@/lib/schemas";
 import { toast } from "@/lib/toast";
 

@@ -19,7 +19,7 @@ import { Field, FieldContent, FieldDescription, FieldTitle } from "@/components/
 import { Progress } from "@/components/ui/progress";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ApiError, getErrorMessage, postJson } from "@/lib/api";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@kor-travel/ui/ops";
 import { uploadSlotFile, type SlotUploadProgress } from "@/lib/multipart-upload";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
