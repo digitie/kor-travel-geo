@@ -7,4 +7,5 @@
 - 보안: `_admin_proxy_secret_matches`가 secret 미설정 시 항상 통과하던 것을 `KTG_ENVIRONMENT=production`에서는 거부하도록 바꿨다(AC-15). 기본은 `development`라 배포 env에 값을 넣기 전까지 운영 동작은 같다.
 - RustFS 비밀 키 힌트는 `kortravelcommon.settings.SecretStatus`를 써서 12자 미만이면 만들지 않는다.
 - 소유자 승인 예외(2026-12-17, kor-travel-common 기준과 다름): (1) RustFS 설정 저장과 공개 API 키 생성·폐기는 AC-12(설정·키 쓰기 = `admin`)와 달리 현재 Geo 역할 요구(`source_file_manager` 또는 `destructive_admin`, 즉 operator 상당)를 유지한다. (2) `KTG_ADMIN_SESSION_ROLES`가 없을 때의 기본 세션 역할은 AC-13(없으면 `admin`)과 달리 기존 Geo 기본값(`source_file_viewer,source_file_manager,rebuild_operator`, `destructive_admin` 없음)을 유지한다.
-- 다음: Common UI 1.5.0·Python 1.7.0 정식 릴리스 후 vendor tgz·lock·`common-artifacts.json`·Python 핀·CI common-ref를 교체하고, Manager compose에 `KTG_ENVIRONMENT=production` 전달을 더한다.
+- 릴리스 자산(Common 제작 커밋 `ddee2322`, 카탈로그 `36d305bf`)으로 vendor tgz·lock·`common-artifacts.json`·CI common-ref를 갱신 도구로 교체하고 Python 핀을 `py-v1.7.0` 커밋으로 바꿨다.
+- 다음: Manager compose에 `KTG_ENVIRONMENT=production` 전달을 더해야 운영에서 proxy secret fail-closed가 켜진다(별도 저장소).
