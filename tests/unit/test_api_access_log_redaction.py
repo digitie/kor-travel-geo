@@ -388,3 +388,15 @@ def test_filter_keeps_a_format_string_whose_placeholder_common_would_mask(
     message = record.getMessage()  # 자리표시자가 남아 있어야 형식화가 깨지지 않는다
     assert message.endswith(" user u")
     assert _SECRET not in message
+
+
+def test_filter_handles_mapping_args_whose_placeholder_common_would_mask(
+    restore_loggers: None,
+) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "token=%(t)s user %(u)s", (), None,
+    )
+    record.args = {"t": _SECRET, "u": "u"}
+    SecretQueryParamFilter().filter(record)
+    message = record.getMessage()
+    assert message == "token=[REDACTED] user u"
