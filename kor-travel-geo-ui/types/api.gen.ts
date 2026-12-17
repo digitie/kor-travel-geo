@@ -4504,6 +4504,67 @@ export interface components {
             result: "accepted" | "unchanged" | "blocked" | "unknown" | "rejected";
             target: components["schemas"]["OpsActionTarget"];
         };
+        /**
+         * OpsActionParam
+         * @description 동작 매개변수 하나의 명세(parity §3.1).
+         *
+         *     UI는 명세대로 그리고 서버는 같은 명세로 다시 검사한다.
+         *
+         *     - `when`: `{다른 매개변수 이름: [허용 값…]}`. 모두 맞을 때만 보이고 보낸다(숨은 값은 거절).
+         *     - `min`·`max`: integer·number 값 범위. `max_length`: text·textarea·cron·list 항목 길이.
+         *     - `max_items`: list 항목 수 상한. list는 줄바꿈·쉼표로 나눈 문자열 목록이다.
+         *     - `min_minute_step`: cron 분 필드 제한(단일 값 또는 `*\/N`, N ≥ 이 값).
+         */
+        OpsActionParam: {
+            /** Default */
+            default?: string | number | boolean | string[] | null;
+            /** Help */
+            help?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "textarea" | "integer" | "number" | "select" | "boolean" | "cron" | "list";
+            /** Label */
+            label: string;
+            /** Max */
+            max?: number | null;
+            /** Max Items */
+            max_items?: number | null;
+            /** Max Length */
+            max_length?: number | null;
+            /** Min */
+            min?: number | null;
+            /** Min Minute Step */
+            min_minute_step?: number | null;
+            /** Name */
+            name: string;
+            /** Options */
+            options?: components["schemas"]["OpsActionParamOption"][] | null;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+            /** When */
+            when?: {
+                [key: string]: string[];
+            } | null;
+        };
+        /**
+         * OpsActionParamOption
+         * @description select 선택지. `when`이 있으면 그 조건이 맞을 때만 보이고 허용된다(연쇄 선택).
+         */
+        OpsActionParamOption: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+            /** When */
+            when?: {
+                [key: string]: string[];
+            } | null;
+        };
         /** OpsActionTarget */
         OpsActionTarget: {
             /** Id */
@@ -4528,6 +4589,9 @@ export interface components {
         /**
          * OpsAllowedAction
          * @description 서버가 판정한 가능한 동작. `disabled_reason`이 있으면 보이되 비활성.
+         *
+         *     `target`이 있으면 UI는 행 대상 대신 이 대상으로 보낸다(예: 스케줄 행의 `job.launch` → job).
+         *     `params`가 있으면 UI가 확인 단계 안에 입력 칸을 그린다(parity §3.1).
          */
         OpsAllowedAction: {
             /** Action */
@@ -4543,6 +4607,9 @@ export interface components {
             dry_run: boolean;
             /** Label Key */
             label_key?: string | null;
+            /** Params */
+            params?: components["schemas"]["OpsActionParam"][] | null;
+            target?: components["schemas"]["OpsActionTarget"] | null;
             /**
              * Tier
              * @enum {integer}
@@ -4695,12 +4762,16 @@ export interface components {
         };
         /** OpsContainer */
         OpsContainer: {
+            /** Container Id */
+            container_id?: string | null;
             /** Cpu Pct */
             cpu_pct: number | null;
             /** Health */
             health: string | null;
             /** Host */
             host: string;
+            /** Image */
+            image?: string | null;
             /** Mem Bytes */
             mem_bytes: number | null;
             /** Mem Limit Bytes */
@@ -4716,6 +4787,8 @@ export interface components {
              * @default true
              */
             sampled: boolean;
+            /** Service */
+            service?: string | null;
             /**
              * Shared Network
              * @default false
@@ -4723,6 +4796,8 @@ export interface components {
             shared_network: boolean;
             /** State */
             state: string | null;
+            /** Status Text */
+            status_text?: string | null;
         };
         /** OpsDagsterCatalog */
         OpsDagsterCatalog: {
