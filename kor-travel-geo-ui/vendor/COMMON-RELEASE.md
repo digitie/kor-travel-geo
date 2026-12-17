@@ -1,3 +1,16 @@
+# Common 1.4.0(UI)·1.6.0(Python) 전환
+
+- 프런트 제작 커밋 da4e37ac580bafdf89514d05074ffb501c4d8f6b(Common 릴리스 `ui-v1.4.0`·`tokens-v1.4.0`·`toast-v1.4.0` 자산)
+- 카탈로그 51a7a81c6b850bc06d422c99635cc363eb4e93e0, CI 정책 51a7a81c6b850bc06d422c99635cc363eb4e93e0
+- Python 1.6.0 제작 커밋 51a7a81c6b850bc06d422c99635cc363eb4e93e0, 패키지 트리 de627eebadd14517894c25699878f86b531f956c
+- 제작본 상태 CANDIDATE_NOT_RELEASED
+- kor-travel-tokens-1.4.0.tgz SHA-256 bff7468418abcc12a6c20ccab257c387500f254a5155138340b824df128aef41
+- kor-travel-ui-1.4.0.tgz SHA-256 68ce2f25c8ff187f21f6a49c6613c5455daa77032f128b99da61362e74bb25e2
+- kor-travel-toast-1.4.0.tgz SHA-256 ea0d1692c1dd0c121d262ed254e99765b7f0b3e08edce909a4886623b4c7d72c
+- 쓰지 않던 옛 vendor tgz(ui 0.2.1·tokens 0.1.2·toast 0.1.1)는 삭제했다 — 출처 기록은 PROVENANCE.md에 남는다.
+
+## 이전 적용 기록
+
 # Common 1.3.0 전환
 
 - 프런트 제작 커밋 52fab28e32f3caa629ef3532165cb8e02c93fe7b
