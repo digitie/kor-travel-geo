@@ -7,8 +7,10 @@ from fastapi.testclient import TestClient
 
 from kortravelgeo.api.responses import register_exception_handlers
 from kortravelgeo.api.security import (
+    BASELINE_ROLE_GRANTS,
     KNOWN_ADMIN_ROLES,
     ROLE_DESTRUCTIVE_ADMIN,
+    ROLE_IMPLIES,
     ROLE_REBUILD_OPERATOR,
     ROLE_SCHEDULER,
     ROLE_SOURCE_FILE_MANAGER,
@@ -58,6 +60,10 @@ def test_admin_role_names_match_doc() -> None:
         "destructive_admin",
         # T-290 / ADR-066: least-privilege role for the Dagster scheduled-backup on-ramp.
         "scheduler",
+        # kor-travel-common ADR-024 기준 역할.
+        "viewer",
+        "operator",
+        "admin",
     }
     assert set(KNOWN_ADMIN_ROLES) == expected
     assert ROLE_SOURCE_FILE_VIEWER == "source_file_viewer"
@@ -229,3 +235,92 @@ def test_forbidden_error_is_403() -> None:
     err = ForbiddenError("nope")
     assert err.code == "E0403"
     assert err.http_status == 403
+
+
+# --- 공통 기준 역할 대응(kor-travel-common ADR-024 AC-10·AC-11) --------------------
+
+
+def test_baseline_roles_grant_geo_roles_for_existing_guards() -> None:
+    cases = {
+        "viewer": {"viewer", "source_file_viewer"},
+        "operator": {
+            "operator", "source_file_viewer", "source_file_manager", "rebuild_operator",
+        },
+        "admin": {
+            "admin", "source_file_viewer", "source_file_manager", "rebuild_operator",
+            "destructive_admin",
+        },
+    }
+    for presented, expected in cases.items():
+        ctx = _resolve(_TRUSTED, {"X-KTG-Actor": "ops", "X-KTG-Roles": presented})
+        assert ctx is not None
+        assert ctx.roles == frozenset(expected), presented
+    # 기준 역할 표는 scheduler·system을 주지 않는다.
+    assert not any({"scheduler", "system"} & grants for grants in BASELINE_ROLE_GRANTS.values())
+
+
+def test_baseline_admin_passes_destructive_guard_but_viewer_does_not() -> None:
+    destructive = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN))
+    app = _build_app()
+
+    @app.get("/destructive")
+    def destructive_route(ctx: RequestContext = destructive) -> dict[str, str]:
+        return {"actor": ctx.actor}
+
+    client = TestClient(app, client=(_TRUSTED, 5000))
+    ok = client.get("/destructive", headers={"X-KTG-Actor": "a", "X-KTG-Roles": "admin"})
+    assert ok.status_code == 200
+    for role in ("viewer", "operator"):
+        denied = client.get("/destructive", headers={"X-KTG-Actor": "a", "X-KTG-Roles": role})
+        assert denied.status_code == 403, role
+
+
+def test_geo_roles_map_to_baseline_without_widening_geo_roles() -> None:
+    assert ROLE_IMPLIES == {
+        "source_file_viewer": "viewer",
+        "source_file_manager": "operator",
+        "rebuild_operator": "operator",
+        "destructive_admin": "admin",
+    }
+    ctx = _resolve(_TRUSTED, {"X-KTG-Actor": "a", "X-KTG-Roles": "destructive_admin"})
+    assert ctx is not None
+    # 앱 역할에서 유도한 기준 역할은 다시 Geo 역할로 펼치지 않는다(기존 가드 의미 유지).
+    assert ctx.roles == frozenset({"destructive_admin"})
+    assert ctx.baseline_roles == frozenset({"viewer", "operator", "admin"})
+    viewer = _resolve(_TRUSTED, {"X-KTG-Actor": "a", "X-KTG-Roles": "source_file_viewer"})
+    assert viewer is not None and viewer.baseline_roles == frozenset({"viewer"})
+    scheduler = _resolve(_TRUSTED, {"X-KTG-Actor": "a", "X-KTG-Roles": "scheduler"})
+    assert scheduler is not None and scheduler.baseline_roles == frozenset()
+
+
+def test_unset_proxy_secret_is_fail_closed_only_in_production() -> None:
+    headers = {"X-KTG-Actor": "alice", "X-KTG-Roles": "source_file_viewer"}
+    for environment, trusted in (
+        ("development", True), ("production", False), ("prod", False), (" Production ", False),
+    ):
+        settings = Settings(
+            _env_file=None,
+            admin_trusted_proxy_cidrs="10.0.0.0/8",
+            geoip_gate_mode="off",
+            environment=environment,
+        )
+        ctx = resolve_request_context(  # type: ignore[arg-type]
+            _FakeRequest(_TRUSTED, headers), settings
+        )
+        assert (ctx is not None) is trusted, environment
+    # 운영에서도 공유 비밀을 설정하고 맞게 보내면 통과한다.
+    production = Settings(
+        _env_file=None,
+        admin_trusted_proxy_cidrs="10.0.0.0/8",
+        geoip_gate_mode="off",
+        environment="production",
+        admin_proxy_secret="proxy-secret",
+    )
+    with_secret = {**headers, "X-KTG-Admin-Proxy-Secret": "proxy-secret"}
+    ctx = resolve_request_context(  # type: ignore[arg-type]
+        _FakeRequest(_TRUSTED, with_secret), production
+    )
+    assert ctx is not None
+    assert resolve_request_context(  # type: ignore[arg-type]
+        _FakeRequest(_TRUSTED, headers), production
+    ) is None

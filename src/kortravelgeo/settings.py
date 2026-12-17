@@ -97,6 +97,9 @@ class Settings(BaseSettings):
         tuple[IPv4Network | IPv6Network, ...], NoDecode
     ] = ()
     admin_proxy_secret: SecretStr | None = None
+    #: 실행 환경. ``production``(또는 ``prod``)이면 ``admin_proxy_secret``이 없을 때 관리 요청을
+    #: 신뢰하지 않는다(fail-closed, kor-travel-common AC-15). 기본은 개발 환경이다.
+    environment: str = "development"
 
     juso_api_key: SecretStr | None = None
     juso_search_url: str = "https://business.juso.go.kr/addrlink/addrLinkApi.do"
@@ -486,6 +489,11 @@ class Settings(BaseSettings):
             return None
         text = str(value).strip()
         return Path(text) if text else None
+
+    @property
+    def is_production(self) -> bool:
+        """``KTG_ENVIRONMENT``가 운영(``production``·``prod``)인가."""
+        return self.environment.strip().lower() in {"production", "prod"}
 
 
 _settings: Settings | None = None
