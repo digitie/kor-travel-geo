@@ -2,7 +2,7 @@
 
 # 공통 UI vendor 출처
 
-## 현재 정본 — integration-12-review (2026-11-17)
+## 과거 정본 — integration-12-review (2026-11-17, ui 0.2.1·tokens 0.1.2·toast 0.1.1 tgz는 삭제됨)
 
 common #58(`97f8ed98360518e7afc96e89a5b45a6a478ac955`)이 동결한 `frontend-artifacts.json`의 tgz·원장을
 그대로 소비한다. `../common-artifacts.json`은 그 정본의 byte 사본이다. 동일 버전의 bytes를 바꾸거나 독립 pack을
