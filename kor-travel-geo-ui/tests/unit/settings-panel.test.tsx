@@ -81,7 +81,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(api.savePublicApiKeyForRequests).toHaveBeenCalledWith("ktg_live_secret_value_0001");
 
     fireEvent.click(screen.getByRole("button", { name: "운영 연동 키 폐기" }));
-    fireEvent.click(await screen.findByRole("button", { name: "폐기", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "폐기" }));
 
     await waitFor(() => expect(document.querySelector('[data-slot="public-api-key-value"]')).toBeNull());
     expect(api.deleteJson).toHaveBeenCalledWith("/admin/public-api-keys/key-1");
@@ -108,7 +108,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     );
     const row = await screen.findByText("운영 연동");
     const panel = row.closest<HTMLElement>('[data-slot="public-api-key-panel"]')!;
-    expect(within(panel).getByRole("button", { name: "랜덤 생성" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(panel).getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
     expect(within(panel).queryByRole("button", { name: "운영 연동 키 폐기" })).toBeNull();
     expect(within(panel).getByText(/필요 역할: source_file_manager \(원천 파일 관리\)/)).toBeInTheDocument();
     expect(within(panel).getByText(/현재 세션에는 이 역할이 없습니다/)).toBeInTheDocument();
