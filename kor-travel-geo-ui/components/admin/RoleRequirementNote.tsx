@@ -25,7 +25,7 @@ export function RoleRequirementNote({ roles, note }: { roles: string[]; note?: s
       {unknown ? (
         <span className="role-note-extra" data-slot="role-note-missing">
           {" "}
-          · 현재 세션 역할을 확인할 수 없습니다. 운영자가 {ADMIN_SESSION_ROLES_ENV} 값을 고쳐야 실행할 수 있습니다.
+          · 현재 세션 역할을 확인할 수 없습니다. 운영자가 {ADMIN_SESSION_ROLES_ENV} 설정을 확인해야 실행할 수 있습니다.
         </span>
       ) : null}
       {missing ? (

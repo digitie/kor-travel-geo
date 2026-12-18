@@ -26,7 +26,7 @@
 
 - Python은 `py-v1.8.1`(제작 커밋 `ca529b50`), npm은 UI·tokens·toast 1.6.1 release asset(SHA-256·SRI가 카탈로그 #264와 같음), 정책 검사 기준은 카탈로그 병합 커밋 `16147592`로 옮겼다(Common `tools/update_frontend_artifacts.py`). 지도는 `vworld-map-web`·`vworld-map-core` 1.1.0 그대로.
 - 메뉴: 앱 전용 그룹 이름 `원천·적재 도구`(`extensionsLabel`).
-- 역할 fail-closed(AC-17): `/admin/*` 실행 값의 세션 역할을 client에서 `useAdminRoles`(Geo 역할을 `appRoles`로)로 다시 읽고, 형식이 틀리면 역할 `null` + `AdminRolesNotice`(다시 시도 = 문서 다시 받기). `sessionHasAnyRole`은 `hasAdminRole`로 판정한다. 공개 API 키 쓰기는 역할을 모르면 잠근다(예전에는 열어 뒀다). 세션 역할 환경변수가 틀리면 rail 계정 표시는 `권한 확인 불가`. 형식 오류 `onIssue` 앱 지표는 Geo UI에 클라이언트 사건 지표가 없어 두지 않았다(공용 `console.warn`만).
+- 역할 fail-closed(AC-17): `/admin/*` 실행 값의 세션 역할을 client에서 `useAdminRoles`(Geo 역할을 `appRoles`로)로 다시 읽고, 형식이 틀리면 역할 `null` + `AdminRolesNotice`(다시 시도 = 문서 다시 받기). 환경변수 오류(서버 값 `null`)는 재시도로 고쳐지지 않으므로 공용 안내 없이 필요 역할 안내가 이유를 알린다(리뷰 반영, 이중 alert 해소). `sessionHasAnyRole`은 `hasAdminRole`로 판정한다. 공개 API 키 쓰기는 역할을 모르면 잠근다(예전에는 열어 뒀다). 세션 역할 환경변수가 틀리면 rail 계정 표시는 `권한 확인 불가`. 형식 오류 `onIssue` 앱 지표는 Geo UI에 클라이언트 사건 지표가 없어 두지 않았다(공용 `console.warn`만).
 - 백업 artifact 목록을 공용 `BackupHistoryTable`로(consumers §13: 토큰 extra 열, 상태·보존 값 영어 그대로, 크기 1000 단위, 만료 날짜 10자). 파일명 검색·`n / total`은 앱이 그린다.
 - 동작 변화 4건 판정:
   - (a) 로그인 감사 2초 상한 — 유지(근거). 실패 시도는 공용 가드가 메모리 제한에 먼저 기록하고, DB 기준 확인이 750ms 상한 fail-open이라 API가 그만큼 느리면 이전에도 메모리 제한만 남았다. 상한은 로그인이 감사 API에 무기한 묶이던 것만 없앤다. 놓친 기록은 분류만 `console.warn`으로 남기게 했다.

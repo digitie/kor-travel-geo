@@ -17,7 +17,7 @@
 
 ## Unreleased — Common Python 1.8.1·UI 1.6.1 채택
 
-Python은 Common `py-v1.8.1`, 관리 UI는 UI·tokens·toast 1.6.1 release asset으로 고정했다. 관리 UI는 세션 역할을 공용 parser로 다시 읽어 형식이 틀리면 최소 권한과 다시 시도 안내를 보이고(계정 표시는 `권한 확인 불가`), 역할을 모르면 공개 API 키 쓰기를 잠근다. 앱 전용 메뉴 그룹 이름은 `원천·적재 도구`다. 백업 artifact 목록은 공용 `BackupHistoryTable`이다(열·영어 상태 값 그대로, 정렬 가능). 로그인 감사 기록이 남지 않으면(2초 상한 포함) UI 로그에 분류만 경고로 남긴다.
+Python은 Common `py-v1.8.1`, 관리 UI는 UI·tokens·toast 1.6.1 release asset으로 고정했다. 관리 UI는 세션 역할을 공용 parser로 다시 읽어 형식이 틀리면 최소 권한과 다시 시도 안내를 보이고, 세션 역할 환경변수가 틀리면(다시 받아도 고쳐지지 않음) 필요 역할 안내에 그 이유를 보인다(계정 표시는 `권한 확인 불가`), 역할을 모르면 공개 API 키 쓰기를 잠근다. 앱 전용 메뉴 그룹 이름은 `원천·적재 도구`다. 백업 artifact 목록은 공용 `BackupHistoryTable`이다(열·영어 상태 값 그대로, 정렬 가능). 로그인 감사 기록이 남지 않으면(2초 상한 포함) UI 로그에 분류만 경고로 남긴다.
 
 ## Unreleased — Common Python 1.8.0 후속 채택
 
