@@ -13,7 +13,7 @@
 
 ## Unreleased — 역할 형식 오류 지표·감사 경고 줄 상한
 
-관리 UI가 세션 역할 형식 오류를 `ktg_ui_admin_roles_issues_total{issue}`로 센다(라벨은 오류 종류 닫힌 목록 하나, 프로세스당 분당 30건 상한, 넘친 보고는 `ktg_ui_admin_roles_issue_reports_dropped_total`). 로그인 감사 기록 확인 실패 경고는 분당 처음 보는 조합 3줄과 생략 요약 1줄까지만 남긴다.
+관리 UI가 세션 역할 형식 오류를 본 문서 수를 `ktg_ui_admin_roles_issues_total{issue}`로 센다(라벨은 오류 종류 닫힌 목록 하나, 60초마다 세션당 5건·프로세스당 30건 상한, 넘친 보고는 `ktg_ui_admin_roles_issue_reports_dropped_total`). 정상 운영에서는 0이어야 하며 0이 아니면 역할 목록 불일치 결함이다. 로그인 감사 기록 확인 실패 경고는 60초마다 사건·원인 조합별 첫 줄과 조합별 생략 건수 요약 1줄만 남긴다.
 
 ## Unreleased — Common 공용 웹 계층·가림·advisory lock 채택
 

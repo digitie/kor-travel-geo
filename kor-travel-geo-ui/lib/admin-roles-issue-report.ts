@@ -24,6 +24,10 @@ export function reportAdminRolesIssue(event: AdminRolesIssueEvent): void {
     ) {
       return;
     }
+  } catch {
+    // 일부 브라우저는 안전 목록 밖 Blob 형식의 beacon을 예외로 거절한다. 아래 fetch로 넘어간다.
+  }
+  try {
     void fetch(ADMIN_ROLES_ISSUE_ENDPOINT, {
       method: "POST",
       body: payload,

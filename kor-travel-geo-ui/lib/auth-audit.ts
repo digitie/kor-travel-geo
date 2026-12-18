@@ -59,12 +59,18 @@ const sendToGeoApi: AuthAuditSend = createHttpAuthAuditSink({
  * 사용자명·IP·헤더는 남기지 않는다).
  *
  * 감사 API가 멈춘 채 로그인 시도가 몰려도 경고 줄이 끝없이 쌓이지 않게 60초마다 묶는다: 창 안에서 처음 보는
- * 사건·원인 조합은 3개까지 바로 남기고, 나머지는 창이 끝날 때 "N건 생략" 한 줄로 남긴다(창당 최대 4줄).
+ * 사건·원인 조합은 바로 남기고(성공 로그인의 감사 누락이 실패 시도에 가려지지 않는다), 같은 조합의 반복은 창이 끝날 때
+ * 조합별 생략 건수를 담은 한 줄로 남긴다. 조합 공간은 사건 2 × 결과 3 × 원인 분류 몇 개라 창당 줄 수가 묶인다
+ * (안전판: 조합 16개 + 요약 1줄).
  */
 const warnAuditUnconfirmed = createRateLimitedLog({
   log: (line) => console.warn(line),
-  summary: (suppressed, windowMs) =>
-    `[geo-ui] auth audit write unconfirmed: ${suppressed} more suppressed in the last ${windowMs / 1000}s`
+  summary: (suppressed, windowMs, perKey) => {
+    const detail = [...perKey].map(([key, count]) => `${key} x${count}`).join(", ");
+    return `[geo-ui] auth audit write unconfirmed: ${suppressed} more suppressed in the last ${windowMs / 1000}s${
+      detail ? ` (${detail})` : ""
+    }`;
+  }
 });
 
 const recordAudit = createAuthAuditRecorder({

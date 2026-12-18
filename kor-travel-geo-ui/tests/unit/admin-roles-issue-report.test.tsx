@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAdminRolesWarningsForTest } from "@kor-travel/ui/admin-identity";
@@ -40,6 +41,16 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
     expect(await beaconBodies(sendBeacon)).toEqual([{ issues: ["not-array"] }, { issues: ["unknown-role"] }]);
   });
 
+  it("sendBeacon이 예외를 던져도 fetch로 보낸다", () => {
+    sendBeacon.mockImplementation(() => {
+      throw new TypeError("blob type not allowed");
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    reportAdminRolesIssue({ status: "malformed", issues: ["missing"], dropped: 0 });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("sendBeacon이 거절하면 같은 본문을 fetch로 보낸다", async () => {
     sendBeacon.mockReturnValue(false);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
@@ -58,8 +69,14 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
       sessionRolesError: null,
       opsLiveUrl: ""
     };
-    const { rerender } = render(<AdminRuntimeProvider value={value}>{null}</AdminRuntimeProvider>);
-    rerender(<AdminRuntimeProvider value={{ ...value }}>{null}</AdminRuntimeProvider>);
+    // StrictMode의 effect 두 번 실행과 화면 이동(다시 mount)이 보고를 늘리지 않는다.
+    const first = render(
+      <StrictMode>
+        <AdminRuntimeProvider value={value}>{null}</AdminRuntimeProvider>
+      </StrictMode>
+    );
+    first.unmount();
+    render(<AdminRuntimeProvider value={{ ...value, sessionRoles: [...value.sessionRoles] }}>{null}</AdminRuntimeProvider>);
     const bodies = await beaconBodies(sendBeacon);
     expect(bodies).toEqual([{ issues: ["invalid-entry"] }]);
     expect(JSON.stringify(bodies)).not.toContain("source_file_viewer");

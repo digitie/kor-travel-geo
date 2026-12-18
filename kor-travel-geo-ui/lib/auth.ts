@@ -177,10 +177,15 @@ export function expiredSessionCookieOptions(request: RequestLike | null = null) 
  * 프록시의 x-forwarded-proto·host 포함) 또는 `KTG_UI_PUBLIC_ORIGINS`와 같으면 허용한다.
  * `Sec-Fetch-Site: cross-site`는 공용 판정이 항상 거절한다.
  */
-export function requestHasSameOrigin(request: RequestLike, env: Env = process.env): boolean {
+export function requestHasSameOrigin(
+  request: RequestLike,
+  env: Env = process.env,
+  { requireOrigin = false }: { requireOrigin?: boolean } = {}
+): boolean {
   return isSameOriginRequest(request, {
     publicOrigins: parseOriginList(env[PUBLIC_ORIGINS_ENV]),
-    allowMissingOrigin: true,
+    // 브라우저는 POST에 Origin을 항상 붙인다. 브라우저만 부르는 경로는 `requireOrigin`으로 Origin 없는 요청을 거절한다.
+    allowMissingOrigin: !requireOrigin,
     trustForwardedHeaders: true
   });
 }
