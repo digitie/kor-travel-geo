@@ -242,8 +242,8 @@ function toPublicApiKeyRow(item: PublicApiKeySummary): PublicApiKeyRow {
  */
 function PublicApiKeysSection() {
   const { sessionRoles } = useAdminRuntime();
-  // 세션 역할을 모르면(레이아웃 밖 렌더·시험) 막지 않는다. 권한 판정은 API가 한다.
-  const canEdit = sessionRoles === null || sessionHasAnyRole(sessionRoles, PUBLIC_API_KEY_MANAGER_ROLES);
+  // 세션 역할을 모르거나 형식이 틀리면 쓰기를 잠근다(AC-17 fail-closed). 권한 판정은 API가 한다.
+  const canEdit = sessionHasAnyRole(sessionRoles, PUBLIC_API_KEY_MANAGER_ROLES);
   const [keys, setKeys] = useState<PublicApiKeySummary[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

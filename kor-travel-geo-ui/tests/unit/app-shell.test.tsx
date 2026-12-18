@@ -127,6 +127,16 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(identity.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("세션 역할 설정을 읽지 못하면 계정 표시는 권한 확인 불가다(AC-17)", () => {
+    pathname.current = "/admin";
+    render(
+      <AppShell logsAndMetrics={false} identity={{ name: "ops-admin", roles: [], rolesStatus: "malformed" }}>
+        <p>본문</p>
+      </AppShell>
+    );
+    expect(screen.getAllByTestId("geo-admin-identity")[0]).toHaveTextContent("권한 확인 불가");
+  });
+
   it("세션 정보가 없으면 계정 표시는 권한 없음이다", () => {
     renderShell();
     expect(screen.getAllByTestId("geo-admin-identity")[0]).toHaveTextContent("권한 없음");

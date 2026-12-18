@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
-import { AdminRuntimeProvider } from "@/lib/admin-runtime";
+import { AdminRuntimeProvider, useAdminRuntime } from "@/lib/admin-runtime";
 import {
   AdminSessionRolesError,
   DEFAULT_ADMIN_SESSION_ROLES,
@@ -73,6 +73,15 @@ describe("KTG_ADMIN_SESSION_ROLES", () => {
     expect(sessionHasAnyRole(["rebuild_operator"], ["rebuild_operator", "destructive_admin"])).toBe(true);
     expect(sessionHasAnyRole(["rebuild_operator"], ["destructive_admin"])).toBe(false);
   });
+
+  it("역할 값 형식이 틀리면 권한 없음이다(공용 hasAdminRole, AC-17)", () => {
+    expect(sessionHasAnyRole(null, ["source_file_viewer"])).toBe(false);
+    expect(sessionHasAnyRole(undefined, ["source_file_viewer"])).toBe(false);
+    expect(sessionHasAnyRole("source_file_viewer" as unknown as string[], ["source_file_viewer"])).toBe(false);
+    expect(sessionHasAnyRole([1, "source_file_viewer"] as unknown as string[], ["source_file_viewer"])).toBe(false);
+    // 응답 본문 모양의 객체는 parser 결과가 아니므로 권한을 주지 않는다.
+    expect(sessionHasAnyRole({ roles: ["source_file_viewer"] }, ["source_file_viewer"])).toBe(false);
+  });
 });
 
 describe("RoleRequirementNote 세션 역할 안내", () => {
@@ -127,5 +136,52 @@ describe("공통 기준 역할(kor-travel-common ADR-024)", () => {
       { key: "source_file_manager", label: "원천 파일 관리" }
     ]);
     expect(sessionIdentityRoles([])).toEqual([]);
+  });
+});
+
+function RuntimeProbe() {
+  const { sessionRoles, rolesStatus } = useAdminRuntime();
+  return <output data-testid="runtime-probe">{`${rolesStatus}:${sessionRoles === null ? "null" : sessionRoles.join(",")}`}</output>;
+}
+
+describe("AdminRuntimeProvider 역할 해석(useAdminRoles, AC-17)", () => {
+  it("정상 세션 역할은 그대로 쓰고 안내를 띄우지 않는다", () => {
+    render(
+      <AdminRuntimeProvider value={{ sessionRoles: ["rebuild_operator", "source_file_viewer"], sessionRolesError: null, opsLiveUrl: "" }}>
+        <RuntimeProbe />
+      </AdminRuntimeProvider>
+    );
+    expect(screen.getByTestId("runtime-probe")).toHaveTextContent("ok:rebuild_operator,source_file_viewer");
+    expect(screen.queryByTestId("geo-admin-roles-notice")).toBeNull();
+  });
+
+  it("세션 역할 설정을 읽지 못하면 최소 권한(null)과 다시 시도 안내를 보인다", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    render(
+      <AdminRuntimeProvider value={{ sessionRoles: null, sessionRolesError: "bad roles", opsLiveUrl: "" }}>
+        <RuntimeProbe />
+      </AdminRuntimeProvider>
+    );
+    expect(screen.getByTestId("runtime-probe")).toHaveTextContent("malformed:null");
+    expect(screen.getByTestId("geo-admin-roles-notice")).toHaveAttribute("role", "alert");
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeInTheDocument();
+    warn.mockRestore();
+  });
+
+  it("모르는 역할 문자열은 권한으로 받지 않는다", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    render(
+      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer", "superuser"], sessionRolesError: null, opsLiveUrl: "" }}>
+        <RuntimeProbe />
+      </AdminRuntimeProvider>
+    );
+    expect(screen.getByTestId("runtime-probe")).toHaveTextContent("partial:source_file_viewer");
+    expect(screen.queryByTestId("geo-admin-roles-notice")).toBeNull();
+    warn.mockRestore();
+  });
+
+  it("레이아웃 밖에서는 역할을 모른다(pending, null)", () => {
+    render(<RuntimeProbe />);
+    expect(screen.getByTestId("runtime-probe")).toHaveTextContent("pending:null");
   });
 });

@@ -4,7 +4,7 @@ import { Archive, AlertTriangle, ChevronDown, Download, FileText, Trash2, XCircl
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { HotSwapTab } from "@/components/admin/backups/HotSwapTab";
 import { JobProgress } from "@/components/admin/backups/JobProgress";
-import { inventoryTone, nestedRecord } from "@/components/admin/backups/manifest-utils";
+import { nestedRecord } from "@/components/admin/backups/manifest-utils";
 import { ManifestViewer } from "@/components/admin/backups/ManifestViewer";
 import { RestoreReconcilePanel } from "@/components/admin/backups/RestoreReconcilePanel";
 import { RestoreWizard } from "@/components/admin/backups/RestoreWizard";
@@ -14,6 +14,13 @@ import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDial
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { NumberField } from "@/components/admin/shared/NumberField";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
+import {
+  type BackupExtraColumn,
+  type BackupHeaderLabels,
+  BackupHistoryTable,
+  type BackupStateLabel
+} from "@kor-travel/ui/backup-restore";
+import type { BackupHistoryRow } from "@kor-travel/ui/backup-restore-model";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +40,7 @@ import {
   BackupArtifact,
   type DbLifecycleCapabilities,
   LoadJobStatus,
+  type OpsArtifact,
   getErrorMessage,
   postJson,
   requestJson
@@ -46,7 +54,6 @@ import {
   stagePhase,
   terminalJobState
 } from "@/lib/backup-workflow";
-import { formatBytes } from "@kor-travel/ui/ops";
 import { selectLiveStreamIds } from "@/lib/live-stream-budget";
 import { httpUrlSchema } from "@/lib/schemas";
 import { shortHash } from "@/lib/source-files";
@@ -690,6 +697,64 @@ function BackupJobsPanel({
   );
 }
 
+/** 공용 `BackupHistoryTable` 행. 동작 칸·manifest 보기가 원본 artifact를 받도록 원본을 싣는다. */
+type GeoBackupRow = BackupHistoryRow & { raw: BackupArtifact };
+
+/** 표시 순서(consumers.md §13 Geo 행). 동작 열은 `renderActions`가 늘 마지막에 둔다. */
+const BACKUP_COLUMNS = ["name", "state", "token", "profile", "size", "retention", "expires_at", "inventory"] as const;
+const BACKUP_HEADER_LABELS: BackupHeaderLabels = {
+  name: "file",
+  state: "state",
+  profile: "profile",
+  size: "size",
+  retention: "retention",
+  expires_at: "expires",
+  actions: "action"
+};
+// 지금처럼 상태·보존 등급 값을 영어 그대로 보인다(tone은 StatusBadge severityClass와 같다 — failed만 error).
+const BACKUP_STATE_LABELS_GEO: Readonly<Record<OpsArtifact["state"], BackupStateLabel>> = {
+  creating: { label: "creating", tone: "ok" },
+  available: { label: "available", tone: "ok" },
+  failed: { label: "failed", tone: "error" },
+  deleted: { label: "deleted", tone: "ok" },
+  expired: { label: "expired", tone: "ok" }
+};
+const BACKUP_RETENTION_LABELS_GEO = { default: "default", scheduled: "scheduled", pinned: "pinned" };
+const BACKUP_EXTRA_COLUMNS: readonly BackupExtraColumn<GeoBackupRow>[] = [
+  {
+    id: "token",
+    header: "백업 시점 토큰",
+    className: "font-mono text-xs",
+    cell: (row) => (row.raw.version_token ? <code>{shortHash(row.raw.version_token, 16)}</code> : "-")
+  }
+];
+
+function backupDate(iso: string): string {
+  return iso.slice(0, 10);
+}
+
+function backupProfile(artifact: BackupArtifact): string | null {
+  const profile = backupProfileLabel(nestedRecord(artifact.manifest, "backup")?.["profile"]);
+  return profile === "-" ? null : profile;
+}
+
+/** Geo artifact 카탈로그 행을 공용 이력 표 행으로. 역할은 고정값(열은 보이지 않는다). */
+function toBackupRow(artifact: BackupArtifact): GeoBackupRow {
+  return {
+    role: "geo",
+    backup_id: artifact.artifact_id,
+    display_name: artifact.display_name ?? null,
+    state: artifact.state,
+    profile: backupProfile(artifact),
+    size_bytes: artifact.size_bytes ?? null,
+    retention: artifact.retention_class ?? "default",
+    expires_at: artifact.expires_at ?? null,
+    created_at: artifact.created_at,
+    inventory: { ok: artifact.source_inventory_ok ?? null },
+    raw: artifact
+  };
+}
+
 function BackupArtifactsPanel({
   artifacts,
   onDeleteArtifact
@@ -698,128 +763,100 @@ function BackupArtifactsPanel({
   onDeleteArtifact: (artifactId: string) => Promise<void>;
 }) {
   const [viewing, setViewing] = useState<BackupArtifact | null>(null);
-  const columns: VirtualColumn<BackupArtifact>[] = [
-    {
-      key: "file",
-      header: "file",
-      width: "1.7fr",
-      sortValue: (a) => a.display_name ?? a.artifact_id,
-      cell: (a) => a.display_name ?? a.artifact_id
-    },
-    {
-      key: "state",
-      header: "state",
-      width: "0.8fr",
-      sortValue: (a) => a.state,
-      cell: (a) => <StatusBadge value={a.state} />
-    },
-    {
-      key: "token",
-      header: "백업 시점 토큰",
-      width: "1fr",
-      cell: (a) => (a.version_token ? <code>{shortHash(a.version_token, 16)}</code> : "-")
-    },
-    {
-      key: "profile",
-      header: "profile",
-      width: "0.9fr",
-      cell: (a) => backupProfileLabel(nestedRecord(a.manifest, "backup")?.["profile"])
-    },
-    {
-      key: "size",
-      header: "size",
-      width: "0.7fr",
-      sortValue: (a) => a.size_bytes ?? 0,
-      cell: (a) => formatBytes(a.size_bytes)
-    },
-    {
-      key: "retention",
-      header: "retention",
-      width: "0.9fr",
-      sortValue: (a) => a.retention_class ?? "default",
-      cell: (a) => a.retention_class ?? "default"
-    },
-    {
-      key: "expires",
-      header: "expires",
-      width: "0.9fr",
-      sortValue: (a) => a.expires_at ?? "",
-      cell: (a) => (a.expires_at ? a.expires_at.slice(0, 10) : "-")
-    },
-    {
-      key: "inv",
-      header: "인벤토리",
-      width: "0.8fr",
-      cell: (a) => {
-        const inv = inventoryTone(a.source_inventory_ok);
-        return <StatusBadge tone={inv.tone} value={inv.label} />;
-      }
-    },
-    {
-      key: "action",
-      header: "action",
-      width: "1fr",
-      cell: (a) => {
-        const href = backupDownloadHref(a.download_url);
-        return (
-          <div className="toolbar-inline">
-            <Button
-              aria-label="manifest 보기"
-              onClick={() => setViewing(a)}
-              size="icon-sm"
-              title="manifest 보기"
-              type="button"
-              variant="outline"
-            >
-              <FileText aria-hidden="true" size={16} />
-            </Button>
-            {href && (
-              <Button asChild size="icon-sm" variant="outline">
-                <a aria-label="다운로드" href={href} title="다운로드">
-                  <Download aria-hidden="true" size={16} />
-                </a>
-              </Button>
-            )}
-            <ConfirmActionDialog
-              confirmLabel="삭제"
-              description={
-                <>
-                  백업본 <strong>{a.display_name ?? a.artifact_id}</strong>을(를) 영구
-                  삭제합니다. 되돌릴 수 없습니다.
-                </>
-              }
-              onConfirm={() => onDeleteArtifact(a.artifact_id)}
-              title="백업본 삭제"
-              trigger={
-                <Button
-                  aria-label="삭제"
-                  size="icon-sm"
-                  title="삭제"
-                  type="button"
-                  variant="outline"
-                >
-                  <Trash2 aria-hidden="true" size={16} />
-                </Button>
-              }
-            />
-          </div>
-        );
-      }
-    }
-  ];
+  const [query, setQuery] = useState("");
+  const rows = useMemo(() => artifacts.map(toBackupRow), [artifacts]);
+  // 파일명 검색과 `n / total`은 공용 표 밖에서 앱이 그린다(consumers.md §13).
+  const filtered = useMemo(() => {
+    const needle = query.toLowerCase();
+    return needle ? rows.filter((row) => (row.display_name ?? row.backup_id).toLowerCase().includes(needle)) : rows;
+  }, [rows, query]);
   return (
     <Panel title="Backup Artifacts">
-      <VirtualTable
-        as="table"
+      <div className="vtable-toolbar">
+        <Input
+          aria-label="목록 검색"
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="파일명 검색"
+          value={query}
+        />
+        <div className="vtable-toolbar-end">
+          <span className="vtable-count">
+            {filtered.length} / {rows.length}
+          </span>
+        </div>
+      </div>
+      <BackupHistoryTable<GeoBackupRow>
         caption="백업 artifact 목록"
-        columns={columns}
-        emptyHint="백업본이 없습니다."
-        getSearchText={(a) => a.display_name ?? a.artifact_id}
-        rowKey={(a) => a.artifact_id}
-        rows={artifacts}
-        searchPlaceholder="파일명 검색"
+        columns={BACKUP_COLUMNS}
+        emptyText="백업본이 없습니다."
+        extraColumns={BACKUP_EXTRA_COLUMNS}
+        formatDate={backupDate}
+        getRowTestId={(row) => `backup-row-${row.backup_id}`}
+        headerLabels={BACKUP_HEADER_LABELS}
+        items={filtered}
+        placeholder="-"
+        renderActions={(row) => (
+          <BackupArtifactActions
+            artifact={row.raw}
+            onDeleteArtifact={onDeleteArtifact}
+            onView={setViewing}
+          />
+        )}
+        retentionLabels={BACKUP_RETENTION_LABELS_GEO}
+        sizeBase={1000}
+        sortable
+        stateLabels={BACKUP_STATE_LABELS_GEO}
       />
       {viewing ? <ManifestViewer artifact={viewing} onClose={() => setViewing(null)} /> : null}
     </Panel>
+  );
+}
+
+function BackupArtifactActions({
+  artifact: a,
+  onDeleteArtifact,
+  onView
+}: {
+  artifact: BackupArtifact;
+  onDeleteArtifact: (artifactId: string) => Promise<void>;
+  onView: (artifact: BackupArtifact) => void;
+}) {
+  const href = backupDownloadHref(a.download_url);
+  return (
+    <div className="toolbar-inline">
+      <Button
+        aria-label="manifest 보기"
+        onClick={() => onView(a)}
+        size="icon-sm"
+        title="manifest 보기"
+        type="button"
+        variant="outline"
+      >
+        <FileText aria-hidden="true" size={16} />
+      </Button>
+      {href && (
+        <Button asChild size="icon-sm" variant="outline">
+          <a aria-label="다운로드" href={href} title="다운로드">
+            <Download aria-hidden="true" size={16} />
+          </a>
+        </Button>
+      )}
+      <ConfirmActionDialog
+        confirmLabel="삭제"
+        description={
+          <>
+            백업본 <strong>{a.display_name ?? a.artifact_id}</strong>을(를) 영구
+            삭제합니다. 되돌릴 수 없습니다.
+          </>
+        }
+        onConfirm={() => onDeleteArtifact(a.artifact_id)}
+        title="백업본 삭제"
+        trigger={
+          <Button aria-label="삭제" size="icon-sm" title="삭제" type="button" variant="outline">
+            <Trash2 aria-hidden="true" size={16} />
+          </Button>
+        }
+      />
+    </div>
   );
 }

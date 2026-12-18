@@ -144,6 +144,28 @@ describe("admin auth", () => {
     expect(await loginGuard.attempt(other, async () => "ok" as const)).toEqual({ outcome: "ok" });
   });
 
+  it("신뢰 proxy 0개(기본)에서는 한 버킷을 나눠 동시 시도만 1초 재시도로 돌리고, 끝나면 바로 다음 시도를 받는다", async () => {
+    // 근거: 공용 가드는 버킷마다 검증을 하나씩만 진행한다(한도 직전 버킷에 동시 요청을 몰아 확인을 함께 통과하는
+    // 우회 차단). Geo는 직접 노출(0 hop)이면 위조 가능한 XFF를 버리므로 모든 로그인이 `untrusted` 버킷 하나다.
+    // 그래서 앞 시도가 검증 중일 때 겹친 시도만 429(Retry-After 1)이고, 앞 시도가 끝나면 다음 시도는 정상이다 —
+    // 같은 버킷의 실패 5회 제한(10분)이 이미 더 강한 잠금이라 동시 제한이 새 잠금 수단을 만들지 않는다.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
+    const bucket = loginBucket({ headers: new Headers({ "x-forwarded-for": "198.51.100.9" }) }, {});
+    expect(bucket).toBe("untrusted");
+    let release!: () => void;
+    const first = loginGuard.attempt(bucket, () => new Promise<"ok">((resolve) => {
+      release = () => resolve("ok");
+    }));
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(await loginGuard.attempt(bucket, async () => "ok" as const)).toEqual({
+      outcome: "limited",
+      retryAfterSeconds: 1
+    });
+    release();
+    expect(await first).toEqual({ outcome: "ok" });
+    expect(await loginGuard.attempt(bucket, async () => "ok" as const)).toEqual({ outcome: "ok" });
+  });
+
   it("audit 로그 기반 durable 로그인 제한을 적용한다", async () => {
     const now = 1_800_000_000_000;
     const clientIp = "203.0.113.42";

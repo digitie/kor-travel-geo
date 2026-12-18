@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { AdminIdentity, type AdminIdentityRole } from "@kor-travel/ui/admin-identity";
+import { AdminIdentity, type AdminIdentityRole, type AdminRolesStatus } from "@kor-travel/ui/admin-identity";
 import { buildAdminMenu, type AdminSystemMenuItem } from "@kor-travel/ui/admin-menu";
 import { AppMenu, type AppMenuGroup, type AppMenuLinkItem, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { AdminBrandLink, AdminLogoutButton, AdminShell } from "@kor-travel/ui/admin-shell";
@@ -150,6 +150,8 @@ const VIEWER_MENU = COMMON_MENU_GROUPS.map(group => ({
 export interface AppShellIdentity {
   name: string;
   roles: readonly AdminIdentityRole[];
+  /** 세션 역할 설정을 읽지 못했으면 `malformed` — 역할 칸이 "권한 없음" 대신 "권한 확인 불가"다(AC-17). */
+  rolesStatus?: AdminRolesStatus;
 }
 
 export function AppShell({
@@ -216,6 +218,7 @@ export function AppShell({
             collapsed={collapsed}
             name={identity?.name}
             roles={identity?.roles ?? []}
+            rolesStatus={identity?.rolesStatus}
             testId="geo-admin-identity"
           />
           <AdminLogoutButton collapsed={collapsed} onLogout={logout} />

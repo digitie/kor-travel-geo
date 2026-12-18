@@ -1,3 +1,5 @@
+import { hasAdminRole, type AdminRolesInput } from "@kor-travel/ui/admin-identity";
+
 /**
  * T-226: admin role labels + required-role guidance for danger actions.
  *
@@ -115,10 +117,13 @@ export function resolveAdminSessionRoles(
   return [...roles];
 }
 
-/** 세션 역할이 필요한 역할 중 하나라도 갖는가(화면 안내용 — 권한 판정은 API가 한다). */
-export function sessionHasAnyRole(sessionRoles: readonly string[], required: readonly string[]): boolean {
-  const held = new Set(sessionRoles);
-  return required.some((role) => held.has(role));
+/**
+ * 세션 역할이 필요한 역할 중 하나라도 갖는가(화면 안내·쓰기 버튼용 — 권한 판정은 API가 한다).
+ * 공용 `hasAdminRole`(AC-17)로 판정한다: 역할 값이 배열이 아니거나 형식이 틀리면 권한 없음이고, 기준 역할은
+ * 위계(`admin` ⊇ `operator` ⊇ `viewer`)를, Geo 역할은 정확히 일치를 본다.
+ */
+export function sessionHasAnyRole(sessionRoles: AdminRolesInput, required: readonly string[]): boolean {
+  return required.some((role) => hasAdminRole(sessionRoles, role));
 }
 
 /** API ops_scopes는 같은 역할 집합에 ops:logs와 ops:metrics를 함께 부여한다. */
