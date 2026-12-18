@@ -461,7 +461,7 @@ jobs:
         run: npm run test
       - name: Frontend production build
         run: npm run build
-      - name: Check AdminShell and log console in Chromium and Firefox
+      - name: Check AdminShell, log console and settings in Chromium and Firefox
         timeout-minutes: 8
         run: |
           node_modules/.bin/playwright install --with-deps chromium firefox
