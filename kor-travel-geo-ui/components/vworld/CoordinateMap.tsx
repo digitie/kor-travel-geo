@@ -120,27 +120,25 @@ function LoadedCoordinateMap({
   const tiles = useRef<MapTileState | null>(null);
   const loadedOnceRef = useRef(false);
   const [notice, setNotice] = useState<MapNotice | null>(null);
-  const resetNotice = useCallback(() => {
-    tiles.current = null;
-    setNotice(null);
-  }, []);
   // 지연 안내의 다시 시도: 이전 시도의 타일 누적·겹침 안내를 지우고 지도를 새로 마운트한다.
   const retryMap = useCallback(() => {
     loadedOnceRef.current = false;
-    resetNotice();
+    tiles.current = null;
+    setNotice(null);
     retry();
-  }, [resetNotice, retry]);
+  }, [retry]);
   // 엔진 실패 판이 지도 자리를 덮으면 이전 겹침 안내(타일 지연·인증)는 지운다 — 판이 둘 겹치지 않게.
   // 엔진 오류는 원본 메시지·주소에 VWorld 키가 경로 조각으로 들어갈 수 있어 코드만 남긴다.
+  // (타일 누적은 다음 load가 handleLoad에서 비운다.)
   const mapStatusFallback = useMemo(
     () =>
       createMapStatusFallback({
         onFailure: ({ code }) => {
-          resetNotice();
+          setNotice(null);
           console.error("[VWorldMap] 지도를 표시할 수 없습니다", { code });
         }
       }),
-    [resetNotice]
+    []
   );
   const mapBounds = useMemo(
     () => boundsFromBBox(bbox, point) ?? boundsFromGeoJson(geometry?.geojson, point),
