@@ -81,11 +81,16 @@ describe("createRateLimitedLog", () => {
 
   it("요약 타이머가 창을 닫으므로 그 직후 호출은 새 창의 첫 발생이다(요약이 두 번 나가지 않는다)", () => {
     const { lines, log } = make();
+    const start = Date.now();
     log("a", "A");
     log("a", "A1");
+    // 타이머가 벽시계보다 1ms 먼저 도는 경우: 타이머가 창을 닫지 않으면 아래 호출은 같은 창의 반복으로 생략되고
+    // 두 번째 요약이 생긴다.
     vi.advanceTimersByTime(60_000);
+    vi.setSystemTime(start + 59_999);
     expect(lines).toEqual(["A", "suppressed 1 in 60000 [a=1]"]);
     log("a", "A2");
+    vi.runOnlyPendingTimers();
     expect(lines).toEqual(["A", "suppressed 1 in 60000 [a=1]", "A2"]);
   });
 

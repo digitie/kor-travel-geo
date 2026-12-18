@@ -13,7 +13,8 @@ import { readBoundedJsonObject } from "@kor-travel/ui/admin-request";
  *
  * 넘침 방지: 창(기본 60초)마다 세션 하나가 받아들여지는 보고 수(기본 5)와 프로세스 전체 보고 수(기본 30)에 상한을
  * 둔다. 넘친 보고는 라벨 없는 dropped 카운터로만 센다(응답은 똑같이 204라 브라우저는 모른다). 세션 키는 쿠키 값의
- * 해시 앞부분만 프로세스 메모리에 창 동안 둔다(기본 256개, 넘으면 새 세션 보고는 dropped).
+ * 해시 앞부분만 프로세스 메모리에 창 동안 둔다. 받아들인 보고의 세션만 넣으므로 기본값에서는 프로세스 상한(30)이 먼저
+ * 걸리고, 세션 수 상한(기본 256)은 상한을 키울 때를 위한 안전판이다.
  */
 export const ADMIN_ROLES_ISSUE_KINDS: readonly AdminRolesIssue[] = [
   "missing",

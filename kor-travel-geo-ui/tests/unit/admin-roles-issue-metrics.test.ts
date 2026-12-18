@@ -144,6 +144,8 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
   });
 
   it("route는 다른 사이트 요청을 403으로 막고 같은 출처 보고를 scrape에 싣는다", async () => {
+    const forbidden = 'ktg_ui_http_requests_total{method="POST",route="/api/metrics/admin-roles-issues",status_code="403"}';
+    const forbiddenBefore = sample(await GET().text(), forbidden) ?? 0;
     const crossSite = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://evil.example", "sec-fetch-site": "cross-site" },
@@ -162,8 +164,6 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
     const text = await GET().text();
     expect(sample(text, 'ktg_ui_admin_roles_issues_total{issue="too-many"}')).toBe(1);
     expect(text).toContain("# HELP ktg_ui_http_requests_total");
-    expect(
-      sample(text, 'ktg_ui_http_requests_total{method="POST",route="/api/metrics/admin-roles-issues",status_code="403"}')
-    ).toBe(4);
+    expect(sample(text, forbidden)).toBe(forbiddenBefore + 1);
   });
 });
