@@ -11,6 +11,10 @@
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.
 
+## Unreleased — 역할 형식 오류 지표·감사 경고 줄 상한
+
+관리 UI가 세션 역할 형식 오류를 본 문서 수를 `ktg_ui_admin_roles_issues_total{issue}`로 센다(라벨은 오류 종류 닫힌 목록 하나, 60초마다 세션당 5건·프로세스당 30건 상한, 넘친 보고는 `ktg_ui_admin_roles_issue_reports_dropped_total`). 정상 운영에서는 0이어야 하며 0이 아니면 역할 목록 불일치 결함이다. 로그인 감사 기록 확인 실패 경고는 60초마다 사건·원인 조합별 첫 줄과 조합별 생략 건수 요약 1줄만 남긴다.
+
 ## Unreleased — Common 공용 웹 계층·가림·advisory lock 채택
 
 공개 API의 동시성 입장 제한·대한민국 IP 게이트·결과 캐시·느린 요청 표본과 로그 가림, 배타 advisory lock을 Common 구현으로 바꿨다. 설정 이름·지표 이름·VWorld 오류 봉투는 같다. 입장 자리는 응답 본문 전송이 끝날 때까지 쥔다. 신뢰 proxy 바로 왼쪽의 `X-Forwarded-For` 값을 해석할 수 없으면 GeoIP 게이트가 `invalid_client_ip`로 거절한다(예전에는 건너뛰고 client가 적은 값이나 proxy 자신의 사설 IP로 판정해 통과시킬 수 있었다). WebSocket 거절도 `geoip.denied` 감사에 남는다. 느린 요청 표본(`ops.slow_observability_samples`)에 SQL 수·시간·pool 대기·CPU가 함께 남는다(결과 캐시 적재를 기다린 요청은 `result_cache_load: 1` — SQL 값은 요청 자체의 몫만이다). Common의 느린 요청 WARNING 줄은 끈다.

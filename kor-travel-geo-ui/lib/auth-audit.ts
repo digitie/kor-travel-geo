@@ -4,6 +4,7 @@ import {
   createHttpAuthAuditSink,
   type AuthAuditSend
 } from "@kor-travel/ui/admin-auth-audit";
+import { createRateLimitedLog } from "@/lib/rate-limited-log";
 import { trustedClientIp } from "@/lib/request-ip";
 
 const INTERNAL_BASE = process.env.KTG_API_INTERNAL_URL ?? "http://localhost:12501";
@@ -56,11 +57,27 @@ const sendToGeoApi: AuthAuditSend = createHttpAuthAuditSink({
  * (2) API 전체가 느리면 DB 기준 확인(750ms 상한, fail-open)이 이미 빠져 이전에도 메모리 제한만 남았다. 상한은
  * 로그인이 감사 API에 무기한 묶이던 것을 없앤다. 확인하지 못한 기록은 아래 경고로 남긴다(사건 종류·원인 분류만,
  * 사용자명·IP·헤더는 남기지 않는다).
+ *
+ * 감사 API가 멈춘 채 로그인 시도가 몰려도 경고 줄이 끝없이 쌓이지 않게 60초마다 묶는다: 창 안에서 처음 보는
+ * 사건·원인 조합은 바로 남기고(성공 로그인의 감사 누락이 실패 시도에 가려지지 않는다), 같은 조합의 반복은 창이 끝날 때
+ * 조합별 생략 건수를 담은 한 줄로 남긴다. 조합 공간은 사건 2 × 결과 3 × 원인 분류 몇 개라 창당 줄 수가 묶인다
+ * (안전판: 조합 16개 + 요약 1줄).
  */
+const warnAuditUnconfirmed = createRateLimitedLog({
+  log: (line) => console.warn(line),
+  summary: (suppressed, windowMs, perKey) => {
+    const detail = [...perKey].map(([key, count]) => `${key} x${count}`).join(", ");
+    return `[geo-ui] auth audit write unconfirmed: ${suppressed} more suppressed in the last ${windowMs / 1000}s${
+      detail ? ` (${detail})` : ""
+    }`;
+  }
+});
+
 const recordAudit = createAuthAuditRecorder({
   send: sendToGeoApi,
   onFailure: (event, cause) => {
-    console.warn(`[geo-ui] auth audit write unconfirmed: ${event.eventType}/${event.outcome} (${cause})`);
+    const key = `${event.eventType}/${event.outcome} (${cause})`;
+    warnAuditUnconfirmed(key, `[geo-ui] auth audit write unconfirmed: ${key}`);
   }
 });
 

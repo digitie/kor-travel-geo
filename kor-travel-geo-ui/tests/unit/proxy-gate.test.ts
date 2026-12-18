@@ -39,4 +39,13 @@ describe("Next request auth gate", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(requestHasValidSession).toHaveBeenCalledOnce();
   });
+
+  it("keeps the admin roles issue report path behind the session gate", async () => {
+    requestHasValidSession.mockClear();
+
+    const response = await proxy(makeRequest("/api/metrics/admin-roles-issues"));
+
+    expect(response.status).toBe(401);
+    expect(requestHasValidSession).toHaveBeenCalledOnce();
+  });
 });
