@@ -171,7 +171,10 @@ export interface AdminNavGroup {
 
 const extensions: AdminPageKey[] = ["sourceFiles", "opsHistory", "opsLoadLogs", "cache"];
 const byPath = new Map(Object.values(ADMIN_PAGES).map(page => [page.path, page.key]));
+// 앱 전용 링크 그룹(id `ops-extensions`) 이름. 원천 파일·운영 이력·적재 로그·캐시를 모은다(ui 1.6.1 `extensionsLabel`).
+export const GEO_EXTENSIONS_LABEL = "원천·적재 도구";
 const opsGroups = opsMenuGroups({
+  extensionsLabel: GEO_EXTENSIONS_LABEL,
   capabilities: ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"],
   routes: OPS_PATHS,
   extensions: extensions.map(id => {
@@ -187,7 +190,7 @@ export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: 
 >;
 
 /**
- * 공통 메뉴 순서(kor-travel-common AC-1): 홈 → 앱 도메인 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템.
+ * 공통 메뉴 순서(kor-travel-common AC-1): 홈 → 앱 도메인 → 수집 파이프라인 → 모니터링 → 앱 전용 그룹(원천·적재 도구) → 시스템.
  * 관리 홈·레일·서랍이 함께 사용한다. 홈과 조회·진단(시스템 끝)은 AppShell이 더한다.
  */
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [

@@ -91,7 +91,7 @@ function systemItem(key: AdminPageKey): AdminSystemMenuItem {
 
 /**
  * 메뉴 그룹의 단일 정본. 공통 순서(kor-travel-common AC-1)는 `buildAdminMenu`가 강제한다:
- * 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템(파일 관리·백업·설정, 끝에 조회·진단).
+ * 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 원천·적재 도구 → 시스템(파일 관리·백업·설정, 끝에 조회·진단).
  */
 const COMMON_MENU_GROUPS: AppMenuGroup[] = buildAdminMenu({
   home: [pageItem("home")],

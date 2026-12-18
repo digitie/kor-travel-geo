@@ -52,7 +52,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(screen.queryByRole("link", { name: "API 호출" })).toBeNull();
     expect(screen.queryByRole("link", { name: "로그·요청 타임라인" })).toBeNull();
     expect(screen.getByRole("link", { name: "테이블 통계" })).toHaveAttribute("href", "/admin/tables");
-    expect(screen.getAllByText("앱 확장 칸")).toHaveLength(2);
+    expect(screen.getAllByText("원천·적재 도구")).toHaveLength(2);
   });
 
   it.each([
@@ -85,7 +85,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(current).toHaveAttribute("href", "/admin/ops/logs");
   });
 
-  it("공통 메뉴 순서(홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템, 조회·진단은 맨 끝)로 렌더한다", () => {
+  it("공통 메뉴 순서(홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 원천·적재 도구 → 시스템, 조회·진단은 맨 끝)로 렌더한다", () => {
     renderShell();
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     const links = within(nav).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
@@ -97,7 +97,7 @@ describe("AppShell — Common AdminShell 연결", () => {
       ADMIN_NAV_GROUPS.flatMap((group) => group.keys.map((key) => ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title))
     );
     expect(ADMIN_NAV_GROUPS.map((group) => group.title)).toEqual([
-      "데이터 관리", "수집 파이프라인", "모니터링", "앱 확장 칸", "시스템"
+      "데이터 관리", "수집 파이프라인", "모니터링", "원천·적재 도구", "시스템"
     ]);
     // 시스템 그룹 표준 항목 이름과 순서(AC-3): 파일 관리 → 백업 → 설정 → (개발·진단 도구).
     expect(links.slice(-7, -4)).toEqual(["파일 관리", "백업", "설정"]);
@@ -132,7 +132,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(screen.getAllByTestId("geo-admin-identity")[0]).toHaveTextContent("권한 없음");
   });
 
-  it("운영 묶음은 공용 운영 콘솔 화면 뒤에 geo 앱 확장 칸을 두고 옛 Dagster·로그 메뉴는 없다", () => {
+  it("운영 묶음은 공용 운영 콘솔 화면 뒤에 geo 원천·적재 도구 그룹을 두고 옛 Dagster·로그 메뉴는 없다", () => {
     renderShell();
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     const links = within(nav).getAllByRole("link");
@@ -158,7 +158,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(hrefs).not.toContain("/admin/dagster");
     expect(hrefs).not.toContain("/admin/logs");
     expect(within(nav).getByText("수집 파이프라인")).toBeInTheDocument();
-    expect(within(nav).getByText("앱 확장 칸")).toBeInTheDocument();
+    expect(within(nav).getByText("원천·적재 도구")).toBeInTheDocument();
   });
 
   it("가장 긴 경로 일치 항목만 현재 페이지로 표시한다", () => {
