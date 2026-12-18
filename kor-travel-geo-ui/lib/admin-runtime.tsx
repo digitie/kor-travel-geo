@@ -3,6 +3,7 @@
 import { createContext, use, useMemo, type ReactNode } from "react";
 import type { AdminRolesStatus } from "@kor-travel/ui/admin-identity";
 import { AdminRolesNotice, useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
+import { reportAdminRolesIssue } from "@/lib/admin-roles-issue-report";
 import { KNOWN_ADMIN_ROLES } from "@/lib/roles";
 
 /**
@@ -43,7 +44,13 @@ function reloadIdentity() {
 
 export function AdminRuntimeProvider({ value, children }: { value: AdminRuntime; children: ReactNode }) {
   const body = useMemo(() => ({ roles: value.sessionRoles }), [value.sessionRoles]);
-  const parsed = useAdminRoles(body, { appRoles: GEO_APP_ROLES, pending: false });
+  // 형식 오류 종류만 UI 지표(`ktg_ui_admin_roles_issues_total{issue}`)로 보낸다. 서버가 환경변수를 거절한
+  // 경우(`null`)는 공용 안내와 같은 이유로 세지 않는다 — 그 원인은 `sessionRolesError`와 필요 역할 안내가 알린다.
+  const parsed = useAdminRoles(body, {
+    appRoles: GEO_APP_ROLES,
+    pending: false,
+    onIssue: value.sessionRoles !== null ? reportAdminRolesIssue : undefined
+  });
   const state = useMemo<AdminRuntimeState>(
     () => ({
       ...value,
