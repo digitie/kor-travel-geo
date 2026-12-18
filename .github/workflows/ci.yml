@@ -31,7 +31,8 @@ jobs:
         run: python3 scripts/check_fragment_policy.py "$BASE"
 
   # 경보 규칙 정본(`deploy/prometheus/alerts.yml`)을 운영 중앙 Prometheus와 같은 이미지(Manager compose
-  # `PROMETHEUS_IMAGE` 기본값 v2.53.1)의 promtool로 본다 — 구문 검사와 동작 시험.
+  # `PROMETHEUS_IMAGE` 기본값 v2.53.1)의 promtool로 본다 — 구문 검사와 동작 시험. Manager가 이미지를 올리면 여기도 함께
+  # 올린다(자동 결박 없음).
   prometheus-rules:
     runs-on: ubuntu-24.04
     permissions:

@@ -13,7 +13,7 @@
 
 ## Unreleased — 역할 형식 오류 경보
 
-경보 규칙 정본 `deploy/prometheus/alerts.yml`을 새로 두고 `GeoUiAdminRolesIssue`(관리 UI 역할 형식 오류 지표가 지난 1시간에 늘면 issue별로 바로, `warning`)를 넣었다. 평가는 n150 중앙 Prometheus이며 Manager의 규칙 사본으로 반영한다.
+경보 규칙 정본 `deploy/prometheus/alerts.yml`을 새로 두고 `GeoUiAdminRolesIssue`(관리 UI 역할 형식 오류 지표가 지난 1시간에 늘면 issue별로 바로, `warning`)와 그 짝 `GeoUiScrapeDown`(UI 지표 수집 5분 단절)을 넣었다. 평가는 n150 중앙 Prometheus이며 Manager의 규칙 사본으로 반영한다.
 
 ## Unreleased — 역할 형식 오류 지표·감사 경고 줄 상한
 

@@ -24,10 +24,22 @@ groups:
         annotations:
           summary: "Geo 관리 UI 세션 역할 형식 오류({{ $labels.issue }})"
           description: >-
-            지난 1시간에 관리 UI 문서 약 {{ $value | printf "%.0f" }}개가 세션 역할 형식 오류 `{{ $labels.issue }}`를 보았다.
-            UI 서버와 브라우저가 역할 목록을 다르게 읽는다는 뜻이다(계약 결함, AC-17) — 사용자는 최소 권한과 다시 시도 안내를 본다.
-            확인할 것: (1) odroid geo UI 이미지의 공용 `@kor-travel/ui` 버전이 서버·client 번들에서 같은지(배포 직후 옛 탭이 남았는지 포함),
-            (2) `/admin/*` 레이아웃이 내려 주는 `sessionRoles`(odroid `KTG_ADMIN_SESSION_ROLES`를 서버 `resolveAdminSessionRoles`가 거른 값)가
-            client parser가 아는 역할(공용 기준 역할 + `lib/roles.ts` `KNOWN_ADMIN_ROLES`)과 같은지(`unknown-role`·`too-many`),
-            형식이 맞는지(`missing`·`not-array`·`invalid-entry`), (3) UI 로그의 역할 경고와
-            `ktg_ui_admin_roles_issue_reports_dropped_total`(상한으로 버린 보고 수 — 실제 규모는 이보다 크다).
+            지난 1시간에 관리 UI 문서 약 {{ $value | printf "%.0f" }}개가 역할 형식 오류 `{{ $labels.issue }}`를 보았다.
+            UI 서버와 브라우저가 역할 목록을 다르게 읽는 계약 결함이다(AC-17, 사용자는 최소 권한).
+            확인: (1) UI 이미지의 `@kor-travel/ui` 버전·배포 직후 옛 탭,
+            (2) `KTG_ADMIN_SESSION_ROLES`와 `lib/roles.ts` `KNOWN_ADMIN_ROLES`가 client parser와 맞는지,
+            (3) UI 로그 역할 경고와 `ktg_ui_admin_roles_issue_reports_dropped_total`(버린 보고 수).
+            자세히는 docs/architecture/frontend-package.md A7.
+
+      # 위 규칙은 수집이 끊기면 조용히 아무것도 고르지 않는다(카운터를 0으로 미리 내보내도 수집될 때만 보인다).
+      # weather `KorTravelWeatherScrapeDown`과 같은 짝.
+      - alert: GeoUiScrapeDown
+        expr: up{job="kor-travel-geo-ui"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Geo 관리 UI 지표 수집 실패"
+          description: >-
+            n150 중앙 Prometheus가 {{ $labels.instance }}의 `/api/metrics`를 5분째 긁지 못했다 — 그동안 geo UI 경보(GeoUiAdminRolesIssue)는 울릴 수 없다.
+            odroid geo UI 컨테이너 상태와 n150→odroid 12505 연결을 확인한다.
