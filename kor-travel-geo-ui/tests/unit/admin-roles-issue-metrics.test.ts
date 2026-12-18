@@ -128,11 +128,12 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
   });
 
   it("route는 Origin이 없거나 다른 요청을 403으로 막는다", async () => {
-    for (const headers of [
+    const cases: Record<string, string>[] = [
       {},
       { origin: "https://evil.example" },
       { origin: "http://ui.test", "sec-fetch-site": "cross-site" }
-    ]) {
+    ];
+    for (const headers of cases) {
       const request = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
         method: "POST",
         headers: { "content-type": "application/json", ...headers },
