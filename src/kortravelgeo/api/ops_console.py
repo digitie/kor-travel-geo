@@ -70,7 +70,7 @@ from kortravelgeo.api.security import (
     resolve_request_context,
 )
 from kortravelgeo.infra.engine import make_async_engine
-from kortravelgeo.infra.geoip import _in_networks, _parse_ip
+from kortravelgeo.infra.geoip import in_networks, parse_ip
 from kortravelgeo.infra.ops_calllog import set_call_sink
 from kortravelgeo.infra.ops_console import (
     OPS_CONSOLE_BRIDGE_KEY,
@@ -376,8 +376,8 @@ def _trusted_peer(settings: Settings) -> Callable[[MutableMapping[str, Any]], bo
         client = scope.get("client")
         if not proxies or not client:
             return False
-        ip = _parse_ip(str(client[0]))
-        return ip is not None and _in_networks(ip, proxies)
+        ip = parse_ip(str(client[0]))
+        return ip is not None and in_networks(ip, proxies)
 
     return trusted
 

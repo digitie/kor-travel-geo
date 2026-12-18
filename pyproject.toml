@@ -38,11 +38,10 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common[ops] @ git+https://github.com/digitie/kor-travel-common.git@ddee2322418d5e71678e5dc9947d2cf1d15fc7d3#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[ops,web,geoip] @ git+https://github.com/digitie/kor-travel-common.git@ca529b50ebd9927924f54f7bb13b8f7bb27dd29f#subdirectory=packages/py/kor-travel-common",
   "fastapi==0.165.0",
   "uvicorn[standard]==0.54.0",
   "prometheus-client>=0.21",
-  "maxminddb>=2.6,<3",
 ]
 # loaders extra는 시스템 GDAL(libgdal-dev)에 의존한다.
 #   1) sudo apt install libgdal-dev gdal-bin

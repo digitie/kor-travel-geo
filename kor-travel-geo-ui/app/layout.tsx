@@ -31,17 +31,16 @@ function showLogsAndMetrics() {
 
 /**
  * rail 하단 AdminIdentity(계정·권한). 유효한 세션에서만 만든다 — 로그인 화면의 RSC payload에 관리자
- * 이름·역할을 싣지 않는다. 세션 역할 설정이 잘못되면 역할 없이(`권한 없음`) 보인다(요청은 프록시가 막는다).
+ * 이름·역할을 싣지 않는다. 세션 역할 설정이 잘못되면 역할 없이 `권한 확인 불가`로 보인다(요청은 프록시가 막는다).
  */
 async function sessionIdentity(): Promise<AppShellIdentity | undefined> {
   if (!(await sessionIsValidInNode())) return undefined;
-  let roles: string[] = [];
   try {
-    roles = resolveAdminSessionRoles();
+    return { name: adminUsernameFromEnv(), roles: sessionIdentityRoles(resolveAdminSessionRoles()), rolesStatus: "ok" };
   } catch (error) {
     if (!(error instanceof AdminSessionRolesError)) throw error;
+    return { name: adminUsernameFromEnv(), roles: [], rolesStatus: "malformed" };
   }
-  return { name: adminUsernameFromEnv(), roles: sessionIdentityRoles(roles) };
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

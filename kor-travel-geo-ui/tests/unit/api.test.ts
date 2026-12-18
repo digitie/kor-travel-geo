@@ -9,7 +9,6 @@ import {
   resultErrorMessage
 } from "@/lib/api";
 import {
-  buildProxyRequestInit,
   buildProxyTarget,
   filteredResponseHeaders,
   forwardedProxyHeaders,
@@ -167,27 +166,6 @@ describe("backendPath", () => {
 
     expect(headers.has("x-ktg-actor")).toBe(false);
     expect(headers.has("x-ktg-roles")).toBe(false);
-  });
-
-  it("프록시는 업로드 본문을 메모리 버퍼링 없이 스트림으로 전달한다", () => {
-    const body = new ReadableStream<Uint8Array>();
-    const init = buildProxyRequestInit("POST", new Headers(), body);
-
-    expect(init.body).toBe(body);
-    expect(init.duplex).toBe("half");
-
-    const getInit = buildProxyRequestInit("GET", new Headers(), body);
-    expect(getInit.body).toBeUndefined();
-    expect(getInit.duplex).toBeUndefined();
-  });
-
-  it("프록시는 클라이언트 abort signal을 upstream fetch로 전달한다", () => {
-    const controller = new AbortController();
-    const init = buildProxyRequestInit("GET", new Headers(), null, controller.signal);
-    expect(init.signal).toBe(controller.signal);
-
-    const withoutSignal = buildProxyRequestInit("GET", new Headers(), null);
-    expect(withoutSignal.signal).toBeUndefined();
   });
 });
 

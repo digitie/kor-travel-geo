@@ -55,6 +55,15 @@ beforeEach(() => {
   });
 });
 
+/** 키 관리 역할이 있는 관리 세션(레이아웃이 내려 주는 실행 값)으로 렌더한다. */
+function renderAsManager() {
+  return render(
+    <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], sessionRolesError: null, opsLiveUrl: "" }}>
+      <SettingsPanel />
+    </AdminRuntimeProvider>
+  );
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -65,7 +74,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     routeRequests();
     api.postJson.mockResolvedValue({ key: "ktg_live_secret_value_0001", item: { ...KEY } });
     api.deleteJson.mockResolvedValue({ ...KEY, state: "revoked", revoked_at: "2026-12-17T02:00:00+00:00" });
-    render(<SettingsPanel />);
+    renderAsManager();
     const panel = (await screen.findByText("발급한 공개 API 키가 없습니다.")).closest<HTMLElement>(
       '[data-slot="public-api-key-panel"]'
     )!;
@@ -94,7 +103,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
   it("빈 라벨은 이름 없는 키(null)로 보낸다", async () => {
     routeRequests();
     api.postJson.mockResolvedValue({ key: "ktg_live_secret_value_0002", item: { ...KEY, label: null } });
-    render(<SettingsPanel />);
+    renderAsManager();
     fireEvent.click(await screen.findByRole("button", { name: "랜덤 생성" }));
     await waitFor(() => expect(api.postJson).toHaveBeenCalledWith("/admin/public-api-keys", { label: null }));
   });
@@ -112,6 +121,15 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(within(panel).queryByRole("button", { name: "운영 연동 키 폐기" })).toBeNull();
     expect(within(panel).getByText(/필요 역할: source_file_manager \(원천 파일 관리\)/)).toBeInTheDocument();
     expect(within(panel).getByText(/현재 세션에는 이 역할이 없습니다/)).toBeInTheDocument();
+  });
+
+  it("세션 역할을 모르면(레이아웃 밖) 키 생성을 잠근다(AC-17 fail-closed)", async () => {
+    routeRequests();
+    render(<SettingsPanel />);
+    const panel = (await screen.findByText("발급한 공개 API 키가 없습니다.")).closest<HTMLElement>(
+      '[data-slot="public-api-key-panel"]'
+    )!;
+    expect(within(panel).getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
   });
 
   it("로그인·로그아웃 감사 기록을 합쳐 최신순 공용 로그인 기록으로 보인다", async () => {

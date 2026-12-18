@@ -18,7 +18,10 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ error: "INVALID_ORIGIN" }, { status: 403 });
   }
-  const revoked = await revokeSessionCookieValue(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const revoked = await revokeSessionCookieValue(
+    request.cookies.get(SESSION_COOKIE_NAME)?.value,
+    request
+  );
   if (revoked) {
     await recordAuthAuditEvent(request, {
       attemptedUsername: adminUsernameFromEnv(),

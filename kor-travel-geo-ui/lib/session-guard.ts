@@ -15,7 +15,8 @@ import { PATHNAME_HEADER } from "@/lib/session-headers";
  * streams a 200 carrying the redirect digest *and* the rendered payload, and on client-side
  * navigation Next skips already-matching segments so the layout never runs (issue #513).
  *
- * The revocation list is pinned to `globalThis` in `lib/auth.ts` — the bundler emits that
+ * The revocation list lives in `@kor-travel/ui/admin-session`'s memory store, keyed onto
+ * `globalThis` (`createMemoryRevocationStore({ key })` in `lib/auth.ts`) — the bundler emits that
  * module once per layer, so without pinning the pages would read a different (always empty)
  * map than the logout route and every revoked session would silently pass.
  *

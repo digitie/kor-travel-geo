@@ -15,6 +15,7 @@ from kortravelgeo.api.app import (
     ClientDisconnectCancellationMiddleware,
     _install_client_disconnect_cancellation,
     _install_performance_monitoring,
+    _install_request_timing,
     create_app,
 )
 from kortravelgeo.infra import metrics, slow_observability
@@ -191,7 +192,10 @@ async def test_performance_monitoring_uses_stable_route_label_for_unmatched_404(
 
 
 @pytest.mark.asyncio
-async def test_performance_monitoring_enqueues_slow_request_sample() -> None:
+async def test_request_timing_enqueues_slow_request_sample(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="kortravelcommon.web.timing")
     app = FastAPI()
 
     @app.get("/items/{item_id}")
@@ -205,7 +209,7 @@ async def test_performance_monitoring_enqueues_slow_request_sample() -> None:
         ops_slow_sample_min_interval_ms=0,
     )
     slow_observability.configure_slow_observability(settings)
-    _install_performance_monitoring(app, settings)
+    _install_request_timing(app)
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -219,7 +223,64 @@ async def test_performance_monitoring_enqueues_slow_request_sample() -> None:
     assert len(samples) == 1
     assert samples[0].sample_type == "api_request"
     assert samples[0].route == "/items/{item_id}"
+    # Common ServerTimingMiddleware cost breakdown rides along in the sample context.
+    assert samples[0].context["sql_count"] == 0
+    assert {"sql_ms", "pool_wait_ms", "cpu_ms"} <= set(samples[0].context)
     assert "서울특별시" not in str(slow_observability.sample_record(samples[0]))
+    # Common's own slow_request WARNING stays off: the root WARNING handler would copy every
+    # slow request into the ops-console log ledger.
+    assert not [r for r in caplog.records if r.name == "kortravelcommon.web.timing"]
+
+
+@pytest.mark.asyncio
+async def test_slow_request_sample_omits_sql_cost_of_detached_result_cache_load() -> None:
+    """Common ``ResultCache`` loads in an empty context, so the miss's SQL is not on the
+    request's timing. The sample flags it so ``sql_count`` reads as the request's own SQL only."""
+    from kortravelcommon.web import timing as request_timing
+
+    from kortravelgeo.infra.result_cache import MemoryResultCache
+
+    app = FastAPI()
+    cache = MemoryResultCache(1_000_000)
+
+    async def load() -> dict[str, Any]:
+        # The load runs detached: Common request timing is not visible here.
+        assert request_timing.current_timing() is None
+        await asyncio.sleep(0.002)
+        return {"status": "OK", "candidates": []}
+
+    @app.get("/v2/geocode")
+    async def geocode() -> dict[str, Any]:
+        payload, _ = await cache.get_or_load("k", load, service="geocode")
+        await asyncio.sleep(0.002)  # the hit must also cross the 1 ms threshold
+        return payload
+
+    settings = Settings(
+        ops_slow_samples_enabled=True,
+        api_slow_request_ms=1,
+        ops_slow_sample_min_interval_ms=0,
+    )
+    slow_observability.configure_slow_observability(settings)
+    _install_request_timing(app)
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            miss = await client.get("/v2/geocode")
+            miss_samples = slow_observability.pop_slow_samples_for_tests()
+            hit = await client.get("/v2/geocode")
+            hit_samples = slow_observability.pop_slow_samples_for_tests()
+    finally:
+        slow_observability.reset_slow_observability_for_tests()
+        await cache.aclose()
+
+    assert miss.status_code == hit.status_code == 200
+    assert len(miss_samples) == len(hit_samples) == 1
+    # The request's own SQL stays; the flag says the cache load's SQL is not in it.
+    assert miss_samples[0].context["result_cache_load"] == 1
+    assert {"sql_count", "sql_ms", "pool_wait_ms"} <= set(miss_samples[0].context)
+    # A hit runs no detached load: the request's own SQL cost is complete.
+    assert "result_cache_load" not in hit_samples[0].context
+    assert hit_samples[0].context["sql_count"] == 0
 
 
 @pytest.mark.asyncio
@@ -518,3 +579,44 @@ async def test_disconnect_after_response_complete_does_not_cancel_public_request
         if message["type"] == "http.response.body"
     )
     assert body == b"OK"
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "expected_status", "route", "expected_route"),
+    [
+        ("none", "CancelledError", 499, "/v2/geocode", "/v2/geocode"),
+        ("none", "RuntimeError", 500, "unmatched", "/<unmatched>"),
+        (503, "none", 503, "/v2/reverse", "/v2/reverse"),
+    ],
+)
+def test_slow_request_sample_maps_common_timing_sample(
+    status: int | str, error: str, expected_status: int, route: str, expected_route: str
+) -> None:
+    from datetime import UTC, datetime
+
+    from kortravelcommon.web.timing import RequestSample, RequestTiming
+
+    settings = Settings(
+        ops_slow_samples_enabled=True,
+        api_slow_request_ms=1,
+        ops_slow_sample_min_interval_ms=0,
+    )
+    slow_observability.configure_slow_observability(settings)
+    timing = RequestTiming()
+    timing.statements = 3
+    try:
+        app_module._record_slow_request_sample(
+            RequestSample(
+                route=route, method="GET", status=status, started_at=datetime.now(UTC),
+                duration_ms=12.0, cpu_ms=1.0, loop_cpu_ms=1.0, timing=timing, slow=True,
+                error=error, inflight_start=1, inflight_end=0,
+            )
+        )
+        samples = slow_observability.pop_slow_samples_for_tests()
+    finally:
+        slow_observability.reset_slow_observability_for_tests()
+
+    assert len(samples) == 1
+    assert samples[0].status_code == expected_status
+    assert samples[0].route == expected_route
+    assert samples[0].context["sql_count"] == 3

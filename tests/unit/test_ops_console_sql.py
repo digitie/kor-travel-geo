@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from kortravelcommon.ops.store import store_patch_sql
+from kortravelcommon.ops.store import store_patch_downgrade_sql, store_patch_sql
 from sqlalchemy import text
 
 from kortravelgeo.infra import ops_console_sql
@@ -111,6 +111,17 @@ def test_store_patch_matches_pinned_common() -> None:
         assert column in fresh, column
         assert any(column in statement for statement in module.PATCH_SQL), column
     assert "ops_action_target_idx" in fresh
+
+
+def test_store_patch_downgrade_matches_pinned_common() -> None:
+    # 0039 이전(0036)은 dev10 모양이라 Common 1.8.0 역연산이 정확하다.
+    # 운영자 확정 행이 있으면 거절한다.
+    module = _migration("0039_ops_action_resolution")
+    assert tuple(store_patch_downgrade_sql(ledger_config())) == module.DOWNGRADE_SQL
+    assert module.DOWNGRADE_SQL[0].startswith("LOCK TABLE ops.ops_action")
+    downgrade = module.DOWNGRADE_SQL
+    assert any("object_not_in_prerequisite_state" in statement for statement in downgrade)
+    assert all(not text(statement).compile().params for statement in module.DOWNGRADE_SQL)
 
 
 def test_ddl_has_the_ledger_and_store_objects() -> None:

@@ -23,7 +23,7 @@ from kortravelgeo.api.app import create_app
 from kortravelgeo.api.log_redaction import (
     SecretQueryParamFilter,
     install_log_redaction,
-    redact_secret_query_params,
+    redact_log_text,
 )
 
 if TYPE_CHECKING:
@@ -174,11 +174,11 @@ def _capture(logger_name: str, formatter: logging.Formatter) -> io.StringIO:
         "%6Bey", "k%65y", "api%5Fkey",
     ],
 )
-def test_redact_secret_query_params_masks_value_and_keeps_name(name: str) -> None:
+def test_redact_log_text_masks_value_and_keeps_name(name: str) -> None:
     text = f"/v2/geocode?address=seoul&{name}={_SECRET}&type=road"
 
     expected = f"/v2/geocode?address=seoul&{name}=[REDACTED]&type=road"
-    assert redact_secret_query_params(text) == expected
+    assert redact_log_text(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -188,11 +188,17 @@ def test_redact_secret_query_params_masks_value_and_keeps_name(name: str) -> Non
         (f"/v2/reverse?key={_SECRET}&key=again", "/v2/reverse?key=[REDACTED]&key=[REDACTED]"),
         (f"/x?a=1;token={_SECRET};b=2", "/x?a=1;token=[REDACTED];b=2"),
         (f"/x?key={_SECRET}%2B%2F%3D%3D&n=1", "/x?key=[REDACTED]&n=1"),
-        (f"/x?key={_SECRET}==#frag", "/x?key=[REDACTED]"),
+        # 조각(``#…``)은 HTTP 요청에 실리지 않는다. Common은 값만 가리고 조각을 남긴다.
+        (f"/x?key={_SECRET}==#frag", "/x?key=[REDACTED]#frag"),
         (f"/x?key=&apikey={_SECRET}", "/x?key=[REDACTED]&apikey=[REDACTED]"),
         # Starlette은 ``&``로만 나누므로 ``AB;CD``·탭 포함 값 전체가 키다. 꼬리를 남기지 않는다.
         (f"/x?key=AB;{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
+        # Common 1.8.0: 값 안 TAB 뒤 꼬리도 가린다(꼬리 바로 뒤에 ``&이름=``이 올 때만 — TAB 구분
+        # 로그 열은 남긴다). uvicorn은 공백 문자가 든 request-target을 거절하지만 다른 로그
+        # 경로(예: httpx 오류 메시지)에 대비한다.
         (f"/x?key=AB\t{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
+        # 보수 규칙: TAB 뒤에 ``&이름=``이 없으면 TAB 구분 로그 열로 보고 남긴다.
+        ("/x?key=AB\tnext-column", "/x?key=[REDACTED]\tnext-column"),
         (
             "Server error '500 Internal Server Error' for url "
             f"'https://example.invalid/download?serviceKey={_SECRET}&downloadKnd=1'",
@@ -201,8 +207,8 @@ def test_redact_secret_query_params_masks_value_and_keeps_name(name: str) -> Non
         ),
     ],
 )
-def test_redact_secret_query_params_examples(text: str, expected: str) -> None:
-    assert redact_secret_query_params(text) == expected
+def test_redact_log_text_examples(text: str, expected: str) -> None:
+    assert redact_log_text(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -214,8 +220,8 @@ def test_redact_secret_query_params_examples(text: str, expected: str) -> None:
         "keyword=only-a-fragment-without-separator",
     ],
 )
-def test_redact_secret_query_params_keeps_non_secret_text(text: str) -> None:
-    assert redact_secret_query_params(text) == text
+def test_redact_log_text_keeps_non_secret_text(text: str) -> None:
+    assert redact_log_text(text) == text
 
 
 def test_access_log_line_is_masked_through_uvicorn_formatter(restore_loggers: None) -> None:
@@ -366,8 +372,29 @@ def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
     masked = redact_log_text(line)
     assert _SECRET not in masked
     assert "client_key=[REDACTED]&x=1" in masked
-    # Bearer 토큰은 Geo 규칙에 없고 Common 규칙이 가린다.
+    # Bearer 토큰은 Common 규칙이 가린다.
     assert "Bearer [REDACTED]" in masked
+
+
+_ACTION_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (f"POST /v1/ops/actions/{_ACTION_ID}/cancel", "POST /v1/ops/actions/[REDACTED]/cancel"),
+        (f'idempotency-key: "{_ACTION_ID}"', 'idempotency-key: "[REDACTED]"'),
+        (f"action_id={_ACTION_ID}", "action_id=[REDACTED]"),
+    ],
+)
+def test_geo_log_masks_ops_action_ids_common_keeps(text: str, expected: str) -> None:
+    from kortravelcommon.ops.redaction import redact_text
+
+    from kortravelgeo.api.log_redaction import redact_geo_log
+
+    # Common은 `Idempotency-Key`·조작 UUID를 가리지 않는다 — Geo `extra_value_patterns`.
+    assert _ACTION_ID in redact_text(text)
+    assert redact_geo_log(text) == expected
 
 
 def test_filter_masks_with_common_rules(restore_loggers: None) -> None:

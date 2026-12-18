@@ -1,38 +1,13 @@
 "use client";
 
+import { createWebVitalsBeacon } from "@kor-travel/ui/web-vitals-beacon";
 import { useReportWebVitals } from "next/web-vitals";
 
+// 모듈 최상위에서 한 번 만든다 — useReportWebVitals는 콜백이 바뀌면 다시 구독하고 이전 구독을 풀지 않는다.
+// 기본 제외 경로 /login(세션 없는 화면의 401 소음, issue #515)과 보고 시점 location.pathname 읽기는 공용 콜백이 한다.
+const reportWebVital = createWebVitalsBeacon();
+
 export function WebVitalsReporter() {
-  useReportWebVitals((metric) => {
-    // /api/metrics/* requires a session; beaconing from the unauthenticated login page only
-    // produced 401 console noise (issue #515).
-    //
-    // Read from `location` rather than `usePathname()`: useReportWebVitals re-subscribes
-    // whenever the callback identity changes and never unsubscribes, so a hook that re-renders
-    // this component would stack duplicate subscriptions, each holding a stale pathname. This
-    // also keeps the gate and the reported `route` reading the same value.
-    if (window.location.pathname === "/login") {
-      return;
-    }
-    const payload = JSON.stringify({
-      name: metric.name,
-      rating: metric.rating,
-      value: metric.value,
-      route: window.location.pathname
-    });
-    if (navigator.sendBeacon) {
-      navigator.sendBeacon(
-        "/api/metrics/web-vitals",
-        new Blob([payload], { type: "application/json" })
-      );
-      return;
-    }
-    void fetch("/api/metrics/web-vitals", {
-      method: "POST",
-      body: payload,
-      headers: { "content-type": "application/json" },
-      keepalive: true
-    });
-  });
+  useReportWebVitals(reportWebVital);
   return null;
 }

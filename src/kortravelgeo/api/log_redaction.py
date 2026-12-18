@@ -12,35 +12,34 @@ message embeds the provider URL with ``serviceKey``/``confmKey``) and in httpx's
 for the shipped ``uvicorn kortravelgeo.api.app:app`` start command.
 
 The rules are Common's (``kortravelcommon.ops.redaction`` — the same set the ops console applies
-before storing a log row), plus one Geo addition Common does not have: any query parameter whose
-name *ends* in ``key``/``token``/``secret``/``password``/``passwd`` (Common matches ``key`` only
-exactly and ``…key`` only for known provider names such as ``serviceKey``/``confmKey``).
-Apps may add rules but never remove them (Common ops-console design §10).
+before storing a log row) through one app :class:`~kortravelcommon.ops.redaction.Redactor` with two
+Geo additions Common does not have by default (apps may add rules but never remove them, Common
+ops-console design §10):
+
+* ``extra_query_suffixes=["key"]`` — any query parameter whose name *ends* in ``key``
+  (``job_key``, ``api_key`` ...). ``token``/``secret``/``password``/``passwd`` already match
+  Common's substring rule, and the ``;``-separated second pass is Common's.
+* an ``extra_value_patterns`` rule masking ops action UUIDs (``/ops/actions/<uuid>``,
+  ``action_id=<uuid>``, ``idempotency-key: <uuid>``). Common deliberately keeps ``Idempotency-Key``.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Mapping
-from urllib.parse import unquote_plus
 
-from kortravelcommon.ops.redaction import default_redactor, redact_text
+from kortravelcommon.ops.redaction import Redactor
 
-MASK = default_redactor().replacement
+# 풀 대기 초과 등의 기존 메시지에 경로 또는 키로 남은 운영 조작 멱등 UUID도 가린다.
+_ACTION_KEY_PATTERN = (
+    r"""(?i)(/ops/actions/|(?:action_id|idempotency-key)["']?\s*[:=]\s*["']?)[0-9a-f-]{36}"""
+)
 
-# Normalised (lower-case, ``-``/``_`` removed) parameter names ending in one of these are
-# secret: key, apikey/api_key, servicekey/serviceKey, confmKey, token, access_token, secret,
-# client_secret, password ...
-_SECRET_NAME_SUFFIXES = ("key", "token", "secret", "password", "passwd")
-
-# Two passes. The first splits like Starlette (``parse_qsl`` splits on ``&`` only), so a value
-# containing ``;``, a tab or quotes is masked whole: ``?key=AB;CD`` authenticates as ``AB;CD``.
-# The second also treats ``;`` as a separator, catching ``;token=...`` hidden inside another
-# parameter's value. A value ends at ``&``, a space or a line break; everything else (``;``,
-# quotes, ``#``) is over-masked rather than cut short.
-_STARLETTE_PARAM_RE = re.compile(r"(?P<head>[?&](?P<name>[^?&=\s]+)=)(?P<value>[^& \r\n]*)")
-_SEMICOLON_PARAM_RE = re.compile(r"(?P<head>[?&;](?P<name>[^?&;=\s]+)=)(?P<value>[^&; \r\n]*)")
+REDACTOR = Redactor(
+    extra_query_suffixes=["key"],
+    extra_value_patterns=[(_ACTION_KEY_PATTERN, "{1}[REDACTED]")],
+)
+MASK = REDACTOR.replacement
 
 _REDACTED_LOGGERS = ("uvicorn.access", "uvicorn.error", "httpx")
 # httpx logs every request URL at INFO, httpcore its connection chatter at DEBUG.
@@ -48,32 +47,9 @@ _QUIET_LOGGERS = ("httpx", "httpcore")
 
 
 def redact_log_text(text: str) -> str:
-    """Common rules first, then the Geo suffix rule (:func:`redact_secret_query_params`)."""
+    """Common rules plus the Geo additions (see module docstring)."""
 
-    return redact_secret_query_params(redact_text(text))
-
-
-def redact_secret_query_params(text: str) -> str:
-    """Geo addition: mask values of query parameters whose name ends in a secret suffix.
-
-    The parameter name and every other parameter are kept. Names are percent-decoded and
-    compared case-insensitively, as Starlette would read them.
-    """
-
-    if "=" not in text:
-        return text
-    return _SEMICOLON_PARAM_RE.sub(_mask_match, _STARLETTE_PARAM_RE.sub(_mask_match, text))
-
-
-def _mask_match(match: re.Match[str]) -> str:
-    if _is_secret_name(match["name"]):
-        return match["head"] + MASK
-    return match[0]
-
-
-def _is_secret_name(name: str) -> bool:
-    normalized = unquote_plus(name).lower().replace("_", "").replace("-", "")
-    return normalized.endswith(_SECRET_NAME_SUFFIXES)
+    return REDACTOR.redact_text(text)
 
 
 def _redact_arg(value: object) -> object:
@@ -143,12 +119,7 @@ def install_log_redaction() -> None:
             logger.setLevel(logging.WARNING)
 
 
-# 풀 대기 초과 등의 기존 메시지에 경로 또는 키로 남은 멱등 UUID도 가린다.
-_ACTION_KEY = re.compile(
-    r"""(?i)(/ops/actions/|(?:action_id|idempotency-key)["']?\s*[:=]\s*["']?)[0-9a-f-]{36}"""
-)
-
-
 def redact_geo_log(value: str) -> str:
-    masked = _ACTION_KEY.sub(r"\1[REDACTED]", value)
-    return redact_secret_query_params(masked)
+    """Ops console/call-log text: the same app redactor as the process log filter."""
+
+    return REDACTOR.redact_text(value)

@@ -1,14 +1,22 @@
-"""Cross-process PostgreSQL advisory lock helpers."""
+"""Cross-process PostgreSQL advisory lock helpers.
+
+Both modes use Common ``kortravelcommon.pg_advisory.exclusive`` (dedicated AUTOCOMMIT
+connection that only holds the lock; the connection is discarded when acquire/release fails or
+is cancelled). ``shared=True`` is Common's shared mode (``pg_try_advisory_lock_shared`` /
+``pg_advisory_unlock_shared``, Python 1.8.0). Key values are Common's ``namespaced_lock_key``
+layout (``namespace << 32 | CRC32(resource)``) — unchanged integers. Geo keeps the namespace
+enum and the E0409 error.
+"""
 
 from __future__ import annotations
 
 import zlib
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from enum import IntEnum
 
-from sqlalchemy import text
+from kortravelcommon.pg_advisory import LockBusy, exclusive
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kortravelgeo.exceptions import KorTravelGeoError
@@ -55,6 +63,7 @@ class AdvisoryLockKey:
 
     @classmethod
     def for_resource(cls, namespace: AdvisoryLockNamespace, resource: object) -> AdvisoryLockKey:
+        # Same CRC32 as Common ``namespaced_lock_key``; the hash is kept for labels/errors.
         raw = str(resource).encode("utf-8")
         return cls(namespace=namespace, resource_hash=zlib.crc32(raw) & 0xFFFF_FFFF)
 
@@ -90,31 +99,16 @@ async def cross_process_lock(
     *,
     shared: bool = False,
 ) -> AsyncIterator[None]:
-    """Acquire a session-level PostgreSQL advisory lock for one operation."""
+    """Hold a session-level PostgreSQL advisory lock for one operation (no waiting).
 
-    async with engine.connect() as conn:
-        acquire_sql = (
-            "SELECT pg_try_advisory_lock_shared(:lock_key)"
-            if shared
-            else "SELECT pg_try_advisory_lock(:lock_key)"
-        )
-        release_sql = (
-            "SELECT pg_advisory_unlock_shared(:lock_key)"
-            if shared
-            else "SELECT pg_advisory_unlock(:lock_key)"
-        )
-        acquired = await conn.scalar(
-            text(acquire_sql),
-            {"lock_key": key.as_int()},
-        )
-        await conn.commit()
-        if acquired is not True:
-            raise ConcurrentExecutionError(key)
+    Raises :class:`ConcurrentExecutionError` (E0409) when another session holds it.
+    """
+
+    async with AsyncExitStack() as stack:
         try:
-            yield
-        finally:
-            await conn.scalar(
-                text(release_sql),
-                {"lock_key": key.as_int()},
+            await stack.enter_async_context(
+                exclusive(engine, key.as_int(), label=key.label(), shared=shared)
             )
-            await conn.commit()
+        except LockBusy as exc:
+            raise ConcurrentExecutionError(key) from exc
+        yield

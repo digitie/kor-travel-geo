@@ -8,9 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
-import { IssueList } from "@/components/admin/shared/IssueList";
+import { IssueList } from "@kor-travel/ui/issue-list";
 import { JsonDetails } from "@/components/admin/shared/JsonDetails";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { textValue, triState } from "@/components/admin/backups/manifest-utils";
 import { reconcileFromManifest } from "@/components/admin/backups/restore-reconcile-utils";
 import {

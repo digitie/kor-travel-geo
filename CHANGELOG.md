@@ -11,6 +11,18 @@
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.
 
+## Unreleased — Common 공용 웹 계층·가림·advisory lock 채택
+
+공개 API의 동시성 입장 제한·대한민국 IP 게이트·결과 캐시·느린 요청 표본과 로그 가림, 배타 advisory lock을 Common 구현으로 바꿨다. 설정 이름·지표 이름·VWorld 오류 봉투는 같다. 입장 자리는 응답 본문 전송이 끝날 때까지 쥔다. 신뢰 proxy 바로 왼쪽의 `X-Forwarded-For` 값을 해석할 수 없으면 GeoIP 게이트가 `invalid_client_ip`로 거절한다(예전에는 건너뛰고 client가 적은 값이나 proxy 자신의 사설 IP로 판정해 통과시킬 수 있었다). WebSocket 거절도 `geoip.denied` 감사에 남는다. 느린 요청 표본(`ops.slow_observability_samples`)에 SQL 수·시간·pool 대기·CPU가 함께 남는다(결과 캐시 적재를 기다린 요청은 `result_cache_load: 1` — SQL 값은 요청 자체의 몫만이다). Common의 느린 요청 WARNING 줄은 끈다.
+
+## Unreleased — Common Python 1.8.1·UI 1.6.1 채택
+
+Python은 Common `py-v1.8.1`, 관리 UI는 UI·tokens·toast 1.6.1 release asset으로 고정했다. 관리 UI는 세션 역할을 공용 parser로 다시 읽어 형식이 틀리면 최소 권한과 다시 시도 안내를 보이고, 세션 역할 환경변수가 틀리면(다시 받아도 고쳐지지 않음) 필요 역할 안내에 그 이유를 보인다(계정 표시는 `권한 확인 불가`), 역할을 모르면 공개 API 키 쓰기를 잠근다. 앱 전용 메뉴 그룹 이름은 `원천·적재 도구`다. 백업 artifact 목록은 공용 `BackupHistoryTable`이다(열·영어 상태 값 그대로, 정렬 가능). 로그인 감사 기록이 남지 않으면(2초 상한 포함) UI 로그에 분류만 경고로 남긴다.
+
+## Unreleased — Common Python 1.8.0 후속 채택
+
+원천 적재의 공유 advisory lock도 Common `pg_advisory`(공유 모드)로 바꿨다(키 정수 같음). 로그 가림은 query 값 안 TAB 뒤 꼬리도 가린다(바로 뒤에 `&이름=`이 올 때만). 운영 원장 0039 downgrade는 Common `store_patch_downgrade_sql`로 1.7.0 patch를 되돌린다(운영자 확정 행이 있으면 거절).
+
 ## 2026-12-12 — Geo 관리 UI Common 0.2.10 적용
 
 관리 UI에 Common UI 0.2.10, tokens 0.1.11, toast 0.1.10 정본을 적용했다(운영 콘솔 P0 부품 `@kor-travel/ui/ops` 추가, 기존 화면 동작은 같다). 프론트엔드 정책 검사 기준도 이 카탈로그를 동결한 Common `02d08af`로 옮겼다.

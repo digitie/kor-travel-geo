@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSessionCookieValue,
@@ -41,7 +42,7 @@ describe("세션 폐기(revocation) — Node 재검증 (#513)", () => {
     // Before logout the very same cookie is accepted…
     await expect(verifySessionCookieValueNow(cookie, env, source)).resolves.toBe(true);
 
-    await revokeSessionCookieValue(cookie, env);
+    await revokeSessionCookieValue(cookie, source, env);
 
     // …and after logout it must be rejected even though the signature/expiry are still valid.
     // This is exactly the copied-cookie replay from #513.
@@ -54,7 +55,7 @@ describe("세션 폐기(revocation) — Node 재검증 (#513)", () => {
     const first = await createSessionCookieValue(source, env);
     const second = await createSessionCookieValue(source, env);
 
-    await revokeSessionCookieValue(first, env);
+    await revokeSessionCookieValue(first, source, env);
 
     await expect(verifySessionCookieValueNow(first, env, source)).resolves.toBe(false);
     await expect(verifySessionCookieValueNow(second, env, source)).resolves.toBe(true);

@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/Panel";

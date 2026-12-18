@@ -153,6 +153,10 @@ from .infra.public_api_keys import PublicApiKeyRepository
 from .infra.result_cache import CacheService, MemoryResultCache
 from .infra.reverse_repo import ReverseRepository
 from .infra.search_repo import SearchRepository
+from .infra.slow_observability import (
+    adopt_request_observability_context,
+    current_request_observability_context,
+)
 from .infra.source_group_service import (
     RegisterContext,
     SourceGroupRegistrar,
@@ -284,7 +288,12 @@ class AsyncAddressClient:
         if not enabled or self.settings.cache_memory_max_bytes == 0:
             return await loader(), False
 
+        # Common ResultCache loads in an empty context; keep this request's route on the
+        # load's slow-query samples (the miss is where the expensive SQL runs).
+        observed = current_request_observability_context()
+
         async def load_payload() -> dict[str, Any]:
+            adopt_request_observability_context(observed)
             response = await loader()
             if isinstance(response, GeocodeResponse):
                 return _geocode_cache_payload(response)

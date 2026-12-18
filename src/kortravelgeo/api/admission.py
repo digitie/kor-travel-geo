@@ -1,12 +1,23 @@
-"""API admission-control helpers."""
+"""API admission-control policy: which scopes a path uses and their limits.
+
+The semaphores and the ASGI middleware are Common's (``kortravelcommon.web.admission``);
+Geo keeps the path→scope table, the ``KTG_API_*_MAX_CONCURRENCY`` settings and the VWorld error
+envelope (``api/app.py``)."""
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Mapping
-from dataclasses import dataclass
+from kortravelcommon.web.admission import AdmissionController, AdmissionScopeSnapshot
 
 from kortravelgeo.settings import Settings
+
+__all__ = [
+    "ADMISSION_GLOBAL_SCOPE",
+    "AdmissionController",
+    "AdmissionScopeSnapshot",
+    "admission_scope_setting_name",
+    "build_admission_controller",
+    "scopes_for_path",
+]
 
 ADMISSION_GLOBAL_SCOPE = "address"
 
@@ -22,71 +33,24 @@ _SCOPE_SETTING_NAMES: dict[str, str] = {
 }
 
 
-@dataclass(frozen=True)
-class AdmissionScopeSnapshot:
-    scope: str
-    limit: int
-    in_use: int
-    available: int
-    utilization: float
+def scopes_for_path(path: str) -> tuple[str, ...]:
+    """Scopes this ``path`` should acquire before serving a request (Common
+    ``AdmissionMiddleware`` ignores names the controller has no limit for).
 
-
-class AdmissionController:
-    """Process-local semaphores for public address API backpressure."""
-
-    def __init__(self, limits: Mapping[str, int]) -> None:
-        self._limits = dict(limits)
-        self._semaphores = {
-            scope: asyncio.Semaphore(limit) for scope, limit in self._limits.items()
-        }
-        self._in_use: dict[str, int] = dict.fromkeys(self._limits, 0)
-
-    def scopes_for_path(self, path: str) -> tuple[str, ...]:
-        """Scopes this ``path`` should acquire before serving a request.
-
-        Two separate questions, deliberately not collapsed into one predicate (ADR-067 D3):
-        "is this path scope-eligible at all" (``_endpoint_scope_for_path`` or the global
-        address surface) and "does this path also draw from the shared global budget"
-        (``_is_global_budget_path``). ``/v2/dataset/*`` gets its own ``dataset`` endpoint
-        scope but is excluded from the global budget — polling for change-detection must
-        not compete with (or be starved by) geocode/reverse traffic sharing that budget.
-        """
-        endpoint_scope = _endpoint_scope_for_path(path)
-        global_budget_eligible = _is_global_budget_path(path)
-        if endpoint_scope is None and not global_budget_eligible:
-            return ()
-
-        scopes: list[str] = []
-        if endpoint_scope is not None and endpoint_scope in self._semaphores:
-            scopes.append(endpoint_scope)
-        if global_budget_eligible and ADMISSION_GLOBAL_SCOPE in self._semaphores:
-            scopes.append(ADMISSION_GLOBAL_SCOPE)
-        return tuple(scopes)
-
-    async def acquire(self, scope: str) -> None:
-        await self._semaphores[scope].acquire()
-        self._in_use[scope] += 1
-
-    def release(self, scope: str) -> None:
-        self._in_use[scope] -= 1
-        self._semaphores[scope].release()
-
-    def snapshots(self) -> tuple[AdmissionScopeSnapshot, ...]:
-        snapshots: list[AdmissionScopeSnapshot] = []
-        for scope, limit in self._limits.items():
-            in_use = self._in_use[scope]
-            available = max(0, limit - in_use)
-            utilization = in_use / limit if limit > 0 else 1.0
-            snapshots.append(
-                AdmissionScopeSnapshot(
-                    scope=scope,
-                    limit=limit,
-                    in_use=in_use,
-                    available=available,
-                    utilization=round(utilization, 4),
-                )
-            )
-        return tuple(snapshots)
+    Two separate questions, deliberately not collapsed into one predicate (ADR-067 D3):
+    "is this path scope-eligible at all" (``_endpoint_scope_for_path`` or the global
+    address surface) and "does this path also draw from the shared global budget"
+    (``_is_global_budget_path``). ``/v2/dataset/*`` gets its own ``dataset`` endpoint
+    scope but is excluded from the global budget — polling for change-detection must
+    not compete with (or be starved by) geocode/reverse traffic sharing that budget.
+    """
+    scopes: list[str] = []
+    endpoint_scope = _endpoint_scope_for_path(path)
+    if endpoint_scope is not None:
+        scopes.append(endpoint_scope)
+    if _is_global_budget_path(path):
+        scopes.append(ADMISSION_GLOBAL_SCOPE)
+    return tuple(scopes)
 
 
 def build_admission_controller(settings: Settings) -> AdmissionController | None:

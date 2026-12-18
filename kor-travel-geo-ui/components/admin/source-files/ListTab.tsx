@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { CapacitySummaryCard } from "@/components/admin/source-files/CapacitySummaryCard";
 import { MatchSetItemsTable } from "@/components/admin/source-files/MatchSetItemsTable";
 import { Button } from "@/components/ui/button";

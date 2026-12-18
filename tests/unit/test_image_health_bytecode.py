@@ -17,7 +17,7 @@ import pytest
 from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COMMON_COMMIT = "ddee2322418d5e71678e5dc9947d2cf1d15fc7d3"
+_COMMON_COMMIT = "ca529b50ebd9927924f54f7bb13b8f7bb27dd29f"
 _BUILD_ARGV = ["-I", "-m", "kortravelcommon.build_bytecode", "--stdlib"]
 
 
@@ -86,7 +86,8 @@ def test_common_is_api_only_core_dependency_and_same_pin_as_code_server() -> Non
     assert all(Requirement(value).name != "kor-travel-common" for value in project["dependencies"])
     api = [Requirement(value) for value in project["optional-dependencies"]["api"]]
     common = next(value for value in api if value.name == "kor-travel-common")
-    assert common.extras == {"ops"}  # 운영 콘솔(T-329): fastapi·pydantic·httpx·SQLAlchemy만
+    # 운영 콘솔(T-329) ops + 공개 API 입장 제한·GeoIP·결과 캐시·요청 시간(web·geoip)
+    assert common.extras == {"ops", "web", "geoip"}
     assert common.url == (
         "git+https://github.com/digitie/kor-travel-common.git@"
         f"{_COMMON_COMMIT}#subdirectory=packages/py/kor-travel-common"

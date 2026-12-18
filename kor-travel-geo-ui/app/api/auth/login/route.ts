@@ -2,11 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { recordAuthAuditEvent } from "@/lib/auth-audit";
 import {
   SESSION_COOKIE_NAME,
-  checkDurableLoginRateLimit,
-  checkLoginRateLimit,
-  clearLoginFailures,
   createSessionCookieValue,
-  recordLoginFailure,
+  loginBucket,
+  loginGuard,
   requestHasSameOrigin,
   revokeSessionCookieValue,
   sanitizeLocalPath,
@@ -38,10 +36,11 @@ export async function POST(request: NextRequest) {
   const username = typeof payload.username === "string" ? payload.username : "";
   const password = typeof payload.password === "string" ? payload.password : "";
   const nextPath = sanitizeLocalPath(typeof payload.next === "string" ? payload.next : null);
-  const durableRateLimit = await checkDurableLoginRateLimit(request);
-  const localRateLimit = checkLoginRateLimit(request);
-  const rateLimit = durableRateLimit?.allowed === false ? durableRateLimit : localRateLimit;
-  if (!rateLimit.allowed) {
+  // 확인(메모리 + 감사 행 durable) → 검증 → 실패 기록/성공 시 초기화를 공용 가드가 한 번에 한다.
+  const attempt = await loginGuard.attempt(loginBucket(request), () =>
+    verifyAdminLogin({ username, password })
+  );
+  if (attempt.outcome === "limited") {
     await recordAuthAuditEvent(request, {
       attemptedUsername: username,
       eventType: "login",
@@ -53,23 +52,21 @@ export async function POST(request: NextRequest) {
       { error: "RATE_LIMITED" },
       {
         status: 429,
-        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) }
+        headers: { "Retry-After": String(attempt.retryAfterSeconds) }
       }
     );
   }
-  const result = await verifyAdminLogin({ username, password });
-  if (result === "misconfigured") {
+  if (attempt.outcome === "misconfigured" || attempt.outcome === "unavailable") {
     await recordAuthAuditEvent(request, {
       attemptedUsername: username,
       eventType: "login",
       nextPath,
       outcome: "failed",
-      reason: "misconfigured"
+      reason: attempt.outcome
     });
     return NextResponse.json({ error: "AUTH_MISCONFIGURED" }, { status: 503 });
   }
-  if (result !== "ok") {
-    recordLoginFailure(request);
+  if (attempt.outcome !== "ok") {
     await recordAuthAuditEvent(request, {
       attemptedUsername: username,
       eventType: "login",
@@ -80,8 +77,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "INVALID_CREDENTIALS" }, { status: 401 });
   }
 
-  clearLoginFailures(request);
-  await revokeSessionCookieValue(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  await revokeSessionCookieValue(request.cookies.get(SESSION_COOKIE_NAME)?.value, request);
   await recordAuthAuditEvent(request, {
     attemptedUsername: username,
     eventType: "login",

@@ -47,7 +47,7 @@ revocation map에 등록한다. 로그인 실패는 backend `ops.audit_events` �
   `scheduler`·알 수 없는 역할이 있으면 BFF가 모든 프록시 요청을 500(`ADMIN_SESSION_ROLES_INVALID`)으로 막는다(fail-closed).
   공통 기준 역할 `viewer`·`operator`·`admin`도 쓸 수 있으며 대응하는 Geo 역할로 펼친다(`admin` = Geo 역할 네 개 전부).
   공통 기준(값이 없으면 `admin`)과 달리 기본값은 위와 같이 유지한다(T-226 이후 호환, `operator` 상당).
-- 관리 셸(`AppShell`)은 공통 메뉴 순서(`buildAdminMenu`: 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 →
+- 관리 셸(`AppShell`)은 공통 메뉴 순서(`buildAdminMenu`: 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 원천·적재 도구(앱 전용 그룹, `extensionsLabel`) →
   시스템[파일 관리·백업·설정, 끝에 조회·진단 점검 화면])와 브랜드 색 어두운 rail(`railTone="brand"`)을 쓴다. rail 하단
   `AdminIdentity`는 루트 레이아웃이 유효한 세션에서만 만든 사용자 이름과 역할 라벨(키 원문 없이 기준 역할로 묶음)을 보인다.
 - 설정 화면은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓴다: 공개 API 키 `PublicApiKeyPanel`(라벨 80자, 생성·폐기

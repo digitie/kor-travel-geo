@@ -1,7 +1,15 @@
+import {
+  buildBffTarget,
+  filterBffResponseHeaders,
+  forwardBffRequestHeaders
+} from "@kor-travel/ui/admin-bff";
 import { KNOWN_ADMIN_ROLES, type AdminRole, type SessionRole } from "@/lib/roles";
 
+// BFF route(`app/api/proxy/[...path]`)는 공용 `createBffHandler`(@kor-travel/ui/admin-bff)로 돈다. 이 파일은
+// Geo 고유 설정 — 허용 경로·전달 헤더 목록, 행위자·역할·내부 비밀 헤더, Origin 선택 전달 — 만 둔다.
+
 // `idempotency-key`는 운영 콘솔 동작(`POST /v1/ops/actions`)의 멱등 키다(같은 의도의 재시도는 같은 키).
-const ALLOWED_FORWARD_HEADERS = new Set(["accept", "content-type", "user-agent", "idempotency-key"]);
+export const ALLOWED_FORWARD_HEADERS: readonly string[] = ["accept", "content-type", "user-agent", "idempotency-key"];
 // 브라우저 `Origin`은 실시간 채널 ticket 발급에만 넘긴다. API가 허용 목록과 대조하고 ticket을 그 origin에
 // 묶는다. 다른 경로에 넘기면 API의 Origin 판정(CSRF 등)이 BFF 뒤에서 뜻하지 않게 바뀔 수 있어 넘기지 않는다.
 const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
@@ -11,7 +19,7 @@ const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
 // Response, so copying content-encoding would claim a compression the bytes no longer have
 // (ERR_CONTENT_DECODING_FAILED in the browser), and content-length for a re-streamed body is
 // the runtime's job, not ours to restate.
-const ALLOWED_RESPONSE_HEADERS = new Set([
+export const ALLOWED_RESPONSE_HEADERS: readonly string[] = [
   "content-type",
   "cache-control",
   "retry-after",
@@ -19,7 +27,7 @@ const ALLOWED_RESPONSE_HEADERS = new Set([
   // 운영 콘솔 동작 재생 표시(같은 멱등 키의 저장된 결과)와 HTTP 상관 키.
   "idempotency-replayed",
   "x-request-id"
-]);
+];
 const KNOWN_ADMIN_ROLE_SET = new Set<string>(KNOWN_ADMIN_ROLES);
 
 const LIVE_E2E_ADMIN_PROXY_ENV = "KTG_LIVE_E2E_ADMIN_PROXY";
@@ -27,7 +35,9 @@ const LIVE_E2E_ADMIN_ACTOR_ENV = "KTG_LIVE_E2E_ADMIN_ACTOR";
 const LIVE_E2E_ADMIN_ROLES_ENV = "KTG_LIVE_E2E_ADMIN_ROLES";
 const ADMIN_PROXY_SECRET_ENV = "KTG_ADMIN_PROXY_SECRET";
 
-export type ProxyRequestInit = RequestInit & { duplex?: "half" };
+/** BFF가 내부 API로 보내는 경로 접두. */
+export const PROXY_ALLOW_PREFIXES: readonly string[] = ["/v1/", "/v2/"];
+
 type Env = Record<string, string | undefined>;
 
 export type LiveE2EAdminIdentity = {
@@ -40,11 +50,12 @@ export function buildProxyTarget(
   search: string,
   internalBase: string
 ): URL | null {
-  const target = new URL(`/${pathSegments.join("/")}`, internalBase);
-  target.search = search;
-  return target.pathname.startsWith("/v1/") || target.pathname.startsWith("/v2/")
-    ? target
-    : null;
+  try {
+    // segment의 `/`·`\`·`.`·`..`·제어 문자와 /v1/·/v2/ 밖 경로는 공용 검증이 거절한다.
+    return buildBffTarget(pathSegments, search, internalBase, { allowPrefixes: PROXY_ALLOW_PREFIXES });
+  } catch {
+    return null;
+  }
 }
 
 function isEnabled(value: string | undefined): boolean {
@@ -79,9 +90,38 @@ export function liveE2EAdminIdentityFromEnv(
   return { actor, roles };
 }
 
-/** 이 요청에 브라우저 `Origin`을 넘기는가(실시간 채널 ticket 발급만). */
-export function shouldForwardOrigin(method: string, target: URL): boolean {
-  return ORIGIN_FORWARD_ROUTES.has(`${method.toUpperCase()} ${target.pathname}`);
+/** 이 요청에 브라우저 `Origin`을 넘기는가(실시간 채널 ticket 발급만). `pathname`은 내부 API 경로다. */
+export function shouldForwardOrigin(method: string, pathname: string): boolean {
+  return ORIGIN_FORWARD_ROUTES.has(`${method.toUpperCase()} ${pathname}`);
+}
+
+/**
+ * 내부 요청에 서버가 새로 붙이는 헤더(브라우저 값은 허용 목록 복사에서 이미 버려진다): 선택 Origin,
+ * 행위자·역할, 운영 admin proxy 비밀. `createBffHandler`의 `authorize` 결과 `headers`로 쓴다.
+ */
+export function proxyIdentityHeaders(
+  source: Headers,
+  env: Env = process.env,
+  sessionIdentity: LiveE2EAdminIdentity | null = null,
+  options: { forwardOrigin?: boolean } = {}
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (options.forwardOrigin) {
+    const origin = source.get("origin");
+    if (origin) {
+      headers.origin = origin;
+    }
+  }
+  const identity = sessionIdentity ?? liveE2EAdminIdentityFromEnv(env);
+  if (identity !== null) {
+    headers["X-KTG-Actor"] = identity.actor;
+    headers["X-KTG-Roles"] = identity.roles.join(",");
+    const proxySecret = env[ADMIN_PROXY_SECRET_ENV]?.trim();
+    if (proxySecret) {
+      headers["X-KTG-Admin-Proxy-Secret"] = proxySecret;
+    }
+  }
+  return headers;
 }
 
 export function forwardedProxyHeaders(
@@ -90,62 +130,16 @@ export function forwardedProxyHeaders(
   sessionIdentity: LiveE2EAdminIdentity | null = null,
   options: { forwardOrigin?: boolean } = {}
 ): Headers {
-  const headers = new Headers();
-  source.forEach((value, key) => {
-    if (ALLOWED_FORWARD_HEADERS.has(key.toLowerCase())) {
-      headers.set(key, value);
-    }
+  return forwardBffRequestHeaders(source, {
+    allow: ALLOWED_FORWARD_HEADERS,
+    set: proxyIdentityHeaders(source, env, sessionIdentity, options)
   });
-  if (options.forwardOrigin) {
-    const origin = source.get("origin");
-    if (origin) {
-      headers.set("origin", origin);
-    }
-  }
-  const identity = sessionIdentity ?? liveE2EAdminIdentityFromEnv(env);
-  if (identity !== null) {
-    headers.set("X-KTG-Actor", identity.actor);
-    headers.set("X-KTG-Roles", identity.roles.join(","));
-    const proxySecret = env[ADMIN_PROXY_SECRET_ENV]?.trim();
-    if (proxySecret) {
-      headers.set("X-KTG-Admin-Proxy-Secret", proxySecret);
-    }
-  }
-  return headers;
 }
 
 export function filteredResponseHeaders(upstream: Headers): Headers {
-  const headers = new Headers();
-  upstream.forEach((value, key) => {
-    if (ALLOWED_RESPONSE_HEADERS.has(key.toLowerCase())) {
-      headers.set(key, value);
-    }
-  });
+  const headers = filterBffResponseHeaders(upstream, { allow: ALLOWED_RESPONSE_HEADERS });
   if (!headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
   return headers;
-}
-
-export function buildProxyRequestInit(
-  method: string,
-  headers: Headers,
-  body: ReadableStream<Uint8Array> | null,
-  signal?: AbortSignal
-): ProxyRequestInit {
-  const init: ProxyRequestInit = {
-    method,
-    headers,
-    cache: "no-store",
-    // Propagate the client's abort to the upstream fetch. Without this, a
-    // cancelled/navigated-away request leaks the undici connection (the backend
-    // keeps running and the response stream is never drained) — repeated leaks
-    // exhaust the pool and later requests stall. (cf. kor-travel-concierge #111)
-    signal
-  };
-  if (method !== "GET" && method !== "HEAD" && body !== null) {
-    init.body = body;
-    init.duplex = "half";
-  }
-  return init;
 }

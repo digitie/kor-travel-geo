@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
-from time import perf_counter
 from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse, Response
 from kortravelcommon.prometheus_http import HttpObservation, instrument_http
+from kortravelcommon.web.admission import AdmissionEvent, AdmissionMiddleware
+from kortravelcommon.web.timing import RequestSample, ServerTimingMiddleware, observe_engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -22,9 +24,9 @@ from kortravelgeo.api._dagster_recovery import (
 )
 from kortravelgeo.api._reconciler import DagsterJobReconciler
 from kortravelgeo.api.admission import (
-    AdmissionController,
     admission_scope_setting_name,
     build_admission_controller,
+    scopes_for_path,
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
@@ -71,6 +73,7 @@ from kortravelgeo.infra.metrics import (
     refresh_source_registry_metrics,
     render_prometheus,
 )
+from kortravelgeo.infra.result_cache import DETACHED_LOAD_COUNTER
 from kortravelgeo.infra.slow_observability import (
     configure_slow_observability,
     prune_slow_observability_samples,
@@ -112,6 +115,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await client.__aenter__()
     app.state.client = client
     assert client.engine is not None
+    # Common request timing counts SQL statements/time and pool waits per request.
+    observe_engine(client.engine)
     # 운영 콘솔 기록(T-329)은 가장 먼저 시작한다 — 아래 reconcile·scheduler 경고도 남게.
     ops_telemetry = cast("OpsTelemetry | None", getattr(app.state, "ops_telemetry", None))
     if ops_telemetry is not None:
@@ -218,6 +223,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     _install_admission_control(app, settings)
     install_geoip_gate(app, settings)
+    _install_request_timing(app)
     _install_performance_monitoring(app, settings)
     _install_client_disconnect_cancellation(app)
     app.include_router(healthz.router, prefix="/v1")
@@ -385,6 +391,52 @@ def _ensure_legacy_error_schemas(schema: dict[str, Any]) -> None:
     )
 
 
+def _install_request_timing(app: FastAPI) -> None:
+    """Common ``ServerTimingMiddleware``: per-request SQL·pool·CPU cost (its own slow-request
+    WARNING line is off — see below). Outside admission and the GeoIP gate (queue wait counts,
+    as before), inside performance monitoring. ``Server-Timing`` stays off: it would expose
+    result-cache hits and pool pressure to public callers. Slow samples go to
+    ``ops.slow_observability_samples`` through ``on_complete`` (store and EXPLAIN stay Geo's)."""
+    # Common's own ``slow_request`` WARNING line is turned off (threshold = infinity): the root
+    # WARNING handler would copy every slow geocode into the ops-console log ledger and stderr
+    # exactly when the database is already slow. ``on_complete`` runs for every request, and
+    # ``record_slow_api_request`` keeps Geo's own threshold (``KTG_API_SLOW_REQUEST_MS``),
+    # sampling and INFO log as before.
+    app.add_middleware(
+        ServerTimingMiddleware,
+        slow_threshold_ms=math.inf,
+        header=False,
+        on_complete=_record_slow_request_sample,
+    )
+
+
+def _record_slow_request_sample(sample: RequestSample) -> None:
+    if isinstance(sample.status, int):
+        status_code = sample.status
+    else:
+        # No response started: the client went away (Geo's 499) or the app raised (500).
+        status_code = _CLIENT_CLOSED_STATUS_CODE if sample.error == "CancelledError" else 500
+    timing = sample.timing
+    cost: dict[str, float | int] = {
+        "sql_count": timing.statements,
+        "sql_ms": round(timing.sql_seconds * 1_000, 3),
+        "pool_wait_ms": round(timing.pool_wait_seconds * 1_000, 3),
+        "cpu_ms": round(sample.cpu_ms, 3),
+    }
+    if timing.counters.get(DETACHED_LOAD_COUNTER):
+        # The answer came from a result-cache load in Common's detached task: that load's SQL·pool
+        # time is not on this request's timing, so the SQL fields above are the request's own
+        # work only (often 0). Flag it so a reader does not take them as the whole cost.
+        cost["result_cache_load"] = 1
+    record_slow_api_request(
+        method=sample.method,
+        route=UNMATCHED_ROUTE if sample.route == "unmatched" else sample.route,
+        status_code=status_code,
+        elapsed_ms=sample.duration_ms,
+        timing=cost,
+    )
+
+
 def _install_performance_monitoring(app: FastAPI, settings: Settings) -> None:
     @app.middleware("http")
     async def performance_monitoring(
@@ -431,12 +483,6 @@ def _install_performance_monitoring(app: FastAPI, settings: Settings) -> None:
                         "slow": elapsed_ms >= settings.api_slow_request_ms,
                     },
                 )
-            record_slow_api_request(
-                method=method,
-                route=route,
-                status_code=status_code,
-                elapsed_ms=elapsed_ms,
-            )
 
         try:
             return await instrument_http(
@@ -542,8 +588,15 @@ def _resolve_route_template_before_dispatch(request: Request) -> str:
     earlier (e.g. to seed observability context before a handler's DB queries run) must match
     against the app's routes themselves, mirroring what the router does internally.
     """
-    for route in request.app.routes:
-        match, _ = route.matches(request.scope)
+    return _route_template_for_scope(request.scope)
+
+
+def _route_template_for_scope(scope: Scope) -> str:
+    """ASGI-scope form of :func:`_resolve_route_template_before_dispatch` (Common
+    ``AdmissionMiddleware(route_for=...)`` hands the raw scope, before routing)."""
+    app = scope.get("app")
+    for route in getattr(app, "routes", ()):
+        match, _ = route.matches(scope)
         if match == Match.FULL:
             path = getattr(route, "path", None)
             if path:
@@ -562,88 +615,51 @@ def _observability_route_template(request: Request) -> str:
 
 
 def _install_admission_control(app: FastAPI, settings: Settings) -> None:
+    """Common ``AdmissionMiddleware`` with Geo's scope table, VWorld envelope and metrics.
+
+    Differences from the former ``BaseHTTPMiddleware``: a slot is now held until the response
+    body has been sent (not just until ``call_next`` returns).
+    """
     controller = build_admission_controller(settings)
     if controller is None:
         return
 
     app.state.admission_control = controller
-    timeout_s = settings.api_admission_timeout_ms / 1_000
 
-    @app.middleware("http")
-    async def admission_control(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        scopes = controller.scopes_for_path(request.url.path)
-        if not scopes:
-            return await call_next(request)
-
-        method = request.method
-        # Called before call_next, same as performance_monitoring's context-set — scope['route']
-        # isn't populated yet, so the plain _route_template(request) fallback would silently
-        # degrade to the raw path here too. This route feeds admission metrics/logging as well
-        # as record_overload_event's slow_observability throttle key, so (unlike
+    def on_event(event: AdmissionEvent) -> None:
+        # route is always set: route_for below is given. It feeds admission metrics/logging
+        # as well as record_overload_event's slow_observability throttle key, so (unlike
         # _observability_route_template) it is not gated behind the slow-observability flag.
-        route = _resolve_route_template_before_dispatch(request)
-        acquired_scopes: list[str] = []
-        deadline = perf_counter() + timeout_s
-        for scope in scopes:
-            started = perf_counter()
-            remaining_s = deadline - started
-            if remaining_s <= 0:
-                record_api_admission_wait(
-                    method=method,
-                    route=route,
-                    scope=scope,
-                    outcome="rejected",
-                    elapsed_s=0.0,
-                )
-                record_api_admission_rejection(method=method, route=route, scope=scope)
-                record_overload_event(method=method, route=route, scope=scope)
-                _log_admission_rejection(settings, method=method, route=route, scope=scope)
-                _release_admission_scopes(controller, acquired_scopes)
-                return _admission_error_response(scope=scope, path=request.url.path)
+        route = event.route or UNMATCHED_ROUTE
+        if event.outcome == "finished":
+            record_api_admission_finished(scope=event.scope)
+            return
+        record_api_admission_wait(
+            method=event.method,
+            route=route,
+            scope=event.scope,
+            outcome=event.outcome,
+            elapsed_s=event.wait_seconds,
+        )
+        if event.outcome == "accepted":
+            record_api_admission_started(scope=event.scope)
+            return
+        record_api_admission_rejection(method=event.method, route=route, scope=event.scope)
+        record_overload_event(method=event.method, route=route, scope=event.scope)
+        _log_admission_rejection(settings, method=event.method, route=route, scope=event.scope)
 
-            try:
-                await asyncio.wait_for(controller.acquire(scope), timeout=remaining_s)
-            except TimeoutError:
-                record_api_admission_wait(
-                    method=method,
-                    route=route,
-                    scope=scope,
-                    outcome="rejected",
-                    elapsed_s=perf_counter() - started,
-                )
-                record_api_admission_rejection(method=method, route=route, scope=scope)
-                record_overload_event(method=method, route=route, scope=scope)
-                _log_admission_rejection(settings, method=method, route=route, scope=scope)
-                _release_admission_scopes(controller, acquired_scopes)
-                return _admission_error_response(scope=scope, path=request.url.path)
+    def render(scope: Scope, name: str) -> Response:
+        return _admission_error_response(scope=name, path=str(scope.get("path", "")))
 
-            acquired_scopes.append(scope)
-            record_api_admission_started(scope=scope)
-            record_api_admission_wait(
-                method=method,
-                route=route,
-                scope=scope,
-                outcome="accepted",
-                elapsed_s=perf_counter() - started,
-            )
-
-        try:
-            return await call_next(request)
-        finally:
-            _release_admission_scopes(controller, acquired_scopes)
-
-
-def _release_admission_scopes(
-    controller: AdmissionController,
-    scopes: list[str],
-) -> None:
-    while scopes:
-        scope = scopes.pop()
-        controller.release(scope)
-        record_api_admission_finished(scope=scope)
+    app.add_middleware(
+        AdmissionMiddleware,
+        controller=controller,
+        scopes_for=lambda scope: scopes_for_path(str(scope.get("path", ""))),
+        timeout_seconds=settings.api_admission_timeout_ms / 1_000,
+        render=render,
+        on_event=on_event,
+        route_for=_route_template_for_scope,
+    )
 
 
 def _admission_error_response(*, scope: str, path: str) -> ORJSONResponse:

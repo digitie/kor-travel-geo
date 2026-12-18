@@ -7,8 +7,8 @@ import { PerfValidationSummary } from "@/components/admin/PerfValidationSummary"
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
-import { RefreshButton } from "@/components/admin/shared/RefreshButton";
-import { TypedConfirmField } from "@/components/admin/shared/TypedConfirmField";
+import { RefreshButton } from "@kor-travel/ui/refresh-button";
+import { TypedConfirmField } from "@kor-travel/ui/typed-confirm-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

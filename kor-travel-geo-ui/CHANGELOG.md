@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 ### Changed
+- Common UI 1.6.0·`vworld-map-web` 1.1.0으로 올렸다. BFF route는 공용 `createBffHandler`로 돈다: 원천 작업만 30분,
+  나머지 295초 응답 상한(504 problem), upstream 연결 실패는 502 problem, 허용 밖 경로 403, 내부 API 리디렉션은 같은
+  origin일 때만 `/api/proxy/…` 위치로 전달한다. 로그인 감사는 공용 HTTP sink(요청 ID는 `x-request-id` 헤더)로 보낸다.
+  좌표 지도는 공용 지도 안내 판(`MapStatusOverlay`, 15초 스타일 시간 초과·다시 시도)을 쓴다.
+- 관리 UI 세션·로그인 실패 제한·Origin 검사·client IP·BFF 부품, 새로고침 버튼·마법사 단계·문제 목록·확인 문구 입력,
+  `/api/metrics`·Web Vitals, VWorld 키·지도 상태 안내를 `@kor-travel/ui` 공용 구현으로 바꿨다(Common 임시 통합 pin,
+  릴리스 뒤 재고정). 지표 이름(`ktg_ui_*`)과 세션 쿠키는 같다. 자리표시자 세션 비밀은 거부되고, 같은 버킷의 동시 로그인은
+  429(재시도 1초)이며, 저장소를 읽을 수 없으면 503이다.
 - 운영 화면을 kor-travel-common 공용 운영 콘솔(`@kor-travel/ui/ops`)로 바꿨다(T-329). `/admin/ops`는 운영 개요,
   `/admin/ops/dagster`(+ `jobs/[jobKey]`·`runs/[runId]`)는 Dagster 카탈로그·job·실행 상세(이벤트 로그 cursor·오류만·step 필터,
   백업 artifact 내려받기, "Dagster에서 열기"), `/admin/ops/failures`·`/admin/ops/schedules`·`/admin/ops/datasets`는 실패 알림·

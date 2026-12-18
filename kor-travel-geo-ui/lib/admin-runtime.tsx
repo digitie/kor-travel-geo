@@ -1,6 +1,9 @@
 "use client";
 
-import { createContext, use, type ReactNode } from "react";
+import { createContext, use, useMemo, type ReactNode } from "react";
+import type { AdminRolesStatus } from "@kor-travel/ui/admin-identity";
+import { AdminRolesNotice, useAdminRoles } from "@kor-travel/ui/admin-roles-notice";
+import { KNOWN_ADMIN_ROLES } from "@/lib/roles";
 
 /**
  * 관리 화면이 서버 환경에서 받는 실행 값. `/admin/*` 레이아웃(서버 컴포넌트)이 요청마다 정해 내려 준다.
@@ -14,14 +17,54 @@ export type AdminRuntime = {
   opsLiveUrl: string;
 };
 
-const EMPTY_RUNTIME: AdminRuntime = { sessionRoles: null, sessionRolesError: null, opsLiveUrl: "" };
+/**
+ * 화면이 읽는 실행 값. `sessionRoles`는 서버 값을 client에서 공용 parser(`useAdminRoles`, AC-17)로 다시 읽은
+ * 결과다 — 형식이 틀리면(배열이 아님·문자열 아닌 값·모르는 역할뿐) `null`(최소 권한)이고 `rolesStatus`가
+ * `malformed`다. 레이아웃 밖 렌더(시험)는 역할을 모른다(`null`, `pending`).
+ */
+export type AdminRuntimeState = AdminRuntime & { rolesStatus: AdminRolesStatus | "pending" };
 
-const AdminRuntimeContext = createContext<AdminRuntime>(EMPTY_RUNTIME);
+const EMPTY_RUNTIME: AdminRuntimeState = {
+  sessionRoles: null,
+  sessionRolesError: null,
+  opsLiveUrl: "",
+  rolesStatus: "pending"
+};
 
-export function AdminRuntimeProvider({ value, children }: { value: AdminRuntime; children: ReactNode }) {
-  return <AdminRuntimeContext value={value}>{children}</AdminRuntimeContext>;
+const AdminRuntimeContext = createContext<AdminRuntimeState>(EMPTY_RUNTIME);
+
+/** Geo 고유 역할(기준 역할 `viewer`·`operator`·`admin` 밖). 이 목록 밖의 문자열은 권한으로 받지 않는다. */
+const GEO_APP_ROLES: readonly string[] = KNOWN_ADMIN_ROLES;
+
+function reloadIdentity() {
+  // 세션 역할은 서버 환경에서 요청마다 다시 읽는다. 문서를 다시 받아 레이아웃이 새로 정하게 한다.
+  window.location.reload();
 }
 
-export function useAdminRuntime(): AdminRuntime {
+export function AdminRuntimeProvider({ value, children }: { value: AdminRuntime; children: ReactNode }) {
+  const body = useMemo(() => ({ roles: value.sessionRoles }), [value.sessionRoles]);
+  const parsed = useAdminRoles(body, { appRoles: GEO_APP_ROLES, pending: false });
+  const state = useMemo<AdminRuntimeState>(
+    () => ({
+      ...value,
+      sessionRoles: parsed.status === "malformed" ? null : parsed.roles,
+      rolesStatus: parsed.status
+    }),
+    [value, parsed]
+  );
+  return (
+    <AdminRuntimeContext value={state}>
+      {/* 역할이 없다(`null`)는 것은 서버가 `KTG_ADMIN_SESSION_ROLES`를 거절했다는 뜻이다 — 다시 받아도 고쳐지지
+          않으므로 공용 "다시 시도" 안내 대신 화면별 안내(운영 화면 오류 판·필요 역할 안내)가 환경변수를 알린다.
+          서버 값을 받았는데 client parser가 거절한 경우만 공용 안내를 띄운다. */}
+      {value.sessionRoles !== null ? (
+        <AdminRolesNotice status={parsed.status} onRetry={reloadIdentity} testId="geo-admin-roles-notice" />
+      ) : null}
+      {children}
+    </AdminRuntimeContext>
+  );
+}
+
+export function useAdminRuntime(): AdminRuntimeState {
   return use(AdminRuntimeContext);
 }
