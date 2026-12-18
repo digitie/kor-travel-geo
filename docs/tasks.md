@@ -113,6 +113,26 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
   DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
+- [ ] **T-330** — **[향후]** 컨테이너 베이스 이미지를 common T-510 권장안으로 통일·발견 사항 최적화 (규모 M~L(API), 착수 시점
+  미정). **권장안이며 강제가 아니다** — 정본 [common 컨테이너 베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)
+  (§3 권장 베이스·§4 digest·§6 다단계/non-root/런타임 최소·§7 QEMU·§8.2 geo 항목)과 common T-510(조사·"geo API slim 판정"
+  위험 G-1~G-5·확인 V-1~V-6). 따르지 않는 부분은 권장안 §10대로 예외 사유를 남긴다.
+  - **API**(`docker/api.Dockerfile`): 지금 `python:3.12-trixie`(full, tag만)·단일 단계·root, `build-essential`/`libgdal-dev`가
+    런타임에 남음 → `python:3.12-slim-trixie@sha256:<index digest>` builder→runtime. GDAL 바인딩은 builder에서만 컴파일
+    (`gdal==$(gdal-config --version)` + 일치 검사 유지), runtime은 `libgdal36`(`apt-cache policy`로 이름 확인) 또는 `gdal-bin`·
+    `7zip`·`curl`·PGDG `postgresql-client-18`·`zstd`만. non-root 전환은 `/app/data` 권한 계획(dagster `appuser` + `chown` 패턴,
+    Manager compose 마운트 소유권은 짝 PR)과 함께. trixie 유지(GDAL ≥ 3.8 — trixie 3.10.3, bookworm 3.6).
+  - **`[loaders]` 정리 후보**: `geopandas`·`shapely`·`fiona`·`pyogrio`는 import 0건(`osgeo`만 `loaders/shp/polygons_loader.py`·
+    `loaders/sppn_makarea_loader.py`) — 확인 후 제거. fiona·pyogrio wheel은 자체 libgdal을 묶어 GDAL이 두 벌 들어가고 QEMU에서
+    설치가 느리다(geo API arm64 빌드 약 40분).
+  - **QEMU**: 2026-10-15 OOM 이력(CPU2·2GiB, GDAL 컴파일 659초에 OOM) → `parallel=1` 유지, 사전 빌드 GDAL wheel 베이스는 선택.
+    cache mount `id`에 `${TARGETARCH}` 포함, wheel 우선(`--only-binary`), 공용 buildx builder 하나(`kt-multiarch`).
+  - **dagster**(`kor-travel-geo-dagster/docker/dagster.Dockerfile`): `python:3.12-slim@f77ac9e4…` → 권장 digest(API와 같은 값 —
+    G-4 GDAL wheel cache ABI 경로), `tests/test_image_constraints.py`의 `python:3\.12-slim@sha256` 정규식 함께 갱신.
+  - **UI**(`kor-travel-geo-ui/Dockerfile`): `node:26.13.1-alpine@6bd9ab43…` → `node:26.13.1-trixie-slim@sha256:…`, `next build`는
+    `$BUILDPLATFORM`에서 하고 대상 arch에는 런타임 `node_modules`만(transport frontend 선례), `experimental.cpus` 유지.
+  - 완료 조건: common T-510 V-1~V-6 통과 + 전후 이미지 크기·amd64/arm64 빌드 시간 evidence(G-5). Dockerfile 변경은 착수 PR에서 한다.
+
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch
 PostgreSQL DB를 구축하는 방향으로 완료했다. 상세 계획과 Task 분해는
