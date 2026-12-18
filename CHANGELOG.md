@@ -15,6 +15,10 @@
 
 공개 API의 동시성 입장 제한·대한민국 IP 게이트·결과 캐시·느린 요청 표본과 로그 가림, 배타 advisory lock을 Common 구현으로 바꿨다. 설정 이름·지표 이름·VWorld 오류 봉투는 같다. 입장 자리는 응답 본문 전송이 끝날 때까지 쥔다. `X-Forwarded-For`에 해석할 수 없는 값이 있으면 GeoIP 게이트가 거절한다(예전에는 건너뛰었다). WebSocket 거절도 `geoip.denied` 감사에 남는다. 느린 요청은 SQL 수·시간과 함께 WARNING 한 줄로도 남는다.
 
+## Unreleased — Common Python 1.8.0 후속 채택
+
+원천 적재의 공유 advisory lock도 Common `pg_advisory`(공유 모드)로 바꿨다(키 정수 같음). 로그 가림은 query 값 안 TAB 뒤 꼬리도 가린다(바로 뒤에 `&이름=`이 올 때만). 운영 원장 0039 downgrade는 Common `store_patch_downgrade_sql`로 1.7.0 patch를 되돌린다(운영자 확정 행이 있으면 거절).
+
 ## 2026-12-12 — Geo 관리 UI Common 0.2.10 적용
 
 관리 UI에 Common UI 0.2.10, tokens 0.1.11, toast 0.1.10 정본을 적용했다(운영 콘솔 P0 부품 `@kor-travel/ui/ops` 추가, 기존 화면 동작은 같다). 프론트엔드 정책 검사 기준도 이 카탈로그를 동결한 Common `02d08af`로 옮겼다.

@@ -194,7 +194,8 @@ def test_redact_log_text_masks_value_and_keeps_name(name: str) -> None:
         # Starlette은 ``&``로만 나누므로 ``AB;CD``·탭 포함 값 전체가 키다. 꼬리를 남기지 않는다.
         (f"/x?key=AB;{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
         # Common 1.8.0: 값 안 TAB 뒤 꼬리도 가린다(꼬리 바로 뒤에 ``&이름=``이 올 때만 — TAB 구분
-        # 로그 열은 남긴다). uvicorn은 공백 문자가 든 request-target을 거절하지만 다른 로그 경로 대비.
+        # 로그 열은 남긴다). uvicorn은 공백 문자가 든 request-target을 거절하지만 다른 로그
+        # 경로(예: httpx 오류 메시지)에 대비한다.
         (f"/x?key=AB\t{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
         # 보수 규칙: TAB 뒤에 ``&이름=``이 없으면 TAB 구분 로그 열로 보고 남긴다.
         ("/x?key=AB\tnext-column", "/x?key=[REDACTED]\tnext-column"),

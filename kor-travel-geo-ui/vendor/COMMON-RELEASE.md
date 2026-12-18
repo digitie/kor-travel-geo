@@ -1,4 +1,18 @@
-# Common 1.5.0(UI)·1.7.0(Python) 전환
+# Common UI 1.6.0·Python 1.8.0 전환 (2026-12-18)
+
+- 프런트 제작 커밋 06e972e5e481a891bf3e7450c5125e0b36160d57(Common 릴리스 `ui-v1.6.0`·`tokens-v1.6.0`·`toast-v1.6.0`). Linux 컨테이너에서 `npm pack`한 tgz가 카탈로그 integrity와 같다(byte 동일).
+- 카탈로그·CI 정책 bbc36a644590050472172a822530a0ab704ab959(common #258)
+- Python 1.8.0(`py-v1.8.0`) 제작 커밋 06e972e5e481a891bf3e7450c5125e0b36160d57
+- 제작본 상태 CANDIDATE_NOT_RELEASED(카탈로그 기록 값)
+- kor-travel-tokens-1.6.0.tgz SHA-256 1c90705cb11ab4f3b8e5e7c4178760ad52554b05d497236e25eba7446e74c313
+- kor-travel-ui-1.6.0.tgz SHA-256 45ae1a75344fdecb3012ae79d8ece7ef1fdcdc107daf44bdbe56d327f54b270c
+- kor-travel-toast-1.6.0.tgz SHA-256 16e174696b1a4d5d320613b69df3701d46d4dc26309b773338dea02cf005aa7b
+- vworld-map-web·vworld-map-core 1.1.0은 maplibre-vworld-react `34b6b8be` release asset(`vworld-map-web@1.1.0`) 그대로다.
+- 다음: Common 1.8.1(py 1.8.1·UI 1.6.1, #256)이 나오면 그 판으로 다시 고정한다.
+
+## 이전 적용 기록
+
+### Common 1.5.0(UI)·1.7.0(Python) 전환
 
 - 프런트 제작 커밋 ddee2322418d5e71678e5dc9947d2cf1d15fc7d3(Common 릴리스 `ui-v1.5.0`·`tokens-v1.5.0`·`toast-v1.5.0` 자산, CI run 50096754889)
 - 카탈로그 36d305bfbc091f011ca37a8d2de949c47095c438, CI 정책 36d305bfbc091f011ca37a8d2de949c47095c438
@@ -8,8 +22,6 @@
 - kor-travel-ui-1.5.0.tgz SHA-256 800bae176e978b4eeaa7e266d882ae448999d79c2b1f1b78999ffed230a87d63
 - kor-travel-toast-1.5.0.tgz SHA-256 ed98c94e0d534331c136ceaff1071a0f33bf95b4f58ac0cc94d2440fae799002
 - 쓰지 않던 옛 vendor tgz(ui·tokens·toast 1.4.0)는 삭제했다.
-
-## 이전 적용 기록
 
 # Common 1.4.0(UI)·1.6.0(Python) 전환
 

@@ -258,7 +258,8 @@ describe("BFF proxy route handler", () => {
   });
 
   it("content-type이 없는 upstream 응답은 application/json으로 둔다", async () => {
-    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    // 바이트 본문은 Response가 content-type을 붙이지 않는다(문자열은 text/plain을 붙인다).
+    fetchMock.mockResolvedValue(new Response(new TextEncoder().encode("{}"), { status: 200 }));
     const res = await GET(makeRequest(new AbortController().signal), context);
     expect(res.headers.get("content-type")).toBe("application/json");
   });
