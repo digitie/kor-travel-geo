@@ -55,12 +55,6 @@ const OVERLAY_LINE_LAYER_ID = "kor-travel-geo-overlay-line";
 const OVERLAY_POINT_LAYER_ID = "kor-travel-geo-overlay-point";
 // 스타일까지 15초 안에 못 받으면 엔진이 지도를 걷고 `load-timeout` 판을 보인다(common 지도 안내).
 const MAP_LOAD_TIMEOUT_MS = 15_000;
-// 엔진 오류는 원본 메시지·주소에 VWorld 키가 경로 조각으로 들어갈 수 있어 코드만 남긴다.
-const mapStatusFallback = createMapStatusFallback({
-  onFailure: ({ code }) => {
-    console.error("[VWorldMap] 지도를 표시할 수 없습니다", { code });
-  }
-});
 type MapBBox = [number, number, number, number];
 
 type MapResourceError = Error & {
@@ -126,6 +120,28 @@ function LoadedCoordinateMap({
   const tiles = useRef<MapTileState | null>(null);
   const loadedOnceRef = useRef(false);
   const [notice, setNotice] = useState<MapNotice | null>(null);
+  const resetNotice = useCallback(() => {
+    tiles.current = null;
+    setNotice(null);
+  }, []);
+  // 지연 안내의 다시 시도: 이전 시도의 타일 누적·겹침 안내를 지우고 지도를 새로 마운트한다.
+  const retryMap = useCallback(() => {
+    loadedOnceRef.current = false;
+    resetNotice();
+    retry();
+  }, [resetNotice, retry]);
+  // 엔진 실패 판이 지도 자리를 덮으면 이전 겹침 안내(타일 지연·인증)는 지운다 — 판이 둘 겹치지 않게.
+  // 엔진 오류는 원본 메시지·주소에 VWorld 키가 경로 조각으로 들어갈 수 있어 코드만 남긴다.
+  const mapStatusFallback = useMemo(
+    () =>
+      createMapStatusFallback({
+        onFailure: ({ code }) => {
+          resetNotice();
+          console.error("[VWorldMap] 지도를 표시할 수 없습니다", { code });
+        }
+      }),
+    [resetNotice]
+  );
   const mapBounds = useMemo(
     () => boundsFromBBox(bbox, point) ?? boundsFromGeoJson(geometry?.geojson, point),
     [bbox, geometry?.geojson, point]
@@ -184,7 +200,7 @@ function LoadedCoordinateMap({
         geolocate={false}
         layerType={layerType}
         loadTimeoutMs={MAP_LOAD_TIMEOUT_MS}
-        loadingSkeleton={<MapStatusOverlay onRetry={retry} state="loading" />}
+        loadingSkeleton={<MapStatusOverlay onRetry={retryMap} state="loading" />}
         maxZoom={getVWorldMaxZoom(layerType)}
         onClick={emitClickedCoordinate}
         onError={handleError}

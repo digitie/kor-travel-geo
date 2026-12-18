@@ -10,7 +10,11 @@ const INTERNAL_BASE = process.env.KTG_API_INTERNAL_URL ?? "http://localhost:1250
 const ADMIN_PROXY_SECRET_ENV = "KTG_ADMIN_PROXY_SECRET";
 const AUTH_AUDIT_ACTOR = "ui-auth";
 const AUTH_AUDIT_ROLES = "source_file_viewer";
+// API `AdminAuthEventRequest` 상한. 넘으면 422로 감사 행이 남지 않아 DB 기준 로그인 실패 제한이 그 시도를
+// 세지 못하므로 보내기 전에 자른다.
 const USER_AGENT_MAX_LENGTH = 500;
+const ATTEMPTED_USERNAME_MAX_LENGTH = 120;
+const NEXT_PATH_MAX_LENGTH = 500;
 
 type AuthAuditEvent = {
   attemptedUsername?: string | null;
@@ -52,6 +56,8 @@ export async function recordAuthAuditEvent(
 ): Promise<void> {
   await recordAudit({
     ...event,
+    attemptedUsername: event.attemptedUsername?.trim().slice(0, ATTEMPTED_USERNAME_MAX_LENGTH) ?? null,
+    nextPath: event.nextPath?.slice(0, NEXT_PATH_MAX_LENGTH) ?? null,
     // 신뢰 프록시로 확인한 IP만 남긴다. 위조 가능한 X-Forwarded-For는 null로 버린다(lib/request-ip).
     clientIp: trustedClientIp(request),
     // 감사 행과 API 로그를 잇는 서버 발급 ID(브라우저 x-request-id는 믿지 않는다).

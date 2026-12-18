@@ -42,4 +42,12 @@ describe("request-ip trusted client IP", () => {
     expect(trustedProxyHops({ KTG_UI_TRUSTED_PROXY_HOPS: "x" })).toBe(0);
     expect(trustedClientIp(req("203.0.113.9"), { KTG_UI_TRUSTED_PROXY_HOPS: "x" })).toBeNull();
   });
+
+  it("boolean-looking values stay 0 (Geo never read a flag as one hop)", () => {
+    for (const value of ["true", "on", "yes", "1.0", " 1 x"]) {
+      expect(trustedProxyHops({ KTG_UI_TRUSTED_PROXY_HOPS: value })).toBe(0);
+      expect(trustedClientIp(req("203.0.113.9"), { KTG_UI_TRUSTED_PROXY_HOPS: value })).toBeNull();
+    }
+    expect(trustedProxyHops({ KTG_UI_TRUSTED_PROXY_HOPS: " 2 " })).toBe(2);
+  });
 });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from typing import Any, cast
@@ -221,7 +222,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     _install_admission_control(app, settings)
     install_geoip_gate(app, settings)
-    _install_request_timing(app, settings)
+    _install_request_timing(app)
     _install_performance_monitoring(app, settings)
     _install_client_disconnect_cancellation(app)
     app.include_router(healthz.router, prefix="/v1")
@@ -389,15 +390,20 @@ def _ensure_legacy_error_schemas(schema: dict[str, Any]) -> None:
     )
 
 
-def _install_request_timing(app: FastAPI, settings: Settings) -> None:
+def _install_request_timing(app: FastAPI) -> None:
     """Common ``ServerTimingMiddleware``: per-request SQL·pool·CPU cost and the slow-request
     WARNING line. Outside admission and the GeoIP gate (queue wait counts, as before), inside
     performance monitoring. ``Server-Timing`` stays off: it would expose result-cache hits and
     pool pressure to public callers. Slow samples go to ``ops.slow_observability_samples``
     through ``on_complete`` (store and EXPLAIN stay Geo's)."""
+    # Common's own ``slow_request`` WARNING line is turned off (threshold = infinity): the root
+    # WARNING handler would copy every slow geocode into the ops-console log ledger and stderr
+    # exactly when the database is already slow. ``on_complete`` runs for every request, and
+    # ``record_slow_api_request`` keeps Geo's own threshold (``KTG_API_SLOW_REQUEST_MS``),
+    # sampling and INFO log as before.
     app.add_middleware(
         ServerTimingMiddleware,
-        slow_threshold_ms=settings.api_slow_request_ms,
+        slow_threshold_ms=math.inf,
         header=False,
         on_complete=_record_slow_request_sample,
     )

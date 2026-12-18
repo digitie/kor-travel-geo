@@ -395,3 +395,36 @@ def test_geo_log_masks_ops_action_ids_common_keeps(text: str, expected: str) -> 
     # Common은 `Idempotency-Key`·조작 UUID를 가리지 않는다 — Geo `extra_value_patterns`.
     assert _ACTION_ID in redact_text(text)
     assert redact_geo_log(text) == expected
+
+
+def test_filter_masks_with_common_rules(restore_loggers: None) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "upstream said %s",
+        (f"Bearer {_SECRET}",), None,
+    )
+    SecretQueryParamFilter().filter(record)
+    assert _SECRET not in record.getMessage()
+
+
+def test_filter_keeps_a_format_string_whose_placeholder_common_would_mask(
+    restore_loggers: None,
+) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "token=%s user %s", (_SECRET, "u"), None,
+    )
+    SecretQueryParamFilter().filter(record)
+    message = record.getMessage()  # 자리표시자가 남아 있어야 형식화가 깨지지 않는다
+    assert message.endswith(" user u")
+    assert _SECRET not in message
+
+
+def test_filter_handles_mapping_args_whose_placeholder_common_would_mask(
+    restore_loggers: None,
+) -> None:
+    record = logging.LogRecord(
+        "uvicorn.error", logging.ERROR, __file__, 1, "token=%(t)s user %(u)s", (), None,
+    )
+    record.args = {"t": _SECRET, "u": "u"}
+    SecretQueryParamFilter().filter(record)
+    message = record.getMessage()
+    assert message == "token=[REDACTED] user u"

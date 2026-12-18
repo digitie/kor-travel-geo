@@ -19,3 +19,5 @@
 - 지도: `CoordinateMap`이 `errorFallback`(`createMapStatusFallback`, 기록은 코드만)·`loadTimeoutMs` 15초·`MapStatusOverlay` 로딩 판(지연 시 다시 시도)을 쓴다. load 전 지도 자체 오류는 엔진 판이 맡고, load 뒤 실행 중 오류만 겹침 안내로 띄운다.
 - 0039 downgrade를 `store_patch_downgrade_sql` 출력으로 연결했다(운영자 확정 행이 있으면 55000으로 거절해 감사 기록을 지킨다).
 - 미룬 것: 백업 엔진 directory 형식·manifest v2(소유자 보류), `BackupHistoryTable`(Geo 백업 목록의 토큰·profile·보존·만료·인벤토리 열을 담지 못해 엔진 채택과 함께), `/admin/logs`.
+- 적대 리뷰 반영: Common `ServerTimingMiddleware`의 `slow_request` WARNING 줄은 끈다(임계값 무한대) — root WARNING 처리기가 느린 지오코딩마다 운영 로그 원장·stderr에 한 줄씩 남기기 때문이다. 표본·INFO 로그는 Geo `KTG_API_SLOW_REQUEST_MS` 그대로. `KTG_UI_TRUSTED_PROXY_HOPS`는 정수만 받는다(Common은 `true`를 1 hop으로 읽지만 Geo는 0 유지). 로그인 감사 사용자명 120자·next 경로 500자로 잘라 API 422로 감사 행(=DB 실패 제한 집계)이 빠지지 않게 했다. 지도 다시 시도·엔진 실패 판에서 이전 겹침 안내를 지운다. 지워졌던 로그 filter 시험 3개를 되살렸다.
+- 알려 둔 동작 변화(후속 후보): 로그인 감사는 공용 기록기가 2초에 끊는다(API가 느리면 그 실패가 DB 실패 제한에 안 셀 수 있음, 메모리 제한은 적용). 신뢰 proxy 0 hop 기본에서는 로그인이 한 버킷을 나눠 동시 로그인은 429(1초 재시도). 결과 캐시 miss의 느린 표본은 SQL 수·시간이 0으로 남는다(Common `ResultCache`가 빈 문맥에서 적재).

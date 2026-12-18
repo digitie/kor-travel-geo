@@ -11,11 +11,14 @@ const TRUSTED_PROXY_HOPS_ENV = "KTG_UI_TRUSTED_PROXY_HOPS";
 
 /**
  * Number of trusted reverse proxies in front of the UI (0 = reachable directly, default).
- * Parsing is `@kor-travel/ui/admin-request`'s `parseTrustedProxyHops` (an old boolean flag
- * `true`/`on`/`yes` reads as 1 hop; invalid, negative or >16 reads as 0).
+ * Geo has only ever accepted a non-negative integer here. Common's `parseTrustedProxyHops` also
+ * reads an old boolean flag (`true`/`on`/`yes`) as 1 hop — Geo does not: a non-integer value stays
+ * 0 so a directly exposed UI never starts trusting a forged `X-Forwarded-For`. Integers go through
+ * Common (negative or >16 reads as 0).
  */
 export function trustedProxyHops(env: Env = process.env): number {
-  return parseTrustedProxyHops(env[TRUSTED_PROXY_HOPS_ENV]);
+  const raw = (env[TRUSTED_PROXY_HOPS_ENV] ?? "").trim();
+  return /^\d+$/.test(raw) ? parseTrustedProxyHops(raw) : 0;
 }
 
 /**

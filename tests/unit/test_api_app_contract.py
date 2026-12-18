@@ -192,7 +192,10 @@ async def test_performance_monitoring_uses_stable_route_label_for_unmatched_404(
 
 
 @pytest.mark.asyncio
-async def test_request_timing_enqueues_slow_request_sample() -> None:
+async def test_request_timing_enqueues_slow_request_sample(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="kortravelcommon.web.timing")
     app = FastAPI()
 
     @app.get("/items/{item_id}")
@@ -206,7 +209,7 @@ async def test_request_timing_enqueues_slow_request_sample() -> None:
         ops_slow_sample_min_interval_ms=0,
     )
     slow_observability.configure_slow_observability(settings)
-    _install_request_timing(app, settings)
+    _install_request_timing(app)
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -224,6 +227,9 @@ async def test_request_timing_enqueues_slow_request_sample() -> None:
     assert samples[0].context["sql_count"] == 0
     assert {"sql_ms", "pool_wait_ms", "cpu_ms"} <= set(samples[0].context)
     assert "서울특별시" not in str(slow_observability.sample_record(samples[0]))
+    # Common's own slow_request WARNING stays off: the root WARNING handler would copy every
+    # slow request into the ops-console log ledger.
+    assert not [r for r in caplog.records if r.name == "kortravelcommon.web.timing"]
 
 
 @pytest.mark.asyncio
