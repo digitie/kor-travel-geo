@@ -232,6 +232,10 @@ test.describe("LIVE public API key security", () => {
     const label = `live-e2e-${browserName}-${Date.now()}`;
     // 공용 PublicApiKeyPanel(@kor-travel/ui/settings): 라벨 입력 `라벨`, 생성 `랜덤 생성`, 원문 `public-api-key-value`.
     const panel = page.locator('[data-slot="public-api-key-panel"]');
+    // 목록(또는 빈 상태)이 뜬 뒤에 입력한다 — 하이드레이션 전에 채운 라벨이 사라지면 폐기 정리가 키를 못 찾는다.
+    await expect(
+      panel.locator('[data-slot="public-api-key-row"], [data-slot="public-api-key-empty"]').first()
+    ).toBeVisible({ timeout: LIVE_TIMEOUT });
     await panel.getByLabel("라벨").fill(label);
 
     const [createResponse] = await Promise.all([

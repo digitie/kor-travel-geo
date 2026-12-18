@@ -3,8 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PAGES, adminPageHeading } from "../../lib/admin-pages";
 
 // 예전(#402 이전) 화면은 VWorld 키를 localStorage `kortravelgeo.vworldApiKey`에 오래 두었다.
-// 지금은 XSS 노출면을 줄이려고 현재 탭(메모리)에서만 우선 적용하므로, 이 이름이 어느 웹 저장소에도
-// 다시 생기지 않는지를 확인한다(lib/vworld-key.ts).
+// 지금은 XSS 노출면을 줄이려고 현재 탭(메모리)에서만 우선 적용하므로, 이 이름을 읽지도 않고
+// local·session 저장소에 다시 쓰지도 않는지를 확인한다(lib/vworld-key.ts).
 const LEGACY_VWORLD_STORAGE_KEY = "kortravelgeo.vworldApiKey";
 
 // FieldLabel 옆 HelpTip 버튼(aria-label "VWorld 인증키 도움말")과의 substring 충돌을
@@ -32,7 +32,7 @@ async function routeRuntimeConfig(page: Page, vworldApiKey: string) {
   });
 }
 
-/** 웹 저장소(local·session) 어디에든 VWorld 키 값이나 옛 키 이름이 남았는지 본다. */
+/** local·session 저장소에 VWorld 키 값이나 옛 키 이름이 남았는지 본다(쿠키·IndexedDB는 범위 밖). */
 async function webStorageLeaks(page: Page, secret: string) {
   return page.evaluate(
     ({ legacyKey, value }) => {
@@ -91,6 +91,21 @@ test.describe("VWorld 설정 UI", () => {
     await expect(input).toHaveValue("env-key");
     await expect(statusValue(page, "적용 출처")).toHaveText(".env 기본값");
     expect(await webStorageLeaks(page, "browser-key")).toEqual([]);
+  });
+
+  test("옛 localStorage 키는 읽지 않고 .env 키를 쓴다", async ({ page }) => {
+    await page.addInitScript(
+      ({ key, value }) => {
+        const storage = (globalThis as unknown as Record<string, Storage>)["local" + "Storage"];
+        storage.setItem(key, value);
+      },
+      { key: LEGACY_VWORLD_STORAGE_KEY, value: "legacy-browser-key" }
+    );
+    await routeRuntimeConfig(page, "env-key");
+
+    await page.goto("/admin/settings");
+    await expect(page.getByLabel(VWORLD_KEY_LABEL, { exact: true })).toHaveValue("env-key");
+    await expect(statusValue(page, "적용 출처")).toHaveText(".env 기본값");
   });
 
   test("현재 탭 입력값은 새로 고침하면 남지 않고 .env 키로 돌아간다", async ({ page }) => {
@@ -166,7 +181,7 @@ test.describe("공용 설정 구역", () => {
       await expect(settingsSection(page, title)).toBeVisible();
     }
 
-    // 비밀값 원문은 내려오지 않는다 — 입력은 비어 있고 설정 여부·끝자리 힌트만 보인다.
+    // 비밀값 입력은 힌트로 미리 채우지 않는다 — 입력은 비어 있고 설정 여부·끝자리 힌트만 보인다.
     const rustfs = settingsSection(page, "RustFS 저장소");
     const accessKey = rustfs.getByLabel("Access key", { exact: true });
     await expect(accessKey).toHaveValue("");
@@ -174,9 +189,11 @@ test.describe("공용 설정 구역", () => {
     await expect(rustfs.getByText("····wxyz")).toBeVisible();
     const secretKey = rustfs.getByLabel("Secret key", { exact: true });
     await expect(secretKey).toHaveValue("");
-    await expect(secretKey).not.toHaveAccessibleDescription(/설정됨/);
+    await expect(secretKey).toHaveAccessibleDescription(/미설정/);
 
     // 역할 안내는 표시용이고 판정은 API가 하지만, "역할 없음" 안내와 생성 버튼 잠금은 함께 움직여야 한다.
+    // CI(ci_admin_shell.sh)는 기본 세션 역할(source_file_manager 포함)이라 잠금 해제 쪽만 돈다. 잠금 쪽은
+    // KTG_ADMIN_SESSION_ROLES=viewer 등으로 띄운 서버에서 돌고, 단위 시험(settings-panel.test.tsx)이 함께 지킨다.
     const panel = page.locator('[data-slot="public-api-key-panel"]');
     await expect(panel.getByText(/필요 역할: source_file_manager \(원천 파일 관리\)/)).toBeVisible();
     const create = panel.getByRole("button", { exact: true, name: "랜덤 생성" });
