@@ -1,18 +1,15 @@
 import {
-  buildBffRequestInit,
   buildBffTarget,
   filterBffResponseHeaders,
-  forwardBffRequestHeaders,
-  type BffRequestInit
+  forwardBffRequestHeaders
 } from "@kor-travel/ui/admin-bff";
 import { KNOWN_ADMIN_ROLES, type AdminRole, type SessionRole } from "@/lib/roles";
 
-// 대상 검증·헤더 허용 목록 복사·스트리밍 요청 설정은 @kor-travel/ui/admin-bff 프리미티브를 쓴다.
-// 공용 `createBffHandler`는 쓰지 않는다 — 장시간 원천 작업의 전용 undici dispatcher, upstream 지표,
-// 기존 오류 의미(대상 거절 403, upstream 오류 전파)와 Origin 선택 전달을 route가 직접 다룬다.
+// BFF route(`app/api/proxy/[...path]`)는 공용 `createBffHandler`(@kor-travel/ui/admin-bff)로 돈다. 이 파일은
+// Geo 고유 설정 — 허용 경로·전달 헤더 목록, 행위자·역할·내부 비밀 헤더, Origin 선택 전달 — 만 둔다.
 
 // `idempotency-key`는 운영 콘솔 동작(`POST /v1/ops/actions`)의 멱등 키다(같은 의도의 재시도는 같은 키).
-const ALLOWED_FORWARD_HEADERS = ["accept", "content-type", "user-agent", "idempotency-key"];
+export const ALLOWED_FORWARD_HEADERS: readonly string[] = ["accept", "content-type", "user-agent", "idempotency-key"];
 // 브라우저 `Origin`은 실시간 채널 ticket 발급에만 넘긴다. API가 허용 목록과 대조하고 ticket을 그 origin에
 // 묶는다. 다른 경로에 넘기면 API의 Origin 판정(CSRF 등)이 BFF 뒤에서 뜻하지 않게 바뀔 수 있어 넘기지 않는다.
 const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
@@ -22,7 +19,7 @@ const ORIGIN_FORWARD_ROUTES = new Set(["POST /v1/ops/live/ticket"]);
 // Response, so copying content-encoding would claim a compression the bytes no longer have
 // (ERR_CONTENT_DECODING_FAILED in the browser), and content-length for a re-streamed body is
 // the runtime's job, not ours to restate.
-const ALLOWED_RESPONSE_HEADERS = [
+export const ALLOWED_RESPONSE_HEADERS: readonly string[] = [
   "content-type",
   "cache-control",
   "retry-after",
@@ -38,7 +35,9 @@ const LIVE_E2E_ADMIN_ACTOR_ENV = "KTG_LIVE_E2E_ADMIN_ACTOR";
 const LIVE_E2E_ADMIN_ROLES_ENV = "KTG_LIVE_E2E_ADMIN_ROLES";
 const ADMIN_PROXY_SECRET_ENV = "KTG_ADMIN_PROXY_SECRET";
 
-export type ProxyRequestInit = BffRequestInit;
+/** BFF가 내부 API로 보내는 경로 접두. */
+export const PROXY_ALLOW_PREFIXES: readonly string[] = ["/v1/", "/v2/"];
+
 type Env = Record<string, string | undefined>;
 
 export type LiveE2EAdminIdentity = {
@@ -53,7 +52,7 @@ export function buildProxyTarget(
 ): URL | null {
   try {
     // segment의 `/`·`\`·`.`·`..`·제어 문자와 /v1/·/v2/ 밖 경로는 공용 검증이 거절한다.
-    return buildBffTarget(pathSegments, search, internalBase, { allowPrefixes: ["/v1/", "/v2/"] });
+    return buildBffTarget(pathSegments, search, internalBase, { allowPrefixes: PROXY_ALLOW_PREFIXES });
   } catch {
     return null;
   }
@@ -91,9 +90,38 @@ export function liveE2EAdminIdentityFromEnv(
   return { actor, roles };
 }
 
-/** 이 요청에 브라우저 `Origin`을 넘기는가(실시간 채널 ticket 발급만). */
-export function shouldForwardOrigin(method: string, target: URL): boolean {
-  return ORIGIN_FORWARD_ROUTES.has(`${method.toUpperCase()} ${target.pathname}`);
+/** 이 요청에 브라우저 `Origin`을 넘기는가(실시간 채널 ticket 발급만). `pathname`은 내부 API 경로다. */
+export function shouldForwardOrigin(method: string, pathname: string): boolean {
+  return ORIGIN_FORWARD_ROUTES.has(`${method.toUpperCase()} ${pathname}`);
+}
+
+/**
+ * 내부 요청에 서버가 새로 붙이는 헤더(브라우저 값은 허용 목록 복사에서 이미 버려진다): 선택 Origin,
+ * 행위자·역할, 운영 admin proxy 비밀. `createBffHandler`의 `authorize` 결과 `headers`로 쓴다.
+ */
+export function proxyIdentityHeaders(
+  source: Headers,
+  env: Env = process.env,
+  sessionIdentity: LiveE2EAdminIdentity | null = null,
+  options: { forwardOrigin?: boolean } = {}
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (options.forwardOrigin) {
+    const origin = source.get("origin");
+    if (origin) {
+      headers.origin = origin;
+    }
+  }
+  const identity = sessionIdentity ?? liveE2EAdminIdentityFromEnv(env);
+  if (identity !== null) {
+    headers["X-KTG-Actor"] = identity.actor;
+    headers["X-KTG-Roles"] = identity.roles.join(",");
+    const proxySecret = env[ADMIN_PROXY_SECRET_ENV]?.trim();
+    if (proxySecret) {
+      headers["X-KTG-Admin-Proxy-Secret"] = proxySecret;
+    }
+  }
+  return headers;
 }
 
 export function forwardedProxyHeaders(
@@ -102,23 +130,10 @@ export function forwardedProxyHeaders(
   sessionIdentity: LiveE2EAdminIdentity | null = null,
   options: { forwardOrigin?: boolean } = {}
 ): Headers {
-  const headers = forwardBffRequestHeaders(source, { allow: ALLOWED_FORWARD_HEADERS });
-  if (options.forwardOrigin) {
-    const origin = source.get("origin");
-    if (origin) {
-      headers.set("origin", origin);
-    }
-  }
-  const identity = sessionIdentity ?? liveE2EAdminIdentityFromEnv(env);
-  if (identity !== null) {
-    headers.set("X-KTG-Actor", identity.actor);
-    headers.set("X-KTG-Roles", identity.roles.join(","));
-    const proxySecret = env[ADMIN_PROXY_SECRET_ENV]?.trim();
-    if (proxySecret) {
-      headers.set("X-KTG-Admin-Proxy-Secret", proxySecret);
-    }
-  }
-  return headers;
+  return forwardBffRequestHeaders(source, {
+    allow: ALLOWED_FORWARD_HEADERS,
+    set: proxyIdentityHeaders(source, env, sessionIdentity, options)
+  });
 }
 
 export function filteredResponseHeaders(upstream: Headers): Headers {
@@ -127,17 +142,4 @@ export function filteredResponseHeaders(upstream: Headers): Headers {
     headers.set("content-type", "application/json");
   }
   return headers;
-}
-
-export function buildProxyRequestInit(
-  method: string,
-  headers: Headers,
-  body: ReadableStream<Uint8Array> | null,
-  signal?: AbortSignal
-): ProxyRequestInit {
-  // 클라이언트 취소를 upstream fetch로 넘긴다. 없으면 취소된 요청이 undici 연결을 새게 해
-  // pool이 마른다(cf. kor-travel-concierge #111). 공용 기본은 `redirect: "manual"`이지만 기존
-  // Geo BFF는 내부 API 리디렉션(FastAPI 끝 슬래시 307 등)을 서버에서 따라갔으므로 그대로 둔다 —
-  // 대상은 내부 API 한 곳이고 리디렉션 위치는 브라우저에 전달하지 않는다.
-  return { ...buildBffRequestInit(method, headers, body, signal), redirect: "follow" };
 }

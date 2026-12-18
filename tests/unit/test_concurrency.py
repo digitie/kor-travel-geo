@@ -150,11 +150,25 @@ async def test_shared_source_lock_is_released_after_failure() -> None:
             AdvisoryLockKey.global_key(AdvisoryLockNamespace.SOURCE_STATE), shared=True,
         ):
             raise RuntimeError("적재 실패")
+    # Common ``exclusive(shared=True)``: the same dedicated AUTOCOMMIT connection, shared mode.
     assert conn.calls == [
-        "SELECT pg_try_advisory_lock_shared(:lock_key)",
-        "SELECT pg_advisory_unlock_shared(:lock_key)",
+        "SELECT pg_try_advisory_lock_shared(:lock_id)",
+        "SELECT pg_advisory_unlock_shared(:lock_id)",
     ]
-    assert conn.commits == 2
+    assert conn.isolation_level == "AUTOCOMMIT"
+    assert not conn.invalidated
+
+
+@pytest.mark.asyncio
+async def test_shared_source_lock_busy_is_a_conflict() -> None:
+    conn = _FakeConnection(acquired=False)
+    with pytest.raises(ConcurrentExecutionError):
+        async with cross_process_lock(
+            _FakeEngine(conn),  # type: ignore[arg-type]
+            AdvisoryLockKey.global_key(AdvisoryLockNamespace.SOURCE_STATE), shared=True,
+        ):
+            pass
+    assert conn.calls == ["SELECT pg_try_advisory_lock_shared(:lock_id)"]
 
 
 def test_cli_and_api_register_cross_process_lock_helpers() -> None:

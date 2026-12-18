@@ -1,7 +1,7 @@
 "use client";
 
 import { MapTileNotice, mapTileState, type MapTileState } from "@kor-travel/ui/map-presentation";
-import { GPUInitializationError, setWorkerUrl } from "maplibre-gl";
+import { setWorkerUrl } from "maplibre-gl";
 import type {
   ErrorEvent as MapLibreErrorEvent,
   Map as MapLibreMap,
@@ -15,10 +15,16 @@ import {
   useMap,
   useMapLoaded,
   VWorldMap,
-  type VWorldMapFallbackInfo,
   type VWorldLayerType
 } from "@/lib/vworld";
-import { MapEngineState, isMapUsable, useVWorldKey } from "@kor-travel/ui/map-engine";
+import {
+  MapEngineState,
+  MapStatusOverlay,
+  createMapStatusFallback,
+  isMapUsable,
+  useMapRetry,
+  useVWorldKey
+} from "@kor-travel/ui/map-engine";
 
 // 번들러가 라이브러리의 import.meta.url을 바꿔도 같은 설치 버전의 worker를 제공한다.
 setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -47,7 +53,14 @@ const OVERLAY_SOURCE_ID = "kor-travel-geo-overlay";
 const OVERLAY_FILL_LAYER_ID = "kor-travel-geo-overlay-fill";
 const OVERLAY_LINE_LAYER_ID = "kor-travel-geo-overlay-line";
 const OVERLAY_POINT_LAYER_ID = "kor-travel-geo-overlay-point";
-const MAP_LOADING_SKELETON = <MapOverlay text="지도 로딩 중" />;
+// 스타일까지 15초 안에 못 받으면 엔진이 지도를 걷고 `load-timeout` 판을 보인다(common 지도 안내).
+const MAP_LOAD_TIMEOUT_MS = 15_000;
+// 엔진 오류는 원본 메시지·주소에 VWorld 키가 경로 조각으로 들어갈 수 있어 코드만 남긴다.
+const mapStatusFallback = createMapStatusFallback({
+  onFailure: ({ code }) => {
+    console.error("[VWorldMap] 지도를 표시할 수 없습니다", { code });
+  }
+});
 type MapBBox = [number, number, number, number];
 
 type MapResourceError = Error & {
@@ -108,6 +121,8 @@ function LoadedCoordinateMap({
   onClick?: (point: Coordinate) => void;
 }) {
   const [initialCenter] = useState(() => point ?? DEFAULT_CENTER);
+  // 로딩 지연 안내의 다시 시도는 지도를 새로 마운트한다(엔진 실패 판의 다시 시도는 엔진 `retry`).
+  const { attempt, retry } = useMapRetry();
   const tiles = useRef<MapTileState | null>(null);
   const loadedOnceRef = useRef(false);
   const [notice, setNotice] = useState<MapNotice | null>(null);
@@ -126,7 +141,9 @@ function LoadedCoordinateMap({
   }, []);
   const handleError = useCallback((event: MapLibreErrorEvent) => {
     if (!isVWorldTileError(event)) {
-      setNotice({ message: "지도 로딩 실패" });
+      // 첫 load 전 지도 자체 오류(스타일 실패 등)는 엔진이 분류해 `errorFallback` 판으로 보인다.
+      // load 뒤 실행 중 오류만 겹침 안내로 알린다.
+      if (loadedOnceRef.current) setNotice({ message: "지도 로딩 실패" });
       return;
     }
     if (isAbortedTileError(event)) return;
@@ -153,18 +170,21 @@ function LoadedCoordinateMap({
   }, [onClick]);
 
   return (
-    <div className="vworld-map-shell">
+    // 지도 안내 판(`MapStatusOverlay`)은 이 영역을 덮는다. tabIndex=-1이면 다시 시도 뒤 초점이 여기로 돌아온다.
+    <div aria-label="VWorld 지도" className="vworld-map-shell" role="region" tabIndex={-1}>
       <VWorldMap
+        key={attempt}
         apiKey={apiKey}
         bbox={mapBounds}
         cameraTarget={cameraTarget}
         cameraTransition="instant"
         center={[initialCenter.x, initialCenter.y]}
         className="vworld-map"
-        fallback={renderVWorldFallback}
+        errorFallback={mapStatusFallback}
         geolocate={false}
         layerType={layerType}
-        loadingSkeleton={MAP_LOADING_SKELETON}
+        loadTimeoutMs={MAP_LOAD_TIMEOUT_MS}
+        loadingSkeleton={<MapStatusOverlay onRetry={retry} state="loading" />}
         maxZoom={getVWorldMaxZoom(layerType)}
         onClick={emitClickedCoordinate}
         onError={handleError}
@@ -349,28 +369,6 @@ function tileErrorStatus(event: MapLibreErrorEvent): number | null {
   }
   const matched = error.message.match(/HTTP error\s+(\d+)/i);
   return matched ? Number.parseInt(matched[1], 10) : null;
-}
-
-function renderVWorldFallback(info: VWorldMapFallbackInfo) {
-  return <VWorldMapFallback info={info} />;
-}
-
-function VWorldMapFallback({ info }: { info: VWorldMapFallbackInfo }) {
-  // `info.error` (present only for reason "map-init-error", e.g. the browser lacking the
-  // WebGL2 support maplibre-gl v6 now requires) is otherwise swallowed by the vendored
-  // VWorldMapView — surface it here so it's at least visible in devtools/error tracking.
-  useEffect(() => {
-    if (info.error) {
-      console.error("[VWorldMap] map initialization failed:", info.error);
-    }
-  }, [info.error]);
-  const message =
-    info.reason === "missing-api-key"
-      ? "VWorld API 키 미설정"
-      : info.error instanceof GPUInitializationError
-        ? "이 브라우저는 지도에 필요한 WebGL2를 지원하지 않습니다"
-        : "지도 로딩 실패";
-  return <MapOverlay text={message} />;
 }
 
 function MapOverlay({ text }: { text: string }) {

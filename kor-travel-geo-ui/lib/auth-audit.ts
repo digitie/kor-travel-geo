@@ -1,5 +1,9 @@
 import type { NextRequest } from "next/server";
-import { createAuthAuditRecorder, type AuthAuditSend } from "@kor-travel/ui/admin-auth-audit";
+import {
+  createAuthAuditRecorder,
+  createHttpAuthAuditSink,
+  type AuthAuditSend
+} from "@kor-travel/ui/admin-auth-audit";
 import { trustedClientIp } from "@/lib/request-ip";
 
 const INTERNAL_BASE = process.env.KTG_API_INTERNAL_URL ?? "http://localhost:12501";
@@ -17,40 +21,27 @@ type AuthAuditEvent = {
 };
 
 /**
- * Geo 내부 API `/v1/admin/auth-events`로 보낸다. 공용 `createHttpAuthAuditSink`는 `request_id`를
- * 함께 싣는데 Geo의 `AdminAuthEventRequest`는 모르는 필드를 거절(extra=forbid, 422)하므로 본문은
- * 여기서 Geo 계약대로 만든다. 대기 상한·무예외 처리는 공용 기록기가 맡는다.
+ * Geo 내부 API `/v1/admin/auth-events`로 보낸다. Geo `AdminAuthEventRequest`는 모르는 필드를 거절하므로
+ * (extra=forbid, 422) 요청 ID는 본문 `request_id`가 아니라 `x-request-id` 헤더로만 싣는다
+ * (`requestIdIn: "header"` — API가 그 헤더를 감사 행 `request_id`로 남긴다). 멱등 키는 이 수집 경로가
+ * 쓰지 않으므로 붙이지 않는다. 대기 상한·무예외 처리는 공용 기록기가 맡는다.
  */
-const sendToGeoApi: AuthAuditSend = async (event, signal) => {
-  const headers = new Headers({
-    "content-type": "application/json",
-    "x-ktg-actor": AUTH_AUDIT_ACTOR,
-    "x-ktg-roles": AUTH_AUDIT_ROLES
-  });
-  const proxySecret = process.env[ADMIN_PROXY_SECRET_ENV]?.trim();
-  if (proxySecret) {
-    headers.set("x-ktg-admin-proxy-secret", proxySecret);
-  }
-  const response = await fetch(new URL("/v1/admin/auth-events", INTERNAL_BASE), {
-    method: "POST",
-    headers,
-    cache: "no-store",
-    signal,
-    body: JSON.stringify({
-      attempted_username: event.attemptedUsername?.trim() || null,
-      client_ip: event.clientIp ?? null,
-      event_type: event.eventType,
-      next_path: event.nextPath ?? null,
-      outcome: event.outcome,
-      reason: event.reason ?? null,
-      user_agent: event.userAgent ?? null
-    })
-  });
-  await response.body?.cancel().catch(() => undefined);
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-};
+const sendToGeoApi: AuthAuditSend = createHttpAuthAuditSink({
+  url: () => new URL("/v1/admin/auth-events", INTERNAL_BASE),
+  headers: () => {
+    const headers: Record<string, string> = {
+      "x-ktg-actor": AUTH_AUDIT_ACTOR,
+      "x-ktg-roles": AUTH_AUDIT_ROLES
+    };
+    const proxySecret = process.env[ADMIN_PROXY_SECRET_ENV]?.trim();
+    if (proxySecret) {
+      headers["x-ktg-admin-proxy-secret"] = proxySecret;
+    }
+    return headers;
+  },
+  idempotencyKey: false,
+  requestIdIn: "header"
+});
 
 // 로그인은 감사 저장소 가용성에 묶이지 않는다: 기록은 예외를 던지지 않고 2초 뒤에는 반환한다.
 const recordAudit = createAuthAuditRecorder({ send: sendToGeoApi });
@@ -63,6 +54,8 @@ export async function recordAuthAuditEvent(
     ...event,
     // 신뢰 프록시로 확인한 IP만 남긴다. 위조 가능한 X-Forwarded-For는 null로 버린다(lib/request-ip).
     clientIp: trustedClientIp(request),
+    // 감사 행과 API 로그를 잇는 서버 발급 ID(브라우저 x-request-id는 믿지 않는다).
+    requestId: crypto.randomUUID(),
     userAgent: request.headers.get("user-agent")?.slice(0, USER_AGENT_MAX_LENGTH) ?? null
   });
 }

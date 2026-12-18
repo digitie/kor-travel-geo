@@ -193,18 +193,11 @@ def test_redact_log_text_masks_value_and_keeps_name(name: str) -> None:
         (f"/x?key=&apikey={_SECRET}", "/x?key=[REDACTED]&apikey=[REDACTED]"),
         # Starlette은 ``&``로만 나누므로 ``AB;CD``·탭 포함 값 전체가 키다. 꼬리를 남기지 않는다.
         (f"/x?key=AB;{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
-        pytest.param(
-            f"/x?key=AB\t{_SECRET}&n=1",
-            "/x?key=[REDACTED]&n=1",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "Common 가림은 값 안의 탭에서 멈춘다(옛 Geo 규칙은 `&`까지 가렸다). "
-                    "uvicorn(h11·httptools)은 공백 문자가 든 request-target을 거절하므로 access "
-                    "log에는 나오지 않는다 — common 후속 보강 대상"
-                ),
-            ),
-        ),
+        # Common 1.8.0: 값 안 TAB 뒤 꼬리도 가린다(꼬리 바로 뒤에 ``&이름=``이 올 때만 — TAB 구분
+        # 로그 열은 남긴다). uvicorn은 공백 문자가 든 request-target을 거절하지만 다른 로그 경로 대비.
+        (f"/x?key=AB\t{_SECRET}&n=1", "/x?key=[REDACTED]&n=1"),
+        # 보수 규칙: TAB 뒤에 ``&이름=``이 없으면 TAB 구분 로그 열로 보고 남긴다.
+        ("/x?key=AB\tnext-column", "/x?key=[REDACTED]\tnext-column"),
         (
             "Server error '500 Internal Server Error' for url "
             f"'https://example.invalid/download?serviceKey={_SECRET}&downloadKnd=1'",
