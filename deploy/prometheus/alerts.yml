@@ -1,0 +1,33 @@
+# kor-travel-geo 경보 규칙 — 정본.
+#
+# 평가는 n150 중앙 Prometheus(Manager ADR-70)다. odroid에는 Prometheus가 없다. Manager 저장소가 이 파일을
+# `config/prometheus/rules/kor-travel-geo.yml`로 통째로 옮기고 머리에 `# source: kor-travel-geo@<sha> deploy/prometheus/alerts.yml`을
+# 적는다 — sha는 odroid에 배포된 geo commit이어야 한다(아직 배포되지 않은 지표의 규칙은 아무것도 고르지 않거나 거짓으로 운다).
+# 사본은 손으로 고치지 않는다 — 고칠 것은 여기서 고친다. job 이름은 Manager registry 파생 job(`kor-travel-geo-api`,
+# `kor-travel-geo-ui`)이어야 한다. 발송은 Alertmanager가 아니라 Manager 수집 경보(`prometheus_alerts`)다: `severity: critical`이면
+# Telegram 바로, 그 밖에는 매일 요약.
+#
+# 동작은 `tests/prometheus/alerts_test.yml`(CI `promtool test rules`, 운영과 같은 v2.53.1)이 고정한다.
+groups:
+  - name: kor-travel-geo
+    rules:
+      # 관리 UI 세션 역할 형식 오류(공용 `useAdminRoles`의 `onIssue`, AC-17). UI 서버(`resolveAdminSessionRoles`)는 알려진
+      # 역할만 내려 주므로 정상 운영에서는 0이다. 하나라도 늘면 UI 서버와 브라우저가 역할 목록을 다르게 읽는 계약 결함이라
+      # `for:` 없이 바로 운다. 카운터는 다섯 issue child를 0으로 미리 내보내므로 첫 보고도 increase()에 잡힌다.
+      # 경보는 마지막 보고 뒤 1시간 창이 지나면 풀린다. 넘친 보고(`ktg_ui_admin_roles_issue_reports_dropped_total`)는
+      # 이 카운터가 이미 늘었을 때만 생기므로 따로 경보하지 않는다 — 규모를 볼 때만 함께 읽는다.
+      - alert: GeoUiAdminRolesIssue
+        expr: |
+          sum by (issue) (increase(ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Geo 관리 UI 세션 역할 형식 오류({{ $labels.issue }})"
+          description: >-
+            지난 1시간에 관리 UI 문서 약 {{ $value | printf "%.0f" }}개가 세션 역할 형식 오류 `{{ $labels.issue }}`를 보았다.
+            UI 서버와 브라우저가 역할 목록을 다르게 읽는다는 뜻이다(계약 결함, AC-17) — 사용자는 최소 권한과 다시 시도 안내를 본다.
+            확인할 것: (1) odroid geo UI 이미지의 공용 `@kor-travel/ui` 버전이 서버·client 번들에서 같은지(배포 직후 옛 탭이 남았는지 포함),
+            (2) `/admin/*` 레이아웃이 내려 주는 `sessionRoles`(odroid `KTG_ADMIN_SESSION_ROLES`를 서버 `resolveAdminSessionRoles`가 거른 값)가
+            client parser가 아는 역할(공용 기준 역할 + `lib/roles.ts` `KNOWN_ADMIN_ROLES`)과 같은지(`unknown-role`·`too-many`),
+            형식이 맞는지(`missing`·`not-array`·`invalid-entry`), (3) UI 로그의 역할 경고와
+            `ktg_ui_admin_roles_issue_reports_dropped_total`(상한으로 버린 보고 수 — 실제 규모는 이보다 크다).

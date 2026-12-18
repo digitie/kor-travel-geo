@@ -1,0 +1,74 @@
+# promtool unit tests for deploy/prometheus/alerts.yml (CI: `promtool test rules`).
+#
+# 저장소 루트에서:
+#   docker run --rm --entrypoint promtool \
+#     -v "$PWD/deploy/prometheus:/etc/prometheus:ro" -v "$PWD/tests/prometheus:/tests:ro" \
+#     prom/prometheus:v2.53.1 test rules /tests/alerts_test.yml
+#
+# 중앙 Prometheus는 15초마다 긁는다. UI는 다섯 issue child를 0으로 미리 내보낸다.
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 정상 운영: 0이 이어지면 울리지 않는다.
+  - interval: 15s
+    input_series:
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+        values: '0x480'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts: []
+
+  # 보고 하나(0 → 1, 10분 시점)는 바로 울리고 1시간 창이 지나면 풀린다. 0으로 미리 내보낸 child라 첫 보고를 잡는다.
+  # issue별로 갈라진다. 다른 job의 같은 이름 지표는 고르지 않는다.
+  - interval: 15s
+    input_series:
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+        values: '0x40 1x400'
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="missing"}'
+        values: '0x440'
+      - series: 'ktg_ui_admin_roles_issues_total{job="other-ui",instance="127.0.0.1:1",issue="missing"}'
+        values: '0x40 5x400'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              issue: unknown-role
+            exp_annotations: &unknown_role_annotations
+              summary: "Geo 관리 UI 세션 역할 형식 오류(unknown-role)"
+              description: >-
+                지난 1시간에 관리 UI 문서 약 1개가 세션 역할 형식 오류 `unknown-role`를 보았다.
+                UI 서버와 브라우저가 역할 목록을 다르게 읽는다는 뜻이다(계약 결함, AC-17) — 사용자는 최소 권한과 다시 시도 안내를 본다.
+                확인할 것: (1) odroid geo UI 이미지의 공용 `@kor-travel/ui` 버전이 서버·client 번들에서 같은지(배포 직후 옛 탭이 남았는지 포함),
+                (2) `/admin/*` 레이아웃이 내려 주는 `sessionRoles`(odroid `KTG_ADMIN_SESSION_ROLES`를 서버 `resolveAdminSessionRoles`가 거른 값)가
+                client parser가 아는 역할(공용 기준 역할 + `lib/roles.ts` `KNOWN_ADMIN_ROLES`)과 같은지(`unknown-role`·`too-many`),
+                형식이 맞는지(`missing`·`not-array`·`invalid-entry`), (3) UI 로그의 역할 경고와
+                `ktg_ui_admin_roles_issue_reports_dropped_total`(상한으로 버린 보고 수 — 실제 규모는 이보다 크다).
+      - eval_time: 75m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts: []
+
+  # UI 재시작(카운터가 0부터 다시)은 경보가 아니다. 재시작 뒤 보고는 다시 잡힌다(3 → 0 → 1).
+  - interval: 15s
+    input_series:
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+        values: '3x300 0x40 1x100'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              issue: unknown-role
+            exp_annotations: *unknown_role_annotations
