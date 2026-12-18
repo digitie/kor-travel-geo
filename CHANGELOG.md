@@ -11,6 +11,10 @@
 
 본 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다. 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따른다.
 
+## Unreleased — 역할 형식 오류 경보
+
+경보 규칙 정본 `deploy/prometheus/alerts.yml`을 새로 두고 `GeoUiAdminRolesIssue`(관리 UI 역할 형식 오류 지표가 지난 1시간에 늘면 issue별로 바로, `warning`)와 그 짝 `GeoUiScrapeDown`(UI 지표 수집 5분 단절)을 넣었다. 평가는 n150 중앙 Prometheus이며 Manager의 규칙 사본으로 반영한다.
+
 ## Unreleased — 역할 형식 오류 지표·감사 경고 줄 상한
 
 관리 UI가 세션 역할 형식 오류를 본 문서 수를 `ktg_ui_admin_roles_issues_total{issue}`로 센다(라벨은 오류 종류 닫힌 목록 하나, 60초마다 세션당 5건·프로세스당 30건 상한, 넘친 보고는 `ktg_ui_admin_roles_issue_reports_dropped_total`). 정상 운영에서는 0이어야 하며 0이 아니면 역할 목록 불일치 결함이다. 로그인 감사 기록 확인 실패 경고는 60초마다 사건·원인 조합별 첫 줄과 조합별 생략 건수 요약 1줄만 남긴다.
