@@ -391,8 +391,8 @@ def _ensure_legacy_error_schemas(schema: dict[str, Any]) -> None:
 
 
 def _install_request_timing(app: FastAPI) -> None:
-    """Common ``ServerTimingMiddleware``: per-request SQL·pool·CPU cost and the slow-request
-    WARNING line. Outside admission and the GeoIP gate (queue wait counts, as before), inside
+    """Common ``ServerTimingMiddleware``: per-request SQL·pool·CPU cost (its own slow-request
+    WARNING line is off — see below). Outside admission and the GeoIP gate (queue wait counts, as before), inside
     performance monitoring. ``Server-Timing`` stays off: it would expose result-cache hits and
     pool pressure to public callers. Slow samples go to ``ops.slow_observability_samples``
     through ``on_complete`` (store and EXPLAIN stay Geo's)."""
