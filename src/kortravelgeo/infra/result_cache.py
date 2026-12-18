@@ -18,6 +18,7 @@ from contextvars import ContextVar
 from typing import Any, Literal
 
 import orjson
+from kortravelcommon.web import timing as request_timing
 from kortravelcommon.web.result_cache import CacheOutcome, ResultCache
 
 from .metrics import record_memory_result_cache
@@ -26,6 +27,11 @@ CacheService = Literal["geocode", "reverse", "search"]
 PayloadLoader = Callable[[], Awaitable[dict[str, Any]]]
 _TTL_SECONDS = 300.0
 _MAX_IN_FLIGHT = 128
+#: Common request-timing counter set when this request's answer came from a load that ran in
+#: Common's detached (empty-context) task — a miss that started it or a request coalesced onto it.
+#: The load's SQL·pool time is then not in the request's ``RequestTiming``; the slow-request sample
+#: reads this counter to leave those fields out instead of reporting a misleading 0.
+DETACHED_LOAD_COUNTER = "result_cache_load"
 
 # Common emits the outcome synchronously in the caller's task, before any await, so the
 # caller's service label is visible here.
@@ -49,6 +55,9 @@ def _decode(payload: bytes) -> dict[str, Any]:
 
 def _record(outcome: CacheOutcome) -> None:
     record_memory_result_cache(_SERVICE.get() or "unknown", outcome)
+    if outcome in ("miss", "coalesced"):
+        # Runs in the caller's task (see ``_SERVICE``), so it lands on the caller's request timing.
+        request_timing.count(DETACHED_LOAD_COUNTER)
 
 
 class MemoryResultCache:

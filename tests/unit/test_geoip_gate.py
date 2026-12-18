@@ -85,6 +85,24 @@ def test_client_ip_from_forwarded_trusts_only_configured_proxy() -> None:
     )
 
 
+def test_client_ip_from_forwarded_fails_closed_on_unparseable_hop_next_to_trusted_proxy() -> None:
+    """Common stops at an unparseable value right left of the trusted proxies and returns ``""``
+    (→ ``invalid_client_ip`` deny). The pre-Common Geo parser skipped it and kept walking left into
+    client-written entries, or fell back to the trusted proxy's own private address — which the gate
+    then allowed as ``internal_ip``: a bypass whenever the proxy reported a non-IP client."""
+    trusted = (ip_network("10.0.0.0/8"),)
+    reader = FakeReader({"8.8.4.4": "US", "1.201.1.1": "KR"})
+
+    # Proxy reported a client it could not identify (e.g. ``unknown``): no fall-back to 10.0.0.2.
+    assert client_ip_from_forwarded("10.0.0.2", "unknown", trusted) == ""
+    assert classify_ip("", reader=reader, mode="strict").reason == "invalid_client_ip"
+    # Nor to a client-written (spoofable) entry further left.
+    assert client_ip_from_forwarded("10.0.0.2", "1.201.1.1, unknown", trusted) == ""
+    # Client-written garbage left of the proxy-appended address is never reached.
+    assert client_ip_from_forwarded("10.0.0.2", "garbage, 8.8.4.4", trusted) == "8.8.4.4"
+    assert client_ip_from_forwarded("10.0.0.2", "garbage, 8.8.4.4, 10.0.0.9", trusted) == "8.8.4.4"
+
+
 def test_open_paths_match_exact_and_child_paths() -> None:
     assert is_open_path("/v1/healthz", ("/v1/healthz",))
     assert is_open_path("/metrics/prometheus", ("/metrics",))

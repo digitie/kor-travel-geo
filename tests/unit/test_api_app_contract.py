@@ -233,6 +233,55 @@ async def test_request_timing_enqueues_slow_request_sample(
 
 
 @pytest.mark.asyncio
+async def test_slow_request_sample_omits_sql_cost_of_detached_result_cache_load() -> None:
+    """Common ``ResultCache`` loads in an empty context, so the miss's SQL is not on the
+    request's timing. The sample flags it instead of reporting ``sql_count == 0``."""
+    from kortravelcommon.web import timing as request_timing
+
+    from kortravelgeo.infra.result_cache import MemoryResultCache
+
+    app = FastAPI()
+    cache = MemoryResultCache(1_000_000)
+
+    async def load() -> dict[str, Any]:
+        # The load runs detached: Common request timing is not visible here.
+        assert request_timing.current_timing() is None
+        await asyncio.sleep(0.002)
+        return {"status": "OK", "candidates": []}
+
+    @app.get("/v2/geocode")
+    async def geocode() -> dict[str, Any]:
+        payload, _ = await cache.get_or_load("k", load, service="geocode")
+        return payload
+
+    settings = Settings(
+        ops_slow_samples_enabled=True,
+        api_slow_request_ms=0,
+        ops_slow_sample_min_interval_ms=0,
+    )
+    slow_observability.configure_slow_observability(settings)
+    _install_request_timing(app)
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            miss = await client.get("/v2/geocode")
+            miss_samples = slow_observability.pop_slow_samples_for_tests()
+            hit = await client.get("/v2/geocode")
+            hit_samples = slow_observability.pop_slow_samples_for_tests()
+    finally:
+        slow_observability.reset_slow_observability_for_tests()
+        await cache.aclose()
+
+    assert miss.status_code == hit.status_code == 200
+    assert len(miss_samples) == len(hit_samples) == 1
+    assert miss_samples[0].context["result_cache_load"] == 1
+    assert not {"sql_count", "sql_ms", "pool_wait_ms"} & set(miss_samples[0].context)
+    # A hit runs no detached load: the request's own (zero) SQL cost is exact.
+    assert "result_cache_load" not in hit_samples[0].context
+    assert hit_samples[0].context["sql_count"] == 0
+
+
+@pytest.mark.asyncio
 async def test_db_query_sample_route_is_templated_not_raw_path_with_param(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
