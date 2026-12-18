@@ -371,13 +371,13 @@ def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
 
     from kortravelgeo.api.log_redaction import redact_log_text
 
-    line = f"GET /v2/reverse?job_key=abc&x=1 Authorization: Bearer {_SECRET}"
-    # Common 규칙만으로는 짧은 `…_key` 값을 가리지 않는다(비밀 아닌 `job_key` 보호) — Geo가
-    # `Redactor(extra_query_suffixes=["key"])`로 끝말 규칙을 더하는 이유.
-    assert "job_key=abc" in redact_text(line)
+    line = f"GET /v2/reverse?client_key={_SECRET}&x=1 Authorization: Bearer {_SECRET}"
+    # Common 1.7.0(#228)부터 Common 규칙도 `…_key` 이름을 가린다. Geo 추가 규칙은 그 이전 Common과의
+    # 호환용으로 남고, 결과는 같다.
+    assert f"client_key={_SECRET}" not in redact_text(line)
     masked = redact_log_text(line)
     assert _SECRET not in masked
-    assert "job_key=[REDACTED]&x=1" in masked
+    assert "client_key=[REDACTED]&x=1" in masked
     # Bearer 토큰은 Common 규칙이 가린다.
     assert "Bearer [REDACTED]" in masked
 

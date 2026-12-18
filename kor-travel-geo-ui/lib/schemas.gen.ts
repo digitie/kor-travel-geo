@@ -85,6 +85,8 @@ export const apiSchemaNames = [
   "NormalizeRequest",
   "NormalizeResponse",
   "OpsActionOutcome",
+  "OpsActionParam",
+  "OpsActionParamOption",
   "OpsActionTarget",
   "OpsAlertDelivery",
   "OpsAllowedAction",

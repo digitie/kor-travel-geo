@@ -130,7 +130,13 @@ test.describe("LIVE dataset-version API", () => {
     await loginLiveAdminPage(page, "/admin/settings");
     await page.goto("/admin/settings");
     const label = `live-e2e-dataset-version-${browserName}-${Date.now()}`;
-    await page.getByLabel("키 이름").fill(label);
+    // 공용 PublicApiKeyPanel(@kor-travel/ui/settings): 라벨 입력 `라벨`, 생성 `랜덤 생성`, 원문 `public-api-key-value`.
+    const panel = page.locator('[data-slot="public-api-key-panel"]');
+    // 목록(또는 빈 상태)이 뜬 뒤에 입력한다 — 하이드레이션 전에 채운 라벨이 사라지면 폐기 정리가 키를 못 찾는다.
+    await expect(
+      panel.locator('[data-slot="public-api-key-row"], [data-slot="public-api-key-empty"]').first()
+    ).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await panel.getByLabel("라벨").fill(label);
 
     const [createResponse] = await Promise.all([
       page.waitForResponse(
@@ -139,13 +145,14 @@ test.describe("LIVE dataset-version API", () => {
           res.request().method() === "POST",
         { timeout: LIVE_TIMEOUT }
       ),
-      page.getByRole("button", { name: "랜덤 키 생성" }).click()
+      panel.getByRole("button", { name: "랜덤 생성" }).click()
     ]);
     expect(createResponse.status()).toBe(200);
 
-    const generatedInput = page.getByLabel("생성된 키");
-    await expect(generatedInput).toBeVisible({ timeout: LIVE_TIMEOUT });
-    const generatedKey = await generatedInput.inputValue();
+    const generatedValue = panel.locator('[data-slot="public-api-key-value"]');
+    await expect(generatedValue).toBeVisible({ timeout: LIVE_TIMEOUT });
+    const generatedKey = (await generatedValue.textContent())?.trim() ?? "";
+    expect(generatedKey.length).toBeGreaterThanOrEqual(24);
 
     try {
       const direct = await directApiPost(request, "v2/dataset/version", {}, { key: generatedKey });
@@ -161,7 +168,7 @@ test.describe("LIVE dataset-version API", () => {
       // the auth PATH itself also reaches the identical response.
       expect(directBody.current?.version_token).toBe(previewBody.current?.version_token);
     } finally {
-      await page.getByRole("button", { name: `${label} 키 폐기` }).click();
+      await panel.getByRole("button", { name: `${label} 키 폐기` }).click();
       await Promise.all([
         page.waitForResponse(
           (res) =>

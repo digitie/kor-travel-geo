@@ -5,7 +5,7 @@ import {
   forwardBffRequestHeaders,
   type BffRequestInit
 } from "@kor-travel/ui/admin-bff";
-import { KNOWN_ADMIN_ROLES, type AdminRole } from "@/lib/roles";
+import { KNOWN_ADMIN_ROLES, type AdminRole, type SessionRole } from "@/lib/roles";
 
 // 대상 검증·헤더 허용 목록 복사·스트리밍 요청 설정은 @kor-travel/ui/admin-bff 프리미티브를 쓴다.
 // 공용 `createBffHandler`는 쓰지 않는다 — 장시간 원천 작업의 전용 undici dispatcher, upstream 지표,
@@ -43,7 +43,7 @@ type Env = Record<string, string | undefined>;
 
 export type LiveE2EAdminIdentity = {
   actor: string;
-  roles: AdminRole[];
+  roles: readonly SessionRole[];
 };
 
 export function buildProxyTarget(

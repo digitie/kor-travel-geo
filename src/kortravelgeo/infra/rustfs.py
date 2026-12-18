@@ -16,6 +16,7 @@ from xml.etree import ElementTree
 
 import anyio
 import httpx
+from kortravelcommon.settings import SecretStatus
 
 from kortravelgeo.dto.admin import (
     RustfsConnectionCheck,
@@ -770,10 +771,8 @@ def _strip_etag(value: str | None) -> str | None:
 
 
 def _secret_status(value: str | None) -> RustfsSecretStatus:
-    if not value:
-        return RustfsSecretStatus(configured=False)
-    hint = value[-4:] if len(value) >= 4 else None
-    return RustfsSecretStatus(configured=True, hint=hint)
+    # 공통 설정 계약(kortravelcommon.settings): 12자 미만이면 힌트를 만들지 않는다.
+    return RustfsSecretStatus(**SecretStatus.from_value(value).to_dict())
 
 
 def _settings_secret(value: Any) -> str | None:

@@ -230,7 +230,13 @@ test.describe("LIVE public API key security", () => {
     await loginLiveAdminPage(page, "/admin/settings");
     await page.goto("/admin/settings");
     const label = `live-e2e-${browserName}-${Date.now()}`;
-    await page.getByLabel("키 이름").fill(label);
+    // 공용 PublicApiKeyPanel(@kor-travel/ui/settings): 라벨 입력 `라벨`, 생성 `랜덤 생성`, 원문 `public-api-key-value`.
+    const panel = page.locator('[data-slot="public-api-key-panel"]');
+    // 목록(또는 빈 상태)이 뜬 뒤에 입력한다 — 하이드레이션 전에 채운 라벨이 사라지면 폐기 정리가 키를 못 찾는다.
+    await expect(
+      panel.locator('[data-slot="public-api-key-row"], [data-slot="public-api-key-empty"]').first()
+    ).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await panel.getByLabel("라벨").fill(label);
 
     const [createResponse] = await Promise.all([
       page.waitForResponse(
@@ -239,15 +245,15 @@ test.describe("LIVE public API key security", () => {
           res.request().method() === "POST",
         { timeout: LIVE_TIMEOUT }
       ),
-      page.getByRole("button", { name: "랜덤 키 생성" }).click()
+      panel.getByRole("button", { name: "랜덤 생성" }).click()
     ]);
     expect(createResponse.status()).toBe(200);
 
-    const generatedInput = page.getByLabel("생성된 키");
-    await expect(generatedInput).toBeVisible({ timeout: LIVE_TIMEOUT });
-    const generatedKey = await generatedInput.inputValue();
+    const generatedValue = panel.locator('[data-slot="public-api-key-value"]');
+    await expect(generatedValue).toBeVisible({ timeout: LIVE_TIMEOUT });
+    const generatedKey = (await generatedValue.textContent())?.trim() ?? "";
     expect(generatedKey.length).toBeGreaterThanOrEqual(24);
-    await expect(page.getByText("이 키는 지금 한 번만 표시됩니다.")).toBeVisible();
+    await expect(panel.getByText(/지금 한 번만 표시되니/)).toBeVisible();
 
     const directOk = await directApiPost(
       request,
@@ -260,15 +266,9 @@ test.describe("LIVE public API key security", () => {
     );
     expectStatusOk(directOk);
 
-    await page.getByRole("button", { name: "지우기" }).click();
-    await expect(page.getByLabel("생성된 키")).toHaveCount(0);
-    await expect(page.getByText("생성된 키 표시를 지웠습니다.")).toBeVisible({
-      timeout: LIVE_TIMEOUT
-    });
-
-    // 키 폐기는 ConfirmActionDialog를 거친다 — 트리거 클릭 후 다이얼로그의 "폐기" 확인
-    // 버튼을 눌러야 DELETE가 발생한다. exact:true 필수(트리거 접근명에도 "폐기" 포함).
-    await page.getByRole("button", { name: `${label} 키 폐기` }).click();
+    // 키 폐기는 확인창을 거친다 — 트리거 클릭 후 확인창의 "폐기"를 눌러야 DELETE가 발생한다.
+    // exact:true 필수(트리거 접근명에도 "폐기" 포함).
+    await panel.getByRole("button", { name: `${label} 키 폐기` }).click();
     const [revokeResponse] = await Promise.all([
       page.waitForResponse(
         (res) =>
@@ -279,17 +279,18 @@ test.describe("LIVE public API key security", () => {
       page.getByRole("button", { name: "폐기", exact: true }).click()
     ]);
     expect(revokeResponse.status()).toBe(200);
-    await expect(page.getByText("공개 API 키를 폐기했습니다.")).toBeVisible({
-      timeout: LIVE_TIMEOUT
-    });
+    const revokedNotice = page.getByText("공개 API 키를 폐기했습니다.");
+    await expect(revokedNotice).toBeVisible({ timeout: LIVE_TIMEOUT });
+    // 폐기 버튼이 사라진 뒤 포커스가 body로 빠지지 않고 결과 안내에 머문다(공용 패널 P3 — 느린 폐기 응답 포함).
+    await expect(revokedNotice).toBeFocused();
 
     // Issue #515: revoking the key that is currently displayed must also clear its PLAINTEXT
     // from the screen. It used to linger — a dead secret left readable over the operator's
-    // shoulder, and the "이 키는 지금 한 번만 표시됩니다" promise broken in the worst direction.
-    // The panel matches on the key id, so this also guards against revoking a DIFFERENT key
-    // wiping the shown one (and vice versa).
-    await expect(generatedInput).toHaveCount(0);
+    // shoulder, and the "한 번만 표시" promise broken in the worst direction.
+    // The adapter matches on the key id, so revoking a DIFFERENT key keeps the shown one.
+    await expect(generatedValue).toHaveCount(0);
     await expect(page.getByText(generatedKey, { exact: false })).toHaveCount(0);
+    await expect(panel.locator(`[data-slot="public-api-key-row"][data-state="revoked"]`, { hasText: label })).toBeVisible();
 
     const directRevoked = await directApiPost(
       request,

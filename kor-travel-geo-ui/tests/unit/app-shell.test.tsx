@@ -85,18 +85,51 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(current).toHaveAttribute("href", "/admin/ops/logs");
   });
 
-  it("단일 주요 메뉴에 map과 같은 순서로 그룹을 렌더한다(개요 → 공통 운영 메뉴 → 기능 그룹 → 조회·진단)", () => {
+  it("공통 메뉴 순서(홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 앱 확장 칸 → 시스템, 조회·진단은 맨 끝)로 렌더한다", () => {
     renderShell();
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     const links = within(nav).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
+    const debugLabels = Object.values(DEBUG_PAGES).map((page) => page.navLabel);
+    expect(debugLabels).toEqual(["지오코딩 점검", "역지오코딩 점검", "주소 정규화 점검", "실행 계획 점검"]);
     expect(links[0]).toBe(ADMIN_PAGES.home.title);
-    expect(links.slice(-4)).toEqual(["Geocode", "Reverse", "Normalize", "Explain"]);
+    expect(links.slice(-4)).toEqual(debugLabels);
     expect(links.slice(1, -4)).toEqual(
       ADMIN_NAV_GROUPS.flatMap((group) => group.keys.map((key) => ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title))
     );
-    for (const title of ["조회·진단", ...ADMIN_NAV_GROUPS.map((group) => group.title)]) {
+    expect(ADMIN_NAV_GROUPS.map((group) => group.title)).toEqual([
+      "데이터 관리", "수집 파이프라인", "모니터링", "앱 확장 칸", "시스템"
+    ]);
+    // 시스템 그룹 표준 항목 이름과 순서(AC-3): 파일 관리 → 백업 → 설정 → (개발·진단 도구).
+    expect(links.slice(-7, -4)).toEqual(["파일 관리", "백업", "설정"]);
+    for (const title of ADMIN_NAV_GROUPS.map((group) => group.title)) {
       expect(within(nav).getByText(title)).toBeInTheDocument();
     }
+    expect(within(nav).queryByText("조회·진단")).toBeNull();
+  });
+
+  it("rail은 브랜드 색 어두운 면이고 하단에 계정·권한(역할 라벨)을 로그아웃 위에 둔다", () => {
+    pathname.current = "/admin";
+    render(
+      <AppShell
+        logsAndMetrics
+        identity={{ name: "ops-admin", roles: [{ key: "operator", label: "운영자" }] }}
+      >
+        <p>본문</p>
+      </AppShell>
+    );
+    const rail = document.querySelector('[data-slot="admin-shell-rail"]')!;
+    expect(rail).toHaveAttribute("data-tone", "brand");
+    const identity = within(rail as HTMLElement).getByTestId("geo-admin-identity");
+    expect(identity).toHaveTextContent("ops-admin");
+    expect(identity).toHaveTextContent("운영자");
+    expect(identity).not.toHaveTextContent("operator");
+    const logout = within(rail as HTMLElement).getByRole("button", { name: "로그아웃" });
+    expect(identity.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("세션 정보가 없으면 계정 표시는 권한 없음이다", () => {
+    renderShell();
+    expect(screen.getAllByTestId("geo-admin-identity")[0]).toHaveTextContent("권한 없음");
   });
 
   it("운영 묶음은 공용 운영 콘솔 화면 뒤에 geo 앱 확장 칸을 두고 옛 Dagster·로그 메뉴는 없다", () => {
@@ -242,7 +275,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(brand).toHaveAttribute("href", ADMIN_PAGES.home.path);
     expect(brand).toHaveAttribute("title", GEO_ADMIN_AREA);
     expect(brand).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("link", { name: "Geocode" })).toHaveAttribute("href", "/debug/geocode");
+    expect(screen.getByRole("link", { name: DEBUG_PAGES.geocode.navLabel })).toHaveAttribute("href", "/debug/geocode");
   });
 
   it("상단 바 한 줄에 \"Geocoder Admin UI - 페이지\" 제목과 작은 페이지 설명만 두고 앱 설명은 없다", () => {

@@ -10,6 +10,7 @@ import {
   roleLabels,
   sessionHasAnyRole
 } from "@/lib/roles";
+import { sessionIdentityRoles } from "@/lib/admin-identity";
 
 describe("role labels (T-226)", () => {
   it("labels known roles with the Korean description", () => {
@@ -97,5 +98,34 @@ describe("RoleRequirementNote 세션 역할 안내", () => {
     expect(container.querySelector('[data-slot="role-note-missing"]')).toBeNull();
     rerender(<RoleRequirementNote roles={["destructive_admin"]} />);
     expect(container.querySelector('[data-slot="role-note-missing"]')).toBeNull();
+  });
+});
+
+describe("공통 기준 역할(kor-travel-common ADR-024)", () => {
+  it("KTG_ADMIN_SESSION_ROLES의 기준 역할은 대응하는 Geo 역할로 펼친다", () => {
+    expect(resolveAdminSessionRoles({ KTG_ADMIN_SESSION_ROLES: "admin" })).toEqual([
+      "admin",
+      "source_file_viewer",
+      "source_file_manager",
+      "rebuild_operator",
+      "destructive_admin"
+    ]);
+    expect(resolveAdminSessionRoles({ KTG_ADMIN_SESSION_ROLES: "viewer" })).toEqual(["viewer", "source_file_viewer"]);
+    expect(resolveAdminSessionRoles({ KTG_ADMIN_SESSION_ROLES: "operator" })).not.toContain("destructive_admin");
+  });
+
+  it("AdminIdentity 권한은 기준 역할로 묶고 묶이지 않은 Geo 역할은 라벨로 따로 보인다(키 원문 없음)", () => {
+    expect(sessionIdentityRoles(resolveAdminSessionRoles({}))).toEqual([{ key: "operator", label: "운영자" }]);
+    expect(sessionIdentityRoles(resolveAdminSessionRoles({ KTG_ADMIN_SESSION_ROLES: "admin" }))).toEqual([
+      { key: "admin", label: "관리자" }
+    ]);
+    expect(sessionIdentityRoles(["source_file_viewer", "destructive_admin"])).toEqual([
+      { key: "viewer", label: "조회자" },
+      { key: "destructive_admin", label: "파괴적 작업 관리" }
+    ]);
+    expect(sessionIdentityRoles(["source_file_manager"])).toEqual([
+      { key: "source_file_manager", label: "원천 파일 관리" }
+    ]);
+    expect(sessionIdentityRoles([])).toEqual([]);
   });
 });

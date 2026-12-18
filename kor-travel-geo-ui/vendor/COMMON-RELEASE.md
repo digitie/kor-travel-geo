@@ -1,11 +1,13 @@
-# 임시 — Common 공용화 통합 브랜치 pin (2026-12-17, 릴리스 아님)
+# Common 1.5.0(UI)·1.7.0(Python) 전환
 
-- 프런트 제작 커밋 8b0797fe765762623ac8b14041634a75d29638a1(`claude/commonize-integration` = main f3342f8 + #228 #229 #231 #232 #235 #236 #239 #243 #249)
-- Python pin도 같은 커밋(`kor-travel-common @ git+…@8b0797fe…`)
-- 제작본 상태 CANDIDATE_NOT_RELEASED — 버전 문자열은 발행된 1.4.0과 같고 integrity로만 구분된다. Common 릴리스가 나오면 릴리스 tgz로 다시 vendor한다
-- kor-travel-tokens-1.4.0.tgz SHA-256 fdc68b6a080479cd86452cf66c945d6f4a8250a1be07956a01f284ee446f409c
-- kor-travel-ui-1.4.0.tgz SHA-256 6491caef1dc8f724ec876fd66a12be645c94f1f3104f0cf8f1411a1d4a4763ce
-- kor-travel-toast-1.4.0.tgz SHA-256 8701d17c85939c6b2cc7e3719983b765a5d6b7f71bf0e2e410e854e1d1c6fcfe
+- 프런트 제작 커밋 ddee2322418d5e71678e5dc9947d2cf1d15fc7d3(Common 릴리스 `ui-v1.5.0`·`tokens-v1.5.0`·`toast-v1.5.0` 자산, CI run 50096754889)
+- 카탈로그 36d305bfbc091f011ca37a8d2de949c47095c438, CI 정책 36d305bfbc091f011ca37a8d2de949c47095c438
+- Python 1.7.0(`py-v1.7.0`) 제작 커밋 ddee2322418d5e71678e5dc9947d2cf1d15fc7d3
+- 제작본 상태 CANDIDATE_NOT_RELEASED(갱신 도구 기록 값)
+- kor-travel-tokens-1.5.0.tgz SHA-256 fe5d6cbf7f5b1fb4ccad89a72afd712df8051a917a083e49013f53ccc1e2d53e
+- kor-travel-ui-1.5.0.tgz SHA-256 800bae176e978b4eeaa7e266d882ae448999d79c2b1f1b78999ffed230a87d63
+- kor-travel-toast-1.5.0.tgz SHA-256 ed98c94e0d534331c136ceaff1071a0f33bf95b4f58ac0cc94d2440fae799002
+- 쓰지 않던 옛 vendor tgz(ui·tokens·toast 1.4.0)는 삭제했다.
 
 ## 이전 적용 기록
 

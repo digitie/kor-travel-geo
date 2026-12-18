@@ -9,7 +9,7 @@ import { ADMIN_NAV_GROUPS, ADMIN_PAGES, DEBUG_PAGES, adminPageHeading } from "..
 
 // 사이드바 라벨과 페이지 h1은 lib/admin-pages.ts를 단일 소스로 공유한다.
 const navLinks = [
-  ...Object.values(DEBUG_PAGES).map((page) => ({ label: page.title, heading: adminPageHeading(page.title) })),
+  ...Object.values(DEBUG_PAGES).map((page) => ({ label: page.navLabel, heading: adminPageHeading(page.title) })),
   { label: ADMIN_PAGES.home.title, heading: adminPageHeading(ADMIN_PAGES.home.title) },
   ...ADMIN_NAV_GROUPS.flatMap((group) =>
     group.keys.map((key) => ({
@@ -185,7 +185,7 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
       await expectAdminShellWidth(page, { width: viewport.width });
 
       if (!viewport.vertical) {
-        await navigation.getByRole("link", { name: "Geocode", exact: true }).click();
+        await navigation.getByRole("link", { name: DEBUG_PAGES.geocode.navLabel, exact: true }).click();
         await page.waitForLoadState("domcontentloaded");
         await expect(page.getByRole("heading", { name: adminPageHeading(DEBUG_PAGES.geocode.title), exact: true })).toBeVisible();
         await expectAdminDrawerClosed(page.getByRole("dialog"), "hidden");
