@@ -21,3 +21,15 @@
 - 미룬 것: 백업 엔진 directory 형식·manifest v2(소유자 보류), `BackupHistoryTable`(Geo 백업 목록의 토큰·profile·보존·만료·인벤토리 열을 담지 못해 엔진 채택과 함께), `/admin/logs`.
 - 적대 리뷰 반영: Common `ServerTimingMiddleware`의 `slow_request` WARNING 줄은 끈다(임계값 무한대) — root WARNING 처리기가 느린 지오코딩마다 운영 로그 원장·stderr에 한 줄씩 남기기 때문이다. 표본·INFO 로그는 Geo `KTG_API_SLOW_REQUEST_MS` 그대로. `KTG_UI_TRUSTED_PROXY_HOPS`는 정수만 받는다(Common은 `true`를 1 hop으로 읽지만 Geo는 0 유지). 로그인 감사 사용자명 120자·next 경로 500자로 잘라 API 422로 감사 행(=DB 실패 제한 집계)이 빠지지 않게 했다. 지도 다시 시도·엔진 실패 판에서 이전 겹침 안내를 지운다. 지워졌던 로그 filter 시험 3개를 되살렸다.
 - 알려 둔 동작 변화(후속 후보): 로그인 감사는 공용 기록기가 2초에 끊는다(API가 느리면 그 실패가 DB 실패 제한에 안 셀 수 있음, 메모리 제한은 적용). 신뢰 proxy 0 hop 기본에서는 로그인이 한 버킷을 나눠 동시 로그인은 429(1초 재시도). 결과 캐시 miss의 느린 표본은 SQL 수·시간이 0으로 남는다(Common `ResultCache`가 빈 문맥에서 적재).
+
+## 2026-12-18 — Common 1.8.1·UI 1.6.1 정식 고정과 알려 둔 동작 변화 4건 정리 (claude)
+
+- Python은 `py-v1.8.1`(제작 커밋 `ca529b50`), npm은 UI·tokens·toast 1.6.1 release asset(SHA-256·SRI가 카탈로그 #264와 같음), 정책 검사 기준은 카탈로그 병합 커밋 `16147592`로 옮겼다(Common `tools/update_frontend_artifacts.py`). 지도는 `vworld-map-web`·`vworld-map-core` 1.1.0 그대로.
+- 메뉴: 앱 전용 그룹 이름 `원천·적재 도구`(`extensionsLabel`).
+- 역할 fail-closed(AC-17): `/admin/*` 실행 값의 세션 역할을 client에서 `useAdminRoles`(Geo 역할을 `appRoles`로)로 다시 읽고, 형식이 틀리면 역할 `null` + `AdminRolesNotice`(다시 시도 = 문서 다시 받기). `sessionHasAnyRole`은 `hasAdminRole`로 판정한다. 공개 API 키 쓰기는 역할을 모르면 잠근다(예전에는 열어 뒀다). 세션 역할 환경변수가 틀리면 rail 계정 표시는 `권한 확인 불가`. 형식 오류 `onIssue` 앱 지표는 Geo UI에 클라이언트 사건 지표가 없어 두지 않았다(공용 `console.warn`만).
+- 백업 artifact 목록을 공용 `BackupHistoryTable`로(consumers §13: 토큰 extra 열, 상태·보존 값 영어 그대로, 크기 1000 단위, 만료 날짜 10자). 파일명 검색·`n / total`은 앱이 그린다.
+- 동작 변화 4건 판정:
+  - (a) 로그인 감사 2초 상한 — 유지(근거). 실패 시도는 공용 가드가 메모리 제한에 먼저 기록하고, DB 기준 확인이 750ms 상한 fail-open이라 API가 그만큼 느리면 이전에도 메모리 제한만 남았다. 상한은 로그인이 감사 API에 무기한 묶이던 것만 없앤다. 놓친 기록은 분류만 `console.warn`으로 남기게 했다.
+  - (b) 0 hop 기본의 동시 로그인 429 — 유지(근거, 시험 추가). 같은 `untrusted` 버킷에서 겹친 시도만 `Retry-After: 1`이고 앞 시도가 끝나면 바로 받는다. 같은 버킷의 실패 5회·10분 잠금이 이미 더 강한 잠금이라 새 잠금 수단이 아니다. 운영(UI 직접 노출)은 0 hop이 맞다.
+  - (c) 결과 캐시 적재를 기다린 요청의 SQL 0 — 고침. 적재는 Common이 빈 문맥 task에서 돌려 SQL이 요청 계수에 잡히지 않는다. miss·coalesced 때 공용 `timing.count("result_cache_load")`를 올리고 표본에서 SQL 수·시간·pool 대기를 빼고 `result_cache_load: 1`을 남긴다. 적재 SQL을 첫 요청에 귀속하려면 Common이 적재 task에 요청 계수를 넘기는 공개 수단이 필요하다(후속 후보).
+  - (d) GeoIP 게이트의 해석 불가 XFF 거절 — 유지(근거, 시험 추가). 신뢰 proxy 바로 왼쪽 값이 해석 불가일 때만 거절이다. client가 적은 쓰레기 값은 proxy가 붙인 실제 주소 왼쪽이라 닿지 않는다. 예전 파서는 그 값을 건너뛰고 client가 적은 값이나 proxy 자신의 사설 IP(→ `internal_ip` 허용)로 판정해 우회가 가능했다.
