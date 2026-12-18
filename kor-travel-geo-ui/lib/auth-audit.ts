@@ -50,16 +50,17 @@ const sendToGeoApi: AuthAuditSend = createHttpAuthAuditSink({
 /**
  * 로그인은 감사 저장소 가용성에 묶이지 않는다: 기록은 예외를 던지지 않고 2초(공용 기본) 뒤에는 반환한다.
  *
- * 2초 상한의 영향(검토 근거): 실패한 로그인의 감사 행은 DB 기준 실패 제한(`lib/auth.ts`)의 원천이다. API가 2초
- * 넘게 늦어 행이 남지 않아도 (1) 같은 시도는 공용 가드가 프로세스 메모리 제한에 먼저 기록하고(`recordFailure`),
- * (2) DB 기준 확인 자체가 750ms 상한에 fail-open이라 API가 그만큼 느릴 때는 이미 메모리 제한만 남는다 — 상한이
- * 없던 이전에도 같다. 따라서 상한은 로그인이 감사 API에 무기한 묶이던 것만 없앤다. 놓친 기록은 아래 경고로 남긴다
- * (사건 종류·원인 분류만, 사용자명·IP·헤더는 남기지 않는다).
+ * 2초 상한의 영향(검토 근거): 실패한 로그인의 감사 행은 DB 기준 실패 제한(`lib/auth.ts`)의 원천이다. 감사 쓰기가
+ * 2초 넘게 늦으면 그 행을 놓칠 수 있다(본문이 이미 갔으면 API가 끝까지 넣기도 한다). 그래도 (1) 같은 시도는 공용
+ * 가드가 프로세스 메모리 제한에 먼저 기록하므로(`recordFailure`) 단일 UI 컨테이너 안의 실패 제한은 그대로이고,
+ * (2) API 전체가 느리면 DB 기준 확인(750ms 상한, fail-open)이 이미 빠져 이전에도 메모리 제한만 남았다. 상한은
+ * 로그인이 감사 API에 무기한 묶이던 것을 없앤다. 확인하지 못한 기록은 아래 경고로 남긴다(사건 종류·원인 분류만,
+ * 사용자명·IP·헤더는 남기지 않는다).
  */
 const recordAudit = createAuthAuditRecorder({
   send: sendToGeoApi,
   onFailure: (event, cause) => {
-    console.warn(`[geo-ui] auth audit not recorded: ${event.eventType}/${event.outcome} (${cause})`);
+    console.warn(`[geo-ui] auth audit write unconfirmed: ${event.eventType}/${event.outcome} (${cause})`);
   }
 });
 

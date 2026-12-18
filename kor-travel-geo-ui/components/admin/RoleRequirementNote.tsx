@@ -13,12 +13,21 @@ import { ADMIN_SESSION_ROLES_ENV, roleLabels, sessionHasAnyRole } from "@/lib/ro
  * 세션 역할을 모르면(레이아웃 밖 렌더·시험) 안내만 보인다.
  */
 export function RoleRequirementNote({ roles, note }: { roles: string[]; note?: string }) {
-  const { sessionRoles } = useAdminRuntime();
-  const missing = sessionRoles !== null && !sessionHasAnyRole(sessionRoles, roles);
+  const { sessionRoles, rolesStatus } = useAdminRuntime();
+  // 역할을 읽지 못했으면(`malformed` — 환경변수 오류 포함) 쓰기 버튼이 잠기므로 이유도 함께 알린다(AC-17).
+  // 레이아웃 밖(`pending`)은 역할을 모르므로 안내만 보인다.
+  const unknown = rolesStatus === "malformed";
+  const missing = !unknown && sessionRoles !== null && !sessionHasAnyRole(sessionRoles, roles);
   return (
     <p className="role-note">
       <ShieldCheck size={13} /> 필요 역할: {roleLabels(roles)}
       {note ? <span className="role-note-extra"> · {note}</span> : null}
+      {unknown ? (
+        <span className="role-note-extra" data-slot="role-note-missing">
+          {" "}
+          · 현재 세션 역할을 확인할 수 없습니다. 운영자가 {ADMIN_SESSION_ROLES_ENV} 값을 고쳐야 실행할 수 있습니다.
+        </span>
+      ) : null}
       {missing ? (
         <span className="role-note-extra" data-slot="role-note-missing">
           {" "}

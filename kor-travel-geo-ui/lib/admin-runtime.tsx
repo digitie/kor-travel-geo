@@ -54,7 +54,12 @@ export function AdminRuntimeProvider({ value, children }: { value: AdminRuntime;
   );
   return (
     <AdminRuntimeContext value={state}>
-      <AdminRolesNotice status={parsed.status} onRetry={reloadIdentity} testId="geo-admin-roles-notice" />
+      {/* 역할이 없다(`null`)는 것은 서버가 `KTG_ADMIN_SESSION_ROLES`를 거절했다는 뜻이다 — 다시 받아도 고쳐지지
+          않으므로 공용 "다시 시도" 안내 대신 화면별 안내(운영 화면 오류 판·필요 역할 안내)가 환경변수를 알린다.
+          서버 값을 받았는데 client parser가 거절한 경우만 공용 안내를 띄운다. */}
+      {value.sessionRoles !== null ? (
+        <AdminRolesNotice status={parsed.status} onRetry={reloadIdentity} testId="geo-admin-roles-notice" />
+      ) : null}
       {children}
     </AdminRuntimeContext>
   );

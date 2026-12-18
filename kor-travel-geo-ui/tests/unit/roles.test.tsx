@@ -155,10 +155,26 @@ describe("AdminRuntimeProvider 역할 해석(useAdminRoles, AC-17)", () => {
     expect(screen.queryByTestId("geo-admin-roles-notice")).toBeNull();
   });
 
-  it("세션 역할 설정을 읽지 못하면 최소 권한(null)과 다시 시도 안내를 보인다", () => {
+  it("세션 역할 환경변수 오류(null)는 최소 권한이고 공용 다시 시도 안내 대신 필요 역할 안내가 이유를 알린다", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     render(
       <AdminRuntimeProvider value={{ sessionRoles: null, sessionRolesError: "bad roles", opsLiveUrl: "" }}>
+        <RuntimeProbe />
+        <RoleRequirementNote roles={["source_file_manager"]} />
+      </AdminRuntimeProvider>
+    );
+    expect(screen.getByTestId("runtime-probe")).toHaveTextContent("malformed:null");
+    expect(screen.queryByTestId("geo-admin-roles-notice")).toBeNull();
+    expect(screen.getByText(/현재 세션 역할을 확인할 수 없습니다/)).toHaveTextContent("KTG_ADMIN_SESSION_ROLES");
+    warn.mockRestore();
+  });
+
+  it("서버 값의 형식이 틀리면 최소 권한과 공용 다시 시도 안내를 보인다", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    render(
+      <AdminRuntimeProvider
+        value={{ sessionRoles: ["source_file_viewer", 1] as unknown as string[], sessionRolesError: null, opsLiveUrl: "" }}
+      >
         <RuntimeProbe />
       </AdminRuntimeProvider>
     );

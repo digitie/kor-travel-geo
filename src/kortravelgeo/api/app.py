@@ -417,15 +417,17 @@ def _record_slow_request_sample(sample: RequestSample) -> None:
         # No response started: the client went away (Geo's 499) or the app raised (500).
         status_code = _CLIENT_CLOSED_STATUS_CODE if sample.error == "CancelledError" else 500
     timing = sample.timing
-    cost: dict[str, float | int] = {"cpu_ms": round(sample.cpu_ms, 3)}
+    cost: dict[str, float | int] = {
+        "sql_count": timing.statements,
+        "sql_ms": round(timing.sql_seconds * 1_000, 3),
+        "pool_wait_ms": round(timing.pool_wait_seconds * 1_000, 3),
+        "cpu_ms": round(sample.cpu_ms, 3),
+    }
     if timing.counters.get(DETACHED_LOAD_COUNTER):
-        # The answer came from a result-cache load in Common's detached task: its SQL·pool time is
-        # not on this request's timing. Leave the SQL fields out rather than report a false 0.
+        # The answer came from a result-cache load in Common's detached task: that load's SQL·pool
+        # time is not on this request's timing, so the SQL fields above are the request's own
+        # work only (often 0). Flag it so a reader does not take them as the whole cost.
         cost["result_cache_load"] = 1
-    else:
-        cost["sql_count"] = timing.statements
-        cost["sql_ms"] = round(timing.sql_seconds * 1_000, 3)
-        cost["pool_wait_ms"] = round(timing.pool_wait_seconds * 1_000, 3)
     record_slow_api_request(
         method=sample.method,
         route=UNMATCHED_ROUTE if sample.route == "unmatched" else sample.route,

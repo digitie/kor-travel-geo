@@ -768,7 +768,7 @@ function BackupArtifactsPanel({
   // 파일명 검색과 `n / total`은 공용 표 밖에서 앱이 그린다(consumers.md §13).
   const filtered = useMemo(() => {
     const needle = query.toLowerCase();
-    return needle ? rows.filter((row) => (row.display_name ?? row.backup_id).toLowerCase().includes(needle)) : rows;
+    return needle ? rows.filter((row) => (row.display_name || row.backup_id).toLowerCase().includes(needle)) : rows;
   }, [rows, query]);
   return (
     <Panel title="Backup Artifacts">

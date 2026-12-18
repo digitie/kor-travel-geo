@@ -31,5 +31,5 @@
 - 동작 변화 4건 판정:
   - (a) 로그인 감사 2초 상한 — 유지(근거). 실패 시도는 공용 가드가 메모리 제한에 먼저 기록하고, DB 기준 확인이 750ms 상한 fail-open이라 API가 그만큼 느리면 이전에도 메모리 제한만 남았다. 상한은 로그인이 감사 API에 무기한 묶이던 것만 없앤다. 놓친 기록은 분류만 `console.warn`으로 남기게 했다.
   - (b) 0 hop 기본의 동시 로그인 429 — 유지(근거, 시험 추가). 같은 `untrusted` 버킷에서 겹친 시도만 `Retry-After: 1`이고 앞 시도가 끝나면 바로 받는다. 같은 버킷의 실패 5회·10분 잠금이 이미 더 강한 잠금이라 새 잠금 수단이 아니다. 운영(UI 직접 노출)은 0 hop이 맞다.
-  - (c) 결과 캐시 적재를 기다린 요청의 SQL 0 — 고침. 적재는 Common이 빈 문맥 task에서 돌려 SQL이 요청 계수에 잡히지 않는다. miss·coalesced 때 공용 `timing.count("result_cache_load")`를 올리고 표본에서 SQL 수·시간·pool 대기를 빼고 `result_cache_load: 1`을 남긴다. 적재 SQL을 첫 요청에 귀속하려면 Common이 적재 task에 요청 계수를 넘기는 공개 수단이 필요하다(후속 후보).
+  - (c) 결과 캐시 적재를 기다린 요청의 SQL 0 — 고침. 적재는 Common이 빈 문맥 task에서 돌려 SQL이 요청 계수에 잡히지 않는다. miss·coalesced 때 공용 `timing.count("result_cache_load")`를 올리고 표본에 `result_cache_load: 1`을 덧붙여 SQL 수·시간·pool 대기가 요청 자체의 몫(적재 SQL 제외)임을 알린다(리뷰: 필드를 빼면 요청 자체 SQL까지 잃는다). `web.timing`은 Starlette를 끌어오므로 지연 import한다(클라이언트 라이브러리 사용처에 숨은 의존이 생기지 않게). 적재 SQL을 첫 요청에 귀속하려면 Common이 적재 task에 요청 계수를 넘기는 공개 수단이 필요하다(후속 후보).
   - (d) GeoIP 게이트의 해석 불가 XFF 거절 — 유지(근거, 시험 추가). 신뢰 proxy 바로 왼쪽 값이 해석 불가일 때만 거절이다. client가 적은 쓰레기 값은 proxy가 붙인 실제 주소 왼쪽이라 닿지 않는다. 예전 파서는 그 값을 건너뛰고 client가 적은 값이나 proxy 자신의 사설 IP(→ `internal_ip` 허용)로 판정해 우회가 가능했다.
