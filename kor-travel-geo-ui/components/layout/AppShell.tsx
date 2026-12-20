@@ -212,6 +212,7 @@ export function AppShell({
         />
       }
       railTone="brand"
+      railService="geo"
       railFooter={({ collapsed }) => (
         <>
           <AdminIdentity

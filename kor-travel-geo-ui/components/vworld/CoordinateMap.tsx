@@ -1,6 +1,5 @@
 "use client";
 
-import { MapTileNotice, mapTileState, type MapTileState } from "@kor-travel/ui/map-presentation";
 import { setWorkerUrl } from "maplibre-gl";
 import type {
   ErrorEvent as MapLibreErrorEvent,
@@ -22,6 +21,7 @@ import {
   MapStatusOverlay,
   createMapStatusFallback,
   isMapUsable,
+  useMapBasemap,
   useMapRetry,
   useVWorldKey
 } from "@kor-travel/ui/map-engine";
@@ -48,7 +48,6 @@ export type MapGeometryOverlay = {
 
 const DEFAULT_CENTER = { x: 126.978, y: 37.5665 };
 const DEFAULT_ZOOM = 15;
-const TILE_ERROR_OVERLAY_THRESHOLD = 12;
 const OVERLAY_SOURCE_ID = "kor-travel-geo-overlay";
 const OVERLAY_FILL_LAYER_ID = "kor-travel-geo-overlay-fill";
 const OVERLAY_LINE_LAYER_ID = "kor-travel-geo-overlay-line";
@@ -62,7 +61,7 @@ type MapResourceError = Error & {
   statusText?: string;
 };
 
-type MapNotice = { message: string; tiles?: MapTileState };
+type MapNotice = { message: string };
 
 export function CoordinateMap({
   point,
@@ -117,19 +116,17 @@ function LoadedCoordinateMap({
   const [initialCenter] = useState(() => point ?? DEFAULT_CENTER);
   // 로딩 지연 안내의 다시 시도는 지도를 새로 마운트한다(엔진 실패 판의 다시 시도는 엔진 `retry`).
   const { attempt, retry } = useMapRetry();
-  const tiles = useRef<MapTileState | null>(null);
+  const basemap = useMapBasemap({ initialLayer: layerType });
   const loadedOnceRef = useRef(false);
   const [notice, setNotice] = useState<MapNotice | null>(null);
   // 지연 안내의 다시 시도: 이전 시도의 타일 누적·겹침 안내를 지우고 지도를 새로 마운트한다.
   const retryMap = useCallback(() => {
     loadedOnceRef.current = false;
-    tiles.current = null;
     setNotice(null);
     retry();
   }, [retry]);
   // 엔진 실패 판이 지도 자리를 덮으면 이전 겹침 안내(타일 지연·인증)는 지운다 — 판이 둘 겹치지 않게.
   // 엔진 오류는 원본 메시지·주소에 VWorld 키가 경로 조각으로 들어갈 수 있어 코드만 남긴다.
-  // (타일 누적은 다음 load가 handleLoad에서 비운다.)
   const mapStatusFallback = useMemo(
     () =>
       createMapStatusFallback({
@@ -150,7 +147,6 @@ function LoadedCoordinateMap({
   }, [mapBounds, point]);
   const handleLoad = useCallback(() => {
     loadedOnceRef.current = true;
-    tiles.current = mapTileState(tiles.current, { type: "reset" });
     setNotice(null);
   }, []);
   const handleError = useCallback((event: MapLibreErrorEvent) => {
@@ -165,18 +161,8 @@ function LoadedCoordinateMap({
     const status = tileErrorStatus(event);
     // 오류 본문과 주소에 인증키가 들어갈 수 있으므로 상태 코드만 기록한다.
     console.warn("VWorld tile load warning", { status });
-    const authError = status === 401 || status === 403;
-    if (loadedOnceRef.current && !authError) return;
-    tiles.current = mapTileState(tiles.current, {
-      type: "failure",
-      threshold: authError ? 1 : TILE_ERROR_OVERLAY_THRESHOLD
-    });
-    // 기존 정책대로 404도 누적하되 해당 응답 자체로는 안내를 띄우지 않는다.
-    if (status !== 404 && tiles.current.visible) {
-      setNotice({
-        tiles: tiles.current,
-        message: authError ? "VWorld 인증키 또는 도메인 설정을 확인하세요" : "지도 타일 로딩이 지연되고 있습니다"
-      });
+    if (status === 401 || status === 403) {
+      setNotice({ message: "VWorld 인증키 또는 도메인 설정을 확인하세요" });
     }
   }, []);
   const emitClickedCoordinate = useCallback((event: MapMouseEvent) => {
@@ -196,10 +182,10 @@ function LoadedCoordinateMap({
         className="vworld-map"
         errorFallback={mapStatusFallback}
         geolocate={false}
-        layerType={layerType}
+        {...basemap.mapProps}
         loadTimeoutMs={MAP_LOAD_TIMEOUT_MS}
         loadingSkeleton={<MapStatusOverlay onRetry={retryMap} state="loading" />}
-        maxZoom={getVWorldMaxZoom(layerType)}
+        maxZoom={getVWorldMaxZoom(basemap.mapProps.layerType)}
         onClick={emitClickedCoordinate}
         onError={handleError}
         onLoad={handleLoad}
@@ -210,9 +196,8 @@ function LoadedCoordinateMap({
         <GeometryOverlay geometry={geometry} />
         {point ? <Marker color="#2563eb" lngLat={[point.x, point.y]} /> : null}
       </VWorldMap>
-      {notice?.tiles ? (
-        <MapTileNotice state={notice.tiles} message={notice.message} className="vworld-map-overlay" />
-      ) : notice ? <MapOverlay text={notice.message} /> : null}
+      {basemap.controls}
+      {notice && !basemap.notice ? <MapOverlay text={notice.message} /> : null}
     </div>
   );
 }
