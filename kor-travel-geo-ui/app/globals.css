@@ -772,14 +772,55 @@ body {
   min-width: 0;
 }
 
+.admin-tab-strip {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .case-tab-list {
   display: flex;
   gap: 8px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  padding-bottom: 8px;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  padding: 5px;
+  scroll-padding-inline: 5px;
+}
+
+.case-tab-list > [role="tab"] {
+  flex: none;
+  /* 큰 글자에서도 트리거 양쪽의 포커스 윤곽선을 스크롤 영역 안에 둔다. */
+  max-width: calc(100cqi - 10px);
+  min-height: 34px;
+  height: auto;
+}
+
+.admin-tab-strip .tab-return {
+  flex: none;
+  min-height: 44px;
+  height: auto;
+  padding-inline: 10px;
+  gap: 4px;
+  color: var(--brand-ink);
+  background: var(--brand-tint);
+  border-color: var(--line);
+}
+
+.tab-return[data-side="left"] {
+  order: -1;
+}
+
+.admin-tab-strip .tab-return:hover {
+  background: var(--brand);
+  color: var(--brand-foreground);
 }
 
 .case-tab {
