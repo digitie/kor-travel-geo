@@ -372,7 +372,7 @@ function tileErrorStatus(event: MapLibreErrorEvent): number | null {
 
 function MapOverlay({ text }: { text: string }) {
   return (
-    <div className="vworld-map-overlay">
+    <div className="vworld-map-overlay" role="status">
       <span>{text}</span>
     </div>
   );
