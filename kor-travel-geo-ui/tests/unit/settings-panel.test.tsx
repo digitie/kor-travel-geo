@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SecurityPanel } from "@/components/admin/SecurityPanel";
 import { LoginHistorySection, SettingsPanel } from "@/components/admin/SettingsPanel";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import type { AuditEvent, PublicApiKeySummary } from "@/lib/api";
@@ -152,7 +153,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
         })
       ]
     });
-    render(<LoginHistorySection />);
+    render(<LoginHistorySection sessionKey="first" />);
     const table = await screen.findByRole("table", { name: "로그인 기록" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.getAttribute("data-outcome"))).toEqual(["success", "success", "failure"]);
@@ -188,4 +189,57 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(within(section).getByRole("button", { name: "연결 테스트" })).toBeInTheDocument();
     await waitFor(() => expect(within(section).getByText("RustFS 설정을 저장했습니다.")).toBeInTheDocument());
   });
+});
+
+it("조회 세대가 바뀌면 이전 요청 두 건을 취소하고 이전 계정의 행을 남기지 않는다", async () => {
+  const signals: AbortSignal[] = [];
+  api.requestJson.mockImplementation((_path: string, init: RequestInit) => {
+    signals.push(init.signal as AbortSignal);
+    return new Promise<AuditEvent[]>(() => undefined);
+  });
+  const view = render(<LoginHistorySection sessionKey="first" />);
+  await waitFor(() => expect(signals).toHaveLength(2));
+  routeRequests();
+  view.rerender(<LoginHistorySection sessionKey="next" />);
+  await screen.findByText("로그인 기록이 없습니다.");
+  expect(signals.every(signal => signal.aborted)).toBe(true);
+});
+
+it("다른 탭에서 로그아웃하면 이전 감사 요청을 취소하고 같은 역할로 다시 검증한다", async () => {
+  let revision = "first";
+  let resume!: () => void;
+  const blocked = new Promise<void>(done => { resume = done; });
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    if (revision === "third") await blocked;
+    return Response.json({ roles: ["source_file_manager"], revision });
+  }));
+  const pending: { signal: AbortSignal; resolve: (rows: AuditEvent[]) => void }[] = [];
+  api.requestJson.mockImplementation((path: string, { signal }: { signal: AbortSignal }) => {
+    if (!path.endsWith("action=admin_auth.login")) return Promise.resolve([]);
+    return new Promise<AuditEvent[]>(resolve => pending.push({ signal, resolve }));
+  });
+  render(
+    <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], sessionRolesError: null, opsLiveUrl: "" }}>
+      <SecurityPanel section="audit" />
+    </AdminRuntimeProvider>
+  );
+  await waitFor(() => expect(pending).toHaveLength(1));
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "kor-travel-geo:logout" })); });
+  expect(pending[0]!.signal.aborted).toBe(true);
+  revision = "second";
+  fireEvent.click(await screen.findByText("세션 다시 확인"));
+  await waitFor(() => expect(pending).toHaveLength(2));
+  revision = "third";
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  expect(pending[1]!.signal.aborted).toBe(true);
+  expect(screen.getByRole("status")).toHaveTextContent("세션과 권한");
+  await act(async () => resume());
+  await waitFor(() => expect(pending).toHaveLength(3));
+  expect(pending[1]!.signal.aborted).toBe(true);
+  await act(async () => {
+    pending[2]!.resolve([]);
+    pending[0]!.resolve([audit({ audit_event_id: "prev", occurred_at: "2026-12-17T01:00:00Z" })]);
+    pending[1]!.resolve([]);
+  });
+  expect(document.querySelector('[data-slot="auth-event-row"]')).toBeNull();
 });

@@ -10,9 +10,11 @@ import os
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
+from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from kortravelcommon.geoio import write_geojson as encode_geojson
 from sqlalchemy import text
 
 from kortravelgeo.infra.engine import make_async_engine
@@ -997,6 +999,10 @@ def write_geojson(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
                 "properties": properties,
             }
         )
+    # Validate before opening the destination. Full T-129 reports can exceed
+    # Common's 16 MiB interchange limit. Keep the original single, indented file.
+    for batch in batched(features, 500):
+        encode_geojson({"type": "FeatureCollection", "features": list(batch)})
     payload = {"type": "FeatureCollection", "features": features}
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

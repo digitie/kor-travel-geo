@@ -2,7 +2,9 @@
 
 import { createFormFields } from "@kor-travel/ui/shared-fields";
 import {
-  AuthEventTable,
+  AuthEventSection,
+  SettingsBoundary,
+  useSettingsQuery,
   PublicApiKeyPanel,
   SecretField,
   SettingsSection,
@@ -366,44 +368,34 @@ function loginEventToRow(event: AuditEvent): AuthEventRow {
 }
 
 /** 로그인·로그아웃 감사 기록을 함께 읽어 최신 50건을 공용 로그인 기록 표로 보인다. */
-export function LoginHistorySection() {
-  const [rows, setRows] = useState<AuthEventRow[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+export function LoginHistorySection({ sessionKey }: { sessionKey: string }) {
+  const history = useSettingsQuery({
+    sessionKey,
+    queryKey: "login-history",
+    read: async signal => {
       const [logins, logouts] = await Promise.all([
-        requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=50&action=admin_auth.login"),
-        requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=50&action=admin_auth.logout")
+        requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=50&action=admin_auth.login", { signal }),
+        requestJson<AuditEvent[]>("/admin/ops/audit-events?limit=50&action=admin_auth.logout", { signal })
       ]);
-      setRows(
-        [...logins, ...logouts]
-          .sort((left, right) => Date.parse(right.occurred_at) - Date.parse(left.occurred_at))
-          .slice(0, 50)
-          .map(loginEventToRow)
-      );
-    } catch (loadError) {
-      setError(getErrorMessage(loadError));
-    } finally {
-      setLoading(false);
+      const rows = [...logins, ...logouts]
+        .sort((left, right) => Date.parse(right.occurred_at) - Date.parse(left.occurred_at))
+        .slice(0, 50)
+        .map(loginEventToRow);
+      return { sessionKey, rows };
     }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+  });
   return (
-    <SettingsSection
-      title="로그인 기록"
-      description="관리 화면 로그인·로그아웃 기록 최근 50건입니다. 접속지는 해시 앞자리만 보입니다."
-      actions={<RefreshButton busy={loading} onClick={() => void load()} />}
-    >
-      <AuthEventTable rows={rows} loading={loading} error={error} onRetry={() => void load()} />
-    </SettingsSection>
+    <SettingsBoundary sessionKey={sessionKey} state={history.state} onRetry={history.retry}
+      loadingMessage="로그인 기록을 불러오는 중입니다." errorMessage="로그인 기록을 불러오지 못했습니다.">
+      <AuthEventSection
+        sessionKey={sessionKey}
+        rowsSessionKey={history.data?.sessionKey ?? null}
+        title="로그인 기록"
+        description="관리 화면 로그인·로그아웃 기록 최근 50건입니다. 접속지는 해시 앞자리만 보입니다."
+        actions={<RefreshButton busy={history.loading} onClick={history.refresh} />}
+        rows={history.data?.rows}
+      />
+    </SettingsBoundary>
   );
 }
 

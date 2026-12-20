@@ -27,7 +27,8 @@ function SessionQueries({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-export function GeoOpsSession({ children, access = "logs" }: {
+export function GeoOpsSession({ children, clearOnFocus = false, access = "logs" }: {
+  clearOnFocus?: boolean;
   children: ReactNode;
   access?: "read" | "logs" | "metrics";
 }) {
@@ -48,7 +49,7 @@ export function GeoOpsSession({ children, access = "logs" }: {
   }
 
   return (
-    <OpsSessionBoundary scopeKey={scopeKey} verify={verify} subscribe={subscribeGeoLogout}>
+    <OpsSessionBoundary clearOnFocus={clearOnFocus} scopeKey={scopeKey} verify={verify} subscribe={subscribeGeoLogout}>
       {access === "read" ? <SessionQueries>{children}</SessionQueries> : children}
     </OpsSessionBoundary>
   );
