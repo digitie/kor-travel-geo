@@ -14,6 +14,7 @@ import {
   type MutableRefObject
 } from "react";
 import { AdminTabs, AdminTabsContent } from "@/components/admin/shared/AdminTabs";
+import { CaseTabLabel } from "@/components/admin/shared/CaseTabLabel";
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
@@ -416,14 +417,7 @@ function ReportWorkbenchPanel({ controller }: { controller: ConsistencyPanelCont
           className="case-tabs"
           items={controller.reportCases.map((item) => ({
             value: item.code,
-            label: (
-              <>
-                <strong>{item.code}</strong>
-                <span className="max-w-44 truncate">{item.name}</span>
-                <StatusBadge value={item.severity} />
-                <small>{item.count.toLocaleString()}건</small>
-              </>
-            )
+            label: <CaseTabLabel code={item.code} name={item.name} result={item} />
           }))}
           label="정합성 케이스"
           onValueChange={controller.onSelectCase}

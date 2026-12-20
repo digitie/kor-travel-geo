@@ -3,12 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { AdminTabs, AdminTabsContent } from "@/components/admin/shared/AdminTabs";
+import { CaseTabLabel } from "@/components/admin/shared/CaseTabLabel";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/Panel";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { requestJson } from "@/lib/api";
 import {
   sourceFilesPaths,
@@ -63,12 +63,7 @@ export function SourceCasesTab() {
         return {
           value: definition.code,
           label: (
-            <>
-              <strong>{definition.code}</strong>
-              <span>{definition.name}</span>
-              {caseRow ? <StatusBadge value={caseRow.severity} /> : null}
-              {caseRow ? <small>{caseRow.count.toLocaleString()}건</small> : null}
-            </>
+            <CaseTabLabel code={definition.code} name={definition.name} result={caseRow} />
           )
         };
       }),

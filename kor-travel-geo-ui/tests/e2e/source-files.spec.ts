@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { installSourceFilesMock } from "./fixtures/source-files";
+import { installSourceFilesMock, makeCaseDefinitions, makeConsistencyReports } from "./fixtures/source-files";
 
 // /admin/source-files (T-209) e2e. 백엔드 admin API는 page.route로 목킹하므로 DB/백엔드 없이
 // UI 단독으로 5개 기능 탭 + 동적 검증 케이스 탭과 핵심 상호작용을 검증한다.
@@ -85,6 +85,76 @@ test.describe("원천 파일 관리 /admin/source-files", () => {
     await expect(page.getByRole("button", { name: /선택 항목 영구 삭제/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: "용량", exact: true })).toBeVisible();
   });
+
+  for (const withReport of [false, true]) {
+    for (const scale of [100, 150]) {
+      test(`검증 탭 경계와 초점 유지 (보고서 ${withReport ? "있음" : "없음"}, ${scale}%)`, async ({ page }) => {
+        await page.setViewportSize({ width: scale === 100 ? 390 : 360, height: 844 });
+        const definitions = makeCaseDefinitions();
+        const name = "내비 centroid와 건물 polygon centroid 거리 이상치";
+        definitions[3].name = "출입구 좌표와 건물 polygon 거리 이상치";
+        definitions[4].name = name;
+        await mockSourceFilesApi(page, {
+          caseDefinitions: definitions,
+          consistencyReports: withReport ? makeConsistencyReports() : [],
+          onRoute: async ({ pathname, route }) => {
+            if (!pathname.endsWith("/consistency/rep_1")) return false;
+            const cases = definitions.map(({ code }) => ({ code, severity: "WARN", count: 123 }));
+            await route.fulfill({ json: { ...makeConsistencyReports()[0], cases } });
+            return true;
+          }
+        });
+        await page.goto("/admin/source-files");
+        await page.getByRole("tab", { name: "검증 케이스" }).click();
+        const list = page.getByRole("tablist", { name: "검증 케이스" });
+        const selected = list.getByRole("tab", { selected: true });
+        const jump = list.locator("..").getByRole("button", { name: /선택 탭으로 이동/ });
+        await expect(list.getByRole("tab")).toHaveCount(17);
+        if (withReport) await expect(selected).toContainText("123건");
+        if (scale !== 100) await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
+        await list.getByRole("tab", { name: /^C4 / }).click();
+        await expect(selected).toContainText("C4");
+        await list.evaluate(node => { node.scrollLeft = 0; });
+        await jump.press("Enter");
+
+        async function checkTab(code: string) {
+          await expect(selected).toBeFocused();
+          await expect(selected.locator("strong")).toHaveText(code);
+          await expect(selected).toBeInViewport({ ratio: 0.99 });
+          await expect(selected.locator("strong")).toBeInViewport({ ratio: 1 });
+          await expect(jump).toHaveCount(0);
+          const failures = await list.getByRole("tab").evaluateAll(tabs => {
+            const errors: string[] = [];
+            let previousRight = -Infinity;
+            for (const tab of tabs) {
+              const bounds = tab.getBoundingClientRect();
+              const code = tab.querySelector("strong")!;
+              if (bounds.left < previousRight || code.scrollWidth > code.clientWidth + 1) {
+                errors.push(code.textContent ?? "");
+              }
+              previousRight = bounds.right;
+              for (const child of tab.querySelectorAll("strong, span, small")) {
+                const rect = child.getBoundingClientRect();
+                if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+                    rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1) {
+                  errors.push(child.textContent ?? "");
+                }
+              }
+            }
+            return errors;
+          });
+          expect(failures).toEqual([]);
+        }
+
+        await checkTab("C4");
+        await page.keyboard.press("ArrowRight");
+        await expect(selected).toHaveAccessibleName(new RegExp(name));
+        await checkTab("C5");
+        await page.keyboard.press("Home");
+        await checkTab("C1");
+      });
+    }
+  }
 
   test("검증 케이스 탭: registry에서 C1~C17를 동적으로 렌더한다", async ({ page }) => {
     await mockSourceFilesApi(page);
