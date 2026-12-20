@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminPasswordSection, ApiCheckSection, SettingsBoundary, SettingsSection, SettingsWorkspace, useSettingsQuery } from "@kor-travel/ui/settings";
+import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
 import { LoginHistorySection } from "@/components/admin/SettingsPanel";
 import { useAdminRuntime } from "@/lib/admin-runtime";
 import { requestJson, type AuditEvent } from "@/lib/api";
@@ -31,6 +32,14 @@ function Actions({ sessionKey }: { sessionKey: string }) {
 }
 
 export function SecurityPanel({ section }: { section: "apiCheck" | "audit" | "credentials" }) {
+  return (
+    <GeoOpsSession access={section === "audit" ? "logs" : "read"}>
+      <SecurityContent section={section} />
+    </GeoOpsSession>
+  );
+}
+
+function SecurityContent({ section }: { section: "apiCheck" | "audit" | "credentials" }) {
   const { sessionRoles } = useAdminRuntime();
   if (!sessionRoles?.length) return <p role="status">관리 권한을 확인해 주세요.</p>;
   const sessionKey = JSON.stringify(sessionRoles);
