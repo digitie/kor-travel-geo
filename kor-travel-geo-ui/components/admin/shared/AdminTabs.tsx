@@ -27,6 +27,7 @@ function revealTab(list: HTMLDivElement, tab: HTMLElement) {
 
 function useTabDirection(value: string, items: readonly AdminTabItem[]) {
   const listRef = useRef<HTMLDivElement>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
   const [direction, setDirection] = useState<ReturnType<typeof tabDirection>>(null);
 
   useLayoutEffect(() => {
@@ -34,12 +35,18 @@ function useTabDirection(value: string, items: readonly AdminTabItem[]) {
     const strip = list?.parentElement;
     if (!list || !strip) return;
     const measure = () => {
-      const rect = selectedTab(list)?.getBoundingClientRect();
+      const tab = selectedTab(list);
+      const rect = tab?.getBoundingClientRect();
       const center = rect && rect.left + rect.width / 2 - list.getBoundingClientRect().left;
       // 버튼이 차지한 폭 때문에 안내가 계속 남지 않도록 원래 너비를 기준으로 한다.
-      setDirection(center === undefined ? null : tabDirection(
+      const next = center === undefined ? null : tabDirection(
         strip.clientWidth, list.scrollWidth, list.scrollLeft, center
-      ));
+      );
+      // 안내가 사라지기 전에 버튼의 초점만 돌린다. 목록의 onFocus가 탭을 드러낸다.
+      if (!next && returnRef.current === document.activeElement) {
+        tab?.focus({ preventScroll: true });
+      }
+      setDirection(next);
     };
     // 라벨·글꼴 변화로 선택 탭 앞의 항목만 커져도 다시 측정한다.
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -63,7 +70,7 @@ function useTabDirection(value: string, items: readonly AdminTabItem[]) {
     revealTab(list, tab);
   }
 
-  return { listRef, direction, reveal };
+  return { listRef, returnRef, direction, reveal };
 }
 
 /**
@@ -87,7 +94,7 @@ export function AdminTabs<TValue extends string>({
   className?: string;
   children: React.ReactNode;
 }) {
-  const { listRef, direction, reveal } = useTabDirection(value, items);
+  const { listRef, returnRef, direction, reveal } = useTabDirection(value, items);
   return (
     <Tabs
       value={value}
@@ -111,6 +118,7 @@ export function AdminTabs<TValue extends string>({
         </TabsList>
         {direction && (
           <Button
+            ref={returnRef}
             type="button"
             className="tab-return"
             variant="outline"

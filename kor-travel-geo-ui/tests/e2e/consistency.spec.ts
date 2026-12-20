@@ -150,6 +150,35 @@ test.describe("Consistency 분석 콘솔", () => {
     expect(overflowX).toBe("auto");
   });
 
+  test("화면을 넓혀 안내가 사라지면 버튼의 초점만 선택 탭으로 돌린다", async ({ page }) => {
+    await page.setViewportSize({ width: 350, height: 844 });
+    await mockConsistencyApi(page);
+    await page.goto("/admin/consistency");
+    const jump = page.getByRole("button", { name: /선택 탭으로 이동/ });
+    const selected = page.getByRole("tab", { selected: true });
+    await expect(selected).toContainText("C4");
+    await jump.focus();
+    await expect(jump).toBeFocused();
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await expect(jump).toHaveCount(0);
+    await expect(selected).toBeFocused();
+    await expect(selected).toContainText("C4");
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press("ArrowRight");
+    await expect(selected).toContainText("C5");
+    await expect(selected).toBeFocused();
+
+    await page.setViewportSize({ width: 350, height: 844 });
+    await page.getByRole("tablist", { name: "정합성 케이스" }).evaluate(node => { node.scrollLeft = 0; });
+    await expect(jump).toBeVisible();
+    const sample = page.getByRole("button", { name: "#1", exact: true });
+    await sample.focus();
+    await expect(sample).toBeFocused();
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await expect(jump).toHaveCount(0);
+    await expect(sample).toBeFocused();
+  });
+
   test("좁은 화면에서 선택 탭으로 돌아가며 방향키와 선택 상태를 유지한다", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockConsistencyApi(page);
