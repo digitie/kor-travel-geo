@@ -64,6 +64,9 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
   tables: Database,
   cache: BarChart3,
   settings: Settings,
+  apiCheck: Activity,
+  audit: ScrollText,
+  credentials: Settings,
   load: FolderUp
 };
 

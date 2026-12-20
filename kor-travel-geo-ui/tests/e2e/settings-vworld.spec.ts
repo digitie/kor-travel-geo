@@ -177,7 +177,7 @@ test.describe("공용 설정 구역", () => {
     });
 
     await page.goto("/admin/settings");
-    for (const title of ["VWorld 인증키", "현재 적용 상태", "로그인 기록", "RustFS 저장소"]) {
+    for (const title of ["VWorld 인증키", "현재 적용 상태", "RustFS 저장소"]) {
       await expect(settingsSection(page, title)).toBeVisible();
     }
 
@@ -202,6 +202,16 @@ test.describe("공용 설정 구역", () => {
       await expect(create).toBeDisabled();
     } else {
       await expect(create).toBeEnabled();
+    }
+    await expect(settingsSection(page, "로그인 기록")).toHaveCount(0);
+    const audit = page.locator('a[href="/admin/audit"]').first();
+    if (await audit.count()) {
+      await audit.click();
+      await expect(settingsSection(page, "로그인 기록")).toBeVisible();
+      await expect(settingsSection(page, "관리자 행위")).toBeVisible();
+    } else {
+      await page.goto("/admin/audit");
+      await expect(settingsSection(page, "로그인 기록")).toHaveCount(0);
     }
   });
 });

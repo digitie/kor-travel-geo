@@ -73,7 +73,6 @@ from kortravelgeo.infra.metrics import (
     refresh_source_registry_metrics,
     render_prometheus,
 )
-from kortravelgeo.infra.result_cache import DETACHED_LOAD_COUNTER
 from kortravelgeo.infra.slow_observability import (
     configure_slow_observability,
     prune_slow_observability_samples,
@@ -423,11 +422,13 @@ def _record_slow_request_sample(sample: RequestSample) -> None:
         "pool_wait_ms": round(timing.pool_wait_seconds * 1_000, 3),
         "cpu_ms": round(sample.cpu_ms, 3),
     }
-    if timing.counters.get(DETACHED_LOAD_COUNTER):
-        # The answer came from a result-cache load in Common's detached task: that load's SQL·pool
-        # time is not on this request's timing, so the SQL fields above are the request's own
-        # work only (often 0). Flag it so a reader does not take them as the whole cost.
-        cost["result_cache_load"] = 1
+    # Common already includes the detached SQL and pool cost in one caller's totals.
+    if timing.cache_loads:
+        cost["cache_loads"] = timing.cache_loads
+        cost["cache_load_ms"] = round(timing.cache_load_seconds * 1_000, 3)
+    if timing.cache_waits:
+        cost["cache_waits"] = timing.cache_waits
+        cost["cache_wait_ms"] = round(timing.cache_wait_seconds * 1_000, 3)
     record_slow_api_request(
         method=sample.method,
         route=UNMATCHED_ROUTE if sample.route == "unmatched" else sample.route,

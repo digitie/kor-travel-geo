@@ -6,6 +6,7 @@ import { CoordinateMap } from "@/components/vworld/CoordinateMap";
 type MapEvents = {
   onError: (event: { error: Error; sourceId: string }) => void;
   onLoad: () => void;
+  onBasemapStatus: (event: { status: "ok" | "degraded"; retry: () => void; since: number; failures: number }) => void;
   errorFallback?: unknown;
   loadTimeoutMs?: number;
 };
@@ -39,17 +40,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("취소는 제외하고 로드 전 열두 번째 타일 오류부터 지연을 알린 뒤 로드 시 해제한다", () => {
-  const { fail, load, warn } = setup();
+it("타일 한 건과 취소를 장애로 오인하지 않고 엔진의 감지와 복구를 따른다", () => {
+  const { fail, warn } = setup();
   fail(500, "AbortError");
   expect(warn).not.toHaveBeenCalled();
-  for (let i = 0; i < 11; i++) fail(500);
-  expect(screen.queryByText(/로딩이 지연/)).toBeNull();
   fail(500);
-  expect(screen.getByRole("status")).toHaveTextContent("지도 타일 로딩이 지연되고 있습니다");
-  load();
-  for (let i = 0; i < 12; i++) fail(500);
   expect(screen.queryByRole("status")).toBeNull();
+  const { onBasemapStatus } = map.mock.calls[0][0];
+  const event = { since: 1, failures: 8, retry: vi.fn() };
+  act(() => onBasemapStatus({ ...event, status: "degraded" }));
+  expect(screen.getByRole("status")).toHaveTextContent("바탕지도 서비스");
+  act(() => onBasemapStatus({ ...event, status: "ok" }));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("combobox", { name: "바탕지도" })).toHaveValue("Base");
 });
 
 it.each([401, 403])("로드 이후에도 %i 인증 오류를 알리고 원본 오류를 노출하지 않는다", status => {

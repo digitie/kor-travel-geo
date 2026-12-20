@@ -17,7 +17,7 @@ import pytest
 from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COMMON_COMMIT = "ca529b50ebd9927924f54f7bb13b8f7bb27dd29f"
+_COMMON_COMMIT = "bb84a156bec1303ebc87a3ed6e4f478e58dcb6bb"
 _BUILD_ARGV = ["-I", "-m", "kortravelcommon.build_bytecode", "--stdlib"]
 
 
@@ -59,7 +59,7 @@ def test_final_runtime_compiles_stdlib_once_as_root_after_common_install(
     install_before = instructions[stage:index]
     assert any(
         (kind == "COPY" and value == "--from=builder /install /usr/local")
-        or (kind == "RUN" and 'python -m pip install -e ".[api,loaders]"' in value)
+        or (kind == "COPY" and value == "--from=builder /usr/local /usr/local")
         for kind, value in install_before
     )
     probe = tmp_path / "python"

@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common[ops,web,geoip] @ git+https://github.com/digitie/kor-travel-common.git@ca529b50ebd9927924f54f7bb13b8f7bb27dd29f#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[ops,web,geoip] @ git+https://github.com/digitie/kor-travel-common.git@bb84a156bec1303ebc87a3ed6e4f478e58dcb6bb#subdirectory=packages/py/kor-travel-common",
   "fastapi==0.165.0",
   "uvicorn[standard]==0.54.0",
   "prometheus-client>=0.21",
@@ -51,10 +51,6 @@ api = [
 # docs/dev-environment.md 및 docs/decisions.md ADR-005, ADR-008 참조.
 loaders = [
   "gdal>=3.8",
-  "geopandas>=1.0",
-  "shapely>=2.0",
-  "fiona>=1.10",
-  "pyogrio>=0.10",
 ]
 dev = [
   "pytest>=8.3",

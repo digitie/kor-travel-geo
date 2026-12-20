@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SettingsPanel } from "@/components/admin/SettingsPanel";
+import { LoginHistorySection, SettingsPanel } from "@/components/admin/SettingsPanel";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import type { AuditEvent, PublicApiKeySummary } from "@/lib/api";
 
@@ -152,7 +152,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
         })
       ]
     });
-    render(<SettingsPanel />);
+    render(<LoginHistorySection />);
     const table = await screen.findByRole("table", { name: "로그인 기록" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.getAttribute("data-outcome"))).toEqual(["success", "success", "failure"]);

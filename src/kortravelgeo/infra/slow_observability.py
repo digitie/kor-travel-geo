@@ -146,7 +146,7 @@ def current_request_observability_context() -> _RequestContext | None:
 
 def adopt_request_observability_context(context: _RequestContext | None) -> None:
     """Enter ``context`` in the current (task-local) context — e.g. a Common ``ResultCache``
-    load, which runs in an empty context, keeps the first request's route on slow-query
+    load, which runs in a fresh context, keeps the first request's route on slow-query
     samples (the pre-Common cache's load task inherited it)."""
     _REQUEST_CONTEXT.set(context)
 

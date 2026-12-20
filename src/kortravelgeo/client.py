@@ -288,7 +288,7 @@ class AsyncAddressClient:
         if not enabled or self.settings.cache_memory_max_bytes == 0:
             return await loader(), False
 
-        # Common ResultCache loads in an empty context; keep this request's route on the
+        # Common ResultCache loads in a fresh context; keep this request's route on the
         # load's slow-query samples (the miss is where the expensive SQL runs).
         observed = current_request_observability_context()
 

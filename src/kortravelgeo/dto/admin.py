@@ -1105,3 +1105,9 @@ class PgStatStatementSnapshot(FrozenModel):
     temp_blks_written: int = Field(default=0, ge=0)
     query_preview: str = Field(min_length=1, max_length=500)
     stats: dict[str, Any] = Field(default_factory=dict)
+
+
+class AdminCheckResult(FrozenModel):
+    id: str
+    status: Literal["ok", "failed", "timeout", "unconfigured"]
+    elapsed_ms: float

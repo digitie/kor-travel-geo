@@ -113,7 +113,7 @@ async def readyz(request: Request, response: Response) -> ReadinessResponse:
 
 
 async def _database_component(engine: Any, timeout_ms: int) -> ReadinessComponent:
-    result = await bounded_probe(lambda: _probe_database(engine), timeout_seconds=timeout_ms / 1000)
+    result = await bounded_probe(lambda: probe_database(engine), timeout_seconds=timeout_ms / 1000)
     if isinstance(result, ProbeFailure):
         return ReadinessComponent(
             status="unavailable", latency_ms=result.latency_ms, error_type=result.error_type
@@ -130,7 +130,7 @@ async def _database_component(engine: Any, timeout_ms: int) -> ReadinessComponen
     )
 
 
-async def _probe_database(engine: Any) -> dict[str, Any]:
+async def probe_database(engine: Any) -> dict[str, Any]:
     async with engine.connect() as conn:
         row = (
             await conn.execute(

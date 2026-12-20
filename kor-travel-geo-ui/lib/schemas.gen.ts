@@ -4,6 +4,7 @@ export const apiSchemaNames = [
   "AddressType",
   "AddressV2",
   "AdminAuthEventRequest",
+  "AdminCheckResult",
   "AuditEvent",
   "BBox",
   "BBoxV2",

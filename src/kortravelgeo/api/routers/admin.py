@@ -17,6 +17,7 @@ from typing import Any, Literal, TypedDict
 import httpx
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, ORJSONResponse, StreamingResponse
+from kortravelcommon.admin_checks import CheckRegistry
 
 from kortravelgeo.api._cancel import cancel_load_job_converged
 from kortravelgeo.api._dagster_client import (
@@ -35,6 +36,7 @@ from kortravelgeo.api._full_load_launch import (
     submit_full_load_batch,
 )
 from kortravelgeo.api.deps import get_client
+from kortravelgeo.api.routers.healthz import probe_database
 from kortravelgeo.api.security import (
     KNOWN_ADMIN_ROLES,
     ROLE_DESTRUCTIVE_ADMIN,
@@ -52,6 +54,7 @@ from kortravelgeo.core.source_categories import CATEGORY_CATALOG, serving_usage_
 from kortravelgeo.core.source_validation import GroupValidation
 from kortravelgeo.dto.admin import (
     AdminAuthEventRequest,
+    AdminCheckResult,
     AuditEvent,
     BackupAllowedDirs,
     BackupArtifact,
@@ -1778,6 +1781,27 @@ async def run_source_match_set_validation(
         **_audit_request(request),
     )
     return result
+
+
+@router.post("/api-checks/{check_id}")
+async def run_admin_check(
+    check_id: str,
+    client: AsyncAddressClient = Depends(get_client),
+) -> AdminCheckResult:
+    async def database() -> bool | None:
+        if client.engine is None:
+            return None
+        await probe_database(client.engine)
+        return True
+
+    registry = CheckRegistry(
+        {"database": database}, timeout_seconds=get_settings().api_readiness_timeout_ms / 1000
+    )
+    try:
+        result = await registry.run(check_id)
+    except KeyError:
+        raise NotFoundError("Unknown API check") from None
+    return AdminCheckResult(**result)
 
 
 @router.get(
