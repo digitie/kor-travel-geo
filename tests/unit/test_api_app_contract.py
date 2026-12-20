@@ -233,9 +233,8 @@ async def test_request_timing_enqueues_slow_request_sample(
 
 
 @pytest.mark.asyncio
-async def test_slow_request_sample_omits_sql_cost_of_detached_result_cache_load() -> None:
-    """Common ``ResultCache`` loads in an empty context, so the miss's SQL is not on the
-    request's timing. The sample flags it so ``sql_count`` reads as the request's own SQL only."""
+async def test_slow_request_samples_credit_detached_result_cache_load_once() -> None:
+    """Only one caller pays for shared SQL. The other waits, and a later hit does neither."""
     from kortravelcommon.web import timing as request_timing
 
     from kortravelgeo.infra.result_cache import MemoryResultCache
@@ -243,14 +242,25 @@ async def test_slow_request_sample_omits_sql_cost_of_detached_result_cache_load(
     app = FastAPI()
     cache = MemoryResultCache(1_000_000)
 
+    both_entered = asyncio.Event()
+    callers = 0
+
     async def load() -> dict[str, Any]:
-        # The load runs detached: Common request timing is not visible here.
-        assert request_timing.current_timing() is None
+        await asyncio.wait_for(both_entered.wait(), timeout=2)
+        timing = request_timing.current_timing()
+        assert timing is not None
+        timing.statements += 2
+        timing.sql_seconds += 0.004
+        timing.pool_wait_seconds += 0.001
         await asyncio.sleep(0.002)
         return {"status": "OK", "candidates": []}
 
     @app.get("/v2/geocode")
     async def geocode() -> dict[str, Any]:
+        nonlocal callers
+        callers += 1
+        if callers == 2:
+            both_entered.set()
         payload, _ = await cache.get_or_load("k", load, service="geocode")
         await asyncio.sleep(0.002)  # the hit must also cross the 1 ms threshold
         return payload
@@ -265,7 +275,9 @@ async def test_slow_request_sample_omits_sql_cost_of_detached_result_cache_load(
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            miss = await client.get("/v2/geocode")
+            miss, waiter = await asyncio.gather(
+                client.get("/v2/geocode"), client.get("/v2/geocode")
+            )
             miss_samples = slow_observability.pop_slow_samples_for_tests()
             hit = await client.get("/v2/geocode")
             hit_samples = slow_observability.pop_slow_samples_for_tests()
@@ -273,14 +285,23 @@ async def test_slow_request_sample_omits_sql_cost_of_detached_result_cache_load(
         slow_observability.reset_slow_observability_for_tests()
         await cache.aclose()
 
-    assert miss.status_code == hit.status_code == 200
-    assert len(miss_samples) == len(hit_samples) == 1
-    # The request's own SQL stays; the flag says the cache load's SQL is not in it.
-    assert miss_samples[0].context["result_cache_load"] == 1
-    assert {"sql_count", "sql_ms", "pool_wait_ms"} <= set(miss_samples[0].context)
-    # A hit runs no detached load: the request's own SQL cost is complete.
-    assert "result_cache_load" not in hit_samples[0].context
-    assert hit_samples[0].context["sql_count"] == 0
+    assert miss.status_code == waiter.status_code == hit.status_code == 200
+    assert len(miss_samples) == 2
+    assert len(hit_samples) == 1
+    waiting, loaded = sorted((s.context for s in miss_samples), key=lambda c: c["sql_count"])
+    assert loaded["sql_count"] == 2
+    assert loaded["sql_ms"] == 4
+    assert loaded["pool_wait_ms"] == 1
+    assert loaded["cache_loads"] == 1
+    assert loaded["cache_load_ms"] > 0
+    assert "cache_waits" not in loaded
+    assert waiting["cache_waits"] == 1
+    assert waiting["cache_wait_ms"] > 0
+    hit_context = hit_samples[0].context
+    assert "cache_waits" not in hit_context
+    for context in (waiting, hit_context):
+        assert "cache_loads" not in context
+        assert context["sql_count"] == context["sql_ms"] == context["pool_wait_ms"] == 0
 
 
 @pytest.mark.asyncio
