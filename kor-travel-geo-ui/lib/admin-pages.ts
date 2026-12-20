@@ -25,6 +25,9 @@ export type AdminPageKey =
   | "opsLoadLogs"
   | "tables"
   | "cache"
+  | "apiCheck"
+  | "audit"
+  | "credentials"
   | "settings"
   | "load";
 
@@ -147,6 +150,9 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     navLabel: "캐시 지표",
     description: "외부 API 캐시 상태"
   },
+  apiCheck: { key: "apiCheck", path: "/admin/api-test", title: "API 점검" },
+  audit: { key: "audit", path: "/admin/audit", title: "로그인·관리자 감사" },
+  credentials: { key: "credentials", path: "/admin/credentials", title: "비밀번호·키" },
   settings: {
     key: "settings",
     path: "/admin/settings",
@@ -184,7 +190,7 @@ const opsGroups = opsMenuGroups({
 });
 
 /** 시스템 그룹의 표준 항목(AC-3: 파일 관리 → 백업 → 설정). 조회·진단 화면은 AppShell이 맨 끝에 붙인다. */
-export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: "settings" } as const satisfies Record<
+export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: "settings", apiCheck: "apiCheck" } as const satisfies Record<
   string,
   AdminPageKey
 >;
@@ -200,12 +206,13 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     if (group.id === "ops-monitoring") keys.push("tables");
     return { id: group.id, title: group.label!, keys };
   }),
-  { id: "system", title: "시스템", keys: Object.values(ADMIN_SYSTEM_KEYS) }
+  { id: "system", title: "시스템", keys: Object.values(ADMIN_SYSTEM_KEYS) },
+  { id: "admin-security", title: "보안·감사", keys: ["audit", "credentials"] }
 ];
 
 /** 조회 전용 세션에서도 테이블 통계와 앱 확장 메뉴는 유지한다. */
 export function isViewerPage(href: string): boolean {
-  return href !== OPS_PATHS.resources && href !== OPS_PATHS.calls && href !== OPS_PATHS.logs;
+  return href !== ADMIN_PAGES.audit.path && href !== OPS_PATHS.resources && href !== OPS_PATHS.calls && href !== OPS_PATHS.logs;
 }
 
 /** 관리자 셸 상단 바의 영역 이름. 제목은 "Geocoder Admin UI - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */

@@ -92,15 +92,15 @@ describe("AppShell — Common AdminShell 연결", () => {
     const debugLabels = Object.values(DEBUG_PAGES).map((page) => page.navLabel);
     expect(debugLabels).toEqual(["지오코딩 점검", "역지오코딩 점검", "주소 정규화 점검", "실행 계획 점검"]);
     expect(links[0]).toBe(ADMIN_PAGES.home.title);
-    expect(links.slice(-4)).toEqual(debugLabels);
-    expect(links.slice(1, -4)).toEqual(
+    expect(links.slice(-6, -2)).toEqual(debugLabels);
+    expect([...links.slice(1, -6), ...links.slice(-2)]).toEqual(
       ADMIN_NAV_GROUPS.flatMap((group) => group.keys.map((key) => ADMIN_PAGES[key].navLabel ?? ADMIN_PAGES[key].title))
     );
     expect(ADMIN_NAV_GROUPS.map((group) => group.title)).toEqual([
-      "데이터 관리", "수집 파이프라인", "모니터링", "원천·적재 도구", "시스템"
+      "데이터 관리", "수집 파이프라인", "모니터링", "원천·적재 도구", "시스템", "보안·감사"
     ]);
     // 시스템 그룹 표준 항목 이름과 순서(AC-3): 파일 관리 → 백업 → 설정 → (개발·진단 도구).
-    expect(links.slice(-7, -4)).toEqual(["파일 관리", "백업", "설정"]);
+    expect(links.slice(-10, -6)).toEqual(["파일 관리", "백업", "설정", "API 점검"]);
     for (const title of ADMIN_NAV_GROUPS.map((group) => group.title)) {
       expect(within(nav).getByText(title)).toBeInTheDocument();
     }

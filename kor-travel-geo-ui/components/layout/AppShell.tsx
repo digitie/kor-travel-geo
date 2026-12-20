@@ -64,6 +64,9 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   tables: Database,
   cache: BarChart3,
   settings: Settings,
+  apiCheck: Activity,
+  audit: ScrollText,
+  credentials: Settings,
   load: FolderUp
 };
 
@@ -95,7 +98,7 @@ function systemItem(key: AdminPageKey): AdminSystemMenuItem {
  */
 const COMMON_MENU_GROUPS: AppMenuGroup[] = buildAdminMenu({
   home: [pageItem("home")],
-  domains: ADMIN_NAV_GROUPS.filter((group) => group.id !== "system" && !group.id.startsWith("ops-")).map((group) => ({
+  domains: ADMIN_NAV_GROUPS.filter((group) => group.id !== "system" && group.id !== "admin-security" && !group.id.startsWith("ops-")).map((group) => ({
     id: group.id,
     label: group.title,
     items: group.keys.map(pageItem)
@@ -105,10 +108,12 @@ const COMMON_MENU_GROUPS: AppMenuGroup[] = buildAdminMenu({
     label: group.title,
     items: group.keys.map(pageItem)
   })),
+  security: { audit: systemItem("audit"), credentials: systemItem("credentials") },
   system: {
     files: systemItem(ADMIN_SYSTEM_KEYS.files),
     backup: systemItem(ADMIN_SYSTEM_KEYS.backup),
     settings: systemItem(ADMIN_SYSTEM_KEYS.settings),
+    apiCheck: systemItem(ADMIN_SYSTEM_KEYS.apiCheck),
     extra: (Object.keys(DEBUG_PAGES) as Array<keyof typeof DEBUG_PAGES>).map((key) =>
       menuItem(DEBUG_PAGES[key].path, DEBUG_PAGES[key].navLabel, debugIcons[key])
     )

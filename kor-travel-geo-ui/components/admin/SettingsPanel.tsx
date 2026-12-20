@@ -6,6 +6,7 @@ import {
   PublicApiKeyPanel,
   SecretField,
   SettingsSection,
+  SettingsWorkspace,
   type AuthEventRow,
   type PublicApiKeyCreateInput,
   type PublicApiKeyRow,
@@ -135,7 +136,7 @@ export function SettingsPanel() {
   }
 
   return (
-    <div className="grid two">
+    <SettingsWorkspace className="grid two">
       <SettingsSection
         title="VWorld 인증키"
         description="지도 타일에 쓰는 키입니다. 여기서 저장한 값은 서버에 보내지 않고 현재 탭에서만 우선 적용됩니다."
@@ -173,7 +174,6 @@ export function SettingsPanel() {
         </div>
       </SettingsSection>
       <PublicApiKeysSection />
-      <LoginHistorySection />
       <SettingsSection
         title="RustFS 저장소"
         description="원천 파일 업로드 저장소입니다. 비밀 키는 저장된 값을 보여 주지 않으며, 비워 두면 기존 값을 유지합니다."
@@ -209,7 +209,7 @@ export function SettingsPanel() {
           </div>
         )}
       </SettingsSection>
-    </div>
+    </SettingsWorkspace>
   );
 }
 
@@ -366,7 +366,7 @@ function loginEventToRow(event: AuditEvent): AuthEventRow {
 }
 
 /** 로그인·로그아웃 감사 기록을 함께 읽어 최신 50건을 공용 로그인 기록 표로 보인다. */
-function LoginHistorySection() {
+export function LoginHistorySection() {
   const [rows, setRows] = useState<AuthEventRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
