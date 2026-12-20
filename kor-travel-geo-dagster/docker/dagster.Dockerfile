@@ -27,11 +27,9 @@
 # The default CMD below (still webserver) is a documented fallback only; docker-manager's
 # compose sets `command:` explicitly for all three services.
 
-# Base image pinned by digest (dagster-shared plan stage 0): python 3.12.14 on debian trixie, the
-# multi-arch index `python:3.12-slim` resolved to on 2026-09-29 (the live n150 image's base).
-# Builder and runtime MUST use the same digest — the GDAL wheel built here links against the
-# libgdal of this debian release. tests/test_image_constraints.py pins both.
-FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS builder
+# T-510: API와 같은 Python 3.12 trixie index와 GDAL wheel cache를 쓴다.
+FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS builder
+ARG TARGETARCH
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -54,7 +52,7 @@ RUN apt-get update \
 # pip는 off 값도 cache를 끄므로 cache를 연결한 빌드 명령에서만 NO_CACHE 변수를 제거한다.
 # GDAL의 host CPU 기반 병렬 C++ 컴파일이 CPU2·2GiB에서 OOM을 일으켜
 # 이 pip 빌드에만 setuptools parallel=1을 적용하고 임시 설정을 같은 layer에서 제거한다.
-RUN --mount=type=cache,id=geo-gdal-py312,target=/root/.cache/pip,sharing=locked \
+RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     python -m pip install --upgrade pip==26.3 \
     && GDAL_VERSION="$(gdal-config --version)" \
     && mkdir /tmp/ktg-gdal-build-home \
@@ -76,7 +74,7 @@ COPY docker/constraints-shared-python.txt ./docker/constraints-shared-python.txt
 # 앞 레이어의 정확한 로컬 wheel과 libgdal pin을 함께 전달하고 GDAL sdist 재컴파일을 금지한다.
 # 기존 Dagster 전체 버전 constraints는 이 앱 설치에서 그대로 적용한다.
 # API와 같은 wheel cache를 쓰며 실제 native ABI·libc·libgdal 조합만 공유한다.
-RUN --mount=type=cache,id=geo-gdal-py312,target=/root/.cache/pip,sharing=locked \
+RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     GDAL_VERSION="$(gdal-config --version)" \
     && WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
     && env -u PIP_NO_CACHE_DIR \
@@ -100,7 +98,8 @@ if lib_version not in python_version:
     raise SystemExit(f"GDAL version mismatch: lib={lib_version}, python={python_version}")
 PY
 
-FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS runtime
+FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS runtime
+ARG TARGETARCH
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -135,7 +134,7 @@ RUN apt-get update \
 
 COPY --from=builder /install /usr/local
 # 순수 Python pip 도구도 기존 pinned runtime base 위에서 정확 버전으로 설치한다.
-RUN --mount=type=cache,id=geo-gdal-py312,target=/root/.cache/pip,sharing=locked \
+RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     env -u PIP_NO_CACHE_DIR PIP_CACHE_DIR=/root/.cache/pip/pure-python-tools \
       python -m pip install --only-binary=:all: --upgrade pip==26.3 \
     && python -m pip check

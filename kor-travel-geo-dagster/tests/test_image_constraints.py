@@ -108,7 +108,7 @@ def test_dockerfile_base_images_are_one_digest_pinned_python_312() -> None:
     # builder and runtime share one base: the GDAL binding built in the builder links the
     # libgdal of that debian release.
     assert len(set(bases)) == 1, bases
-    assert re.fullmatch(r"python:3\.12-slim@sha256:[0-9a-f]{64}", bases[0]), bases[0]
+    assert re.fullmatch(r"python:3\.12-slim-trixie@sha256:[0-9a-f]{64}", bases[0]), bases[0]
 
 
 def _declared_requirements() -> list[Requirement]:

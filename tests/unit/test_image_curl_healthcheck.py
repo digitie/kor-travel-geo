@@ -124,7 +124,10 @@ def test_ui_runtime_image_installs_curl_before_dropping_root() -> None:
         line.strip() for line in script.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
-    assert commands == ["set -eu", "apk add --no-cache curl", "curl --version >/dev/null"]
+    assert commands == [
+        "set -eu", "apt-get update", "apt-get install --no-install-recommends -y curl",
+        "rm -rf /var/lib/apt/lists/*", "curl --version >/dev/null",
+    ]
     # UI 이미지는 HEALTHCHECK를 선언하지 않는다 — 점검 정본은 운영 Compose다.
     ui = _instructions("kor-travel-geo-ui/Dockerfile")
     assert not any(kind == "HEALTHCHECK" for kind, _ in ui)
@@ -236,3 +239,29 @@ def test_closed_port_is_quiet_failure() -> None:
     result, _ = _run_declared(port)
     assert result.returncode == 7
     assert result.stdout == result.stderr == ""
+
+
+def test_web_build_uses_host_cpu_and_target_native_modules() -> None:
+    text = (_ROOT / "kor-travel-geo-ui/Dockerfile").read_text()
+    node = "node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
+    target, host = text.split("FROM --platform=$BUILDPLATFORM ", 1)
+    assert f"FROM {node} AS target-dependencies" in target
+    assert "npm ci " in target
+    build, runner = host.split(f"FROM {node} AS runner")
+    assert build.startswith(node)
+    assert "npm run build" in build
+    assert "COPY --from=target-dependencies /app/node_modules ./node_modules" in runner
+    assert "USER node" in runner
+
+
+def test_api_and_dagster_share_slim_base_and_isolate_gdal_compilers() -> None:
+    base = "python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+    for path in ("docker/api.Dockerfile", "kor-travel-geo-dagster/docker/dagster.Dockerfile"):
+        text = (_ROOT / path).read_text()
+        builder, runtime = text.split(f"FROM {base} AS runtime")
+        assert f"FROM {base} AS builder" in builder
+        assert "libgdal-dev" in builder and "libgdal-dev" not in runtime
+    api = (_ROOT / "docker/api.Dockerfile").read_text()
+    assert "USER 10001:10001" in api
+    assert "test -w /app/data" in api
+    assert "libgdal36" in api

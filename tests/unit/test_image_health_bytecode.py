@@ -59,7 +59,7 @@ def test_final_runtime_compiles_stdlib_once_as_root_after_common_install(
     install_before = instructions[stage:index]
     assert any(
         (kind == "COPY" and value == "--from=builder /install /usr/local")
-        or (kind == "RUN" and 'python -m pip install -e ".[api,loaders]"' in value)
+        or (kind == "COPY" and value == "--from=builder /usr/local /usr/local")
         for kind, value in install_before
     )
     probe = tmp_path / "python"

@@ -51,10 +51,6 @@ api = [
 # docs/dev-environment.md 및 docs/decisions.md ADR-005, ADR-008 참조.
 loaders = [
   "gdal>=3.8",
-  "geopandas>=1.0",
-  "shapely>=2.0",
-  "fiona>=1.10",
-  "pyogrio>=0.10",
 ]
 dev = [
   "pytest>=8.3",

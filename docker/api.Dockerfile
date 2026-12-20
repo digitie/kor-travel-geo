@@ -1,29 +1,10 @@
-FROM python:3.12-trixie
+FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS builder
+ARG TARGETARCH
 
-ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    KTG_API_HOST=0.0.0.0 \
-    PORT=12501
-
+ENV PIP_NO_CACHE_DIR=1
 WORKDIR /app
-
-# build-essential/gdal for the [loaders] extras; postgresql-client-18 (matches the
-# kor_travel_geo server) + zstd for in-process DB restore/backup (pg_restore/pg_dump).
-# The PG client comes from the PGDG apt repo so its major tracks the server exactly.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-      build-essential \
-      gdal-bin 7zip \
-      libgdal-dev \
-      curl git \
-      gnupg \
-    && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-         -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
-         > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-18 zstd \
+    && apt-get install -y --no-install-recommends build-essential libgdal-dev git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # 프로젝트 파일보다 앞에 설치하여 의존성 pin 변경에도 GDAL 컴파일 레이어를 재사용한다.
@@ -31,7 +12,7 @@ RUN apt-get update \
 # pip는 off 값도 cache를 끄므로 cache를 연결한 빌드 명령에서만 NO_CACHE 변수를 제거한다.
 # GDAL의 host CPU 기반 병렬 C++ 컴파일이 CPU2·2GiB에서 OOM을 일으켜
 # 이 pip 빌드에만 setuptools parallel=1을 적용하고 임시 설정을 같은 layer에서 제거한다.
-RUN --mount=type=cache,id=geo-gdal-py312,target=/root/.cache/pip,sharing=locked \
+RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     python -m pip install --upgrade pip==26.3 \
     && GDAL_VERSION="$(gdal-config --version)" \
     && mkdir /tmp/ktg-gdal-build-home \
@@ -48,12 +29,12 @@ COPY src ./src
 COPY docker/constraints-shared-python.txt ./docker/constraints-shared-python.txt
 
 # 소스 변경 뒤에도 앱 wheel을 재사용하되 native ABI·libc·libgdal별로 분리한다.
-RUN --mount=type=cache,id=geo-gdal-py312,target=/root/.cache/pip,sharing=locked \
+RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     GDAL_VERSION="$(gdal-config --version)" \
     && WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
     && env -u PIP_NO_CACHE_DIR \
          PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}-gdal-${GDAL_VERSION}" \
-         python -m pip install -e ".[api,loaders]" -c ./docker/constraints-shared-python.txt pip==26.3 \
+         python -m pip install ".[api,loaders]" -c ./docker/constraints-shared-python.txt pip==26.3 \
     && python -m pip check \
     && python - <<'PY'
 import subprocess
@@ -67,8 +48,51 @@ if lib_version not in python_version:
     raise SystemExit(f"GDAL version mismatch: lib={lib_version}, python={python_version}")
 PY
 
+FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS runtime
+ARG TARGETARCH
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    KTG_API_HOST=0.0.0.0 \
+    PORT=12501
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl libgdal36 7zip \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+         -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
+         > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-18 zstd \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /usr/local /usr/local
+COPY alembic.ini openapi.json ./
+COPY alembic ./alembic
+COPY sql ./sql
+RUN groupadd --system --gid 10001 appuser \
+    && useradd --system --uid 10001 --gid 10001 --create-home appuser \
+    && install -d -o appuser -g appuser /app/data
+
 # 최종 runtime interpreter/root로 stdlib cache를 준비한다. 런타임 health에서는 컴파일하지 않는다.
 RUN python -I -m kortravelcommon.build_bytecode --stdlib
+
+USER 10001:10001
+RUN test "$(id -u)" = 10001 && test -w /app/data \
+    && pg_dump --version | grep -F ' 18.' \
+    && (command -v 7z || command -v 7zz) && command -v zstd \
+    && python -I - <<'PYTHON'
+import subprocess
+from osgeo import _gdal, _ogr
+
+for module in (_gdal, _ogr):
+    libs = subprocess.check_output(["ldd", module.__file__], text=True)
+    if "not found" in libs:
+        raise SystemExit(libs)
+PYTHON
 
 # public liveness는 2xx만 통과한다(3xx는 --max-redirs 0으로 exit 47). DB 준비는 /v1/readyz와 별개다.
 # 점검마다 Python interpreter를 띄우지 않도록 apt로 설치한 curl을 쓴다. CMD와 같은 PORT를 따르기 위해

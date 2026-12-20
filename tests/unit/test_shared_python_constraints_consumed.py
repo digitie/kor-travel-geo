@@ -28,7 +28,7 @@ class SharedPythonConsumptionTests(unittest.TestCase):
         command = next(
             value
             for kind, value in rows
-            if kind == "RUN" and 'pip install -e ".[api,loaders]"' in value
+            if kind == "RUN" and 'pip install ".[api,loaders]"' in value
         )
         self.assertIn("-c ./docker/constraints-shared-python.txt", command)
         self.assertIn(
