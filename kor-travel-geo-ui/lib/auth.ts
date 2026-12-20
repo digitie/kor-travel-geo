@@ -3,7 +3,7 @@
 // 여기에는 Geo 고유 값만 남는다: 환경 변수 이름·audience·쿠키 이름, 감사 행 기반 durable 제한,
 // 비밀번호 해시 생성 도구, 로그인 뒤 이동 경로 정리.
 import type { NextRequest } from "next/server";
-import { verifyAdminPassword } from "@kor-travel/ui/admin-password";
+import { createPasswordRotation } from "@kor-travel/ui/admin-password-rotation";
 import {
   constantTimeEqual,
   createAdminSession,
@@ -83,18 +83,30 @@ function adminSessionFor(env: Env = process.env, now: () => number = Date.now): 
   });
 }
 
+// 저장소를 설정한 뒤에는 파일 손상·누락 시 초기 해시로 돌아가지 않는다.
+export function adminPasswordRotation(env: Env = process.env) {
+  return createPasswordRotation({
+    path: env.KTG_UI_PASSWORD_DB,
+    actor: adminUsernameFromEnv(env),
+    bootstrapHash: env[ADMIN_PASSWORD_HASH_ENV]?.trim()
+  });
+}
+
 export async function verifyAdminLogin(
   input: { username: string; password: string },
   env: Env = process.env
 ): Promise<LoginVerification> {
   const expectedUsername = adminUsernameFromEnv(env);
-  const passwordHash = env[ADMIN_PASSWORD_HASH_ENV]?.trim();
-  const sessionSecret = env[SESSION_SECRET_ENV]?.trim();
-  if (!passwordHash || !isStrongSessionSecret(sessionSecret)) {
+  if (!isStrongSessionSecret(env[SESSION_SECRET_ENV]?.trim()) ||
+      (env.KTG_UI_PASSWORD_DB === undefined && !env[ADMIN_PASSWORD_HASH_ENV]?.trim())) {
     return "misconfigured";
   }
-  // 반복 횟수는 서버 설정에서만 온다. 기존 Geo의 Web Crypto unsigned long 범위를 유지한다.
-  const passwordMatches = await verifyAdminPassword(input.password, passwordHash, 0xffff_ffff);
+  let passwordMatches: boolean;
+  try {
+    passwordMatches = await adminPasswordRotation(env).verify(input.password);
+  } catch {
+    return "misconfigured";
+  }
   const usernameMatches = constantTimeEqual(input.username.trim(), expectedUsername);
   return usernameMatches && passwordMatches ? "ok" : "invalid";
 }
