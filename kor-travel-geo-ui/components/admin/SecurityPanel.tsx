@@ -33,7 +33,7 @@ function Actions({ sessionKey }: { sessionKey: string }) {
 
 export function SecurityPanel({ section }: { section: "apiCheck" | "audit" | "credentials" }) {
   return (
-    <GeoOpsSession access={section === "audit" ? "logs" : "read"}>
+    <GeoOpsSession clearOnFocus access={section === "audit" ? "logs" : "read"}>
       <SecurityContent section={section} />
     </GeoOpsSession>
   );

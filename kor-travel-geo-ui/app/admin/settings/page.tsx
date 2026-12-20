@@ -16,7 +16,7 @@ export default function SettingsPage() {
         title={ADMIN_PAGES.settings.title}
         description={ADMIN_PAGES.settings.description}
       />
-      <GeoOpsSession access="read"><SettingsPanel /></GeoOpsSession>
+      <GeoOpsSession clearOnFocus access="read"><SettingsPanel /></GeoOpsSession>
     </>
   );
 }

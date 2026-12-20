@@ -207,7 +207,12 @@ it("조회 세대가 바뀌면 이전 요청 두 건을 취소하고 이전 계�
 
 it("다른 탭에서 로그아웃하면 이전 감사 요청을 취소하고 같은 역할로 다시 검증한다", async () => {
   let revision = "first";
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ roles: ["source_file_manager"], revision })));
+  let resume!: () => void;
+  const blocked = new Promise<void>(done => { resume = done; });
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    if (revision === "third") await blocked;
+    return Response.json({ roles: ["source_file_manager"], revision });
+  }));
   const pending: { signal: AbortSignal; resolve: (rows: AuditEvent[]) => void }[] = [];
   api.requestJson.mockImplementation((path: string, { signal }: { signal: AbortSignal }) => {
     if (!path.endsWith("action=admin_auth.login")) return Promise.resolve([]);
@@ -226,6 +231,9 @@ it("다른 탭에서 로그아웃하면 이전 감사 요청을 취소하고 같
   await waitFor(() => expect(pending).toHaveLength(2));
   revision = "third";
   act(() => { window.dispatchEvent(new Event("focus")); });
+  expect(pending[1]!.signal.aborted).toBe(true);
+  expect(screen.getByRole("status")).toHaveTextContent("세션과 권한");
+  await act(async () => resume());
   await waitFor(() => expect(pending).toHaveLength(3));
   expect(pending[1]!.signal.aborted).toBe(true);
   await act(async () => {
