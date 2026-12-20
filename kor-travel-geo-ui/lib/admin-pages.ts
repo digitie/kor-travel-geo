@@ -150,9 +150,9 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     navLabel: "캐시 지표",
     description: "외부 API 캐시 상태"
   },
-  apiCheck: { key: "apiCheck", path: "/admin/api-test", title: "API 점검" },
-  audit: { key: "audit", path: "/admin/audit", title: "로그인·관리자 감사" },
-  credentials: { key: "credentials", path: "/admin/credentials", title: "비밀번호·키" },
+  apiCheck: { key: "apiCheck", path: "/admin/api-test", title: "API 점검", description: "데이터베이스 연결 상태 확인" },
+  audit: { key: "audit", path: "/admin/audit", title: "로그인·관리자 감사", description: "로그인과 관리자 작업 기록" },
+  credentials: { key: "credentials", path: "/admin/credentials", title: "비밀번호·키", description: "관리자 비밀번호 변경" },
   settings: {
     key: "settings",
     path: "/admin/settings",
