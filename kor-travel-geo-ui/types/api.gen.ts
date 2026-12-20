@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/api-checks/{check_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Admin Check */
+        post: operations["run_admin_check_v1_admin_api_checks__check_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/auth-events": {
         parameters: {
             query?: never;
@@ -2600,6 +2617,18 @@ export interface components {
             reason?: string | null;
             /** User Agent */
             user_agent?: string | null;
+        };
+        /** AdminCheckResult */
+        AdminCheckResult: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "failed" | "timeout" | "unconfigured";
         };
         /** AuditEvent */
         AuditEvent: {
@@ -9180,6 +9209,37 @@ export interface operations {
             };
             /** @description 공개 API key 인증 실패 */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
+                };
+            };
+        };
+    };
+    run_admin_check_v1_admin_api_checks__check_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCheckResult"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
