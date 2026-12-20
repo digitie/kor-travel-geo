@@ -324,6 +324,36 @@
         "title": "AdminAuthEventRequest",
         "type": "object"
       },
+      "AdminCheckResult": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed",
+              "timeout",
+              "unconfigured"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "elapsed_ms"
+        ],
+        "title": "AdminCheckResult",
+        "type": "object"
+      },
       "AuditEvent": {
         "additionalProperties": false,
         "properties": {
@@ -18645,6 +18675,48 @@
         "summary": "Zipcode",
         "tags": [
           "zipcode"
+        ]
+      }
+    },
+    "/v1/admin/api-checks/{check_id}": {
+      "post": {
+        "operationId": "run_admin_check_v1_admin_api_checks__check_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCheckResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyErrorEnvelope"
+                }
+              }
+            },
+            "description": "Legacy validation error envelope"
+          }
+        },
+        "summary": "Run Admin Check",
+        "tags": [
+          "admin"
         ]
       }
     },
