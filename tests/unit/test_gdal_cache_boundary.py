@@ -64,7 +64,10 @@ class GdalCacheBoundaryTests(unittest.TestCase):
         self.assertIn('"gdal==${GDAL_VERSION}" ".[loaders]" ./kor-travel-geo-dagster', install)
 
     def test_same_locked_mount_on_gdal_and_application_build_commands(self) -> None:
-        mount = "--mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked"
+        mount = (
+            "--mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},"
+            "target=/root/.cache/pip,sharing=locked"
+        )
         for path in (_API, _CS):
             with self.subTest(path=path):
                 _, command = gdal_build(path)

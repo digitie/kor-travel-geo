@@ -243,7 +243,10 @@ def test_closed_port_is_quiet_failure() -> None:
 
 def test_web_build_uses_host_cpu_and_target_native_modules() -> None:
     text = (_ROOT / "kor-travel-geo-ui/Dockerfile").read_text()
-    node = "node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
+    node = (
+        "node:26.13.1-trixie-slim@sha256:"
+        "abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
+    )
     target, host = text.split("FROM --platform=$BUILDPLATFORM ", 1)
     assert f"FROM {node} AS target-dependencies" in target
     assert "npm ci " in target
@@ -255,7 +258,10 @@ def test_web_build_uses_host_cpu_and_target_native_modules() -> None:
 
 
 def test_api_and_dagster_share_slim_base_and_isolate_gdal_compilers() -> None:
-    base = "python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+    base = (
+        "python:3.12-slim-trixie@sha256:"
+        "d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+    )
     for path in ("docker/api.Dockerfile", "kor-travel-geo-dagster/docker/dagster.Dockerfile"):
         text = (_ROOT / path).read_text()
         builder, runtime = text.split(f"FROM {base} AS runtime")
