@@ -1,5 +1,6 @@
 "use client";
 
+import { StorageObjectList, StorageObjectName, storageListState } from "@kor-travel/ui/storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Trash2, Link2, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -59,7 +60,9 @@ const GROUP_STATIC_COLUMNS: VirtualColumn<GroupRow>[] = [
   {
     key: "groupId",
     header: "그룹 ID",
-    cell: (row) => <span title={row.groupId}>{row.groupId.slice(0, 12)}…</span>
+    cell: (row) => (
+      <StorageObjectName kind="group" title={row.groupId} name={row.groupId.slice(0, 12) + "…"} />
+    )
   },
   { key: "category", header: "카테고리", cell: (row) => row.category },
   { key: "userYyyymm", header: "기준월", cell: (row) => row.userYyyymm },
@@ -82,7 +85,7 @@ export function ListTab() {
   const queryClient = useQueryClient();
   const [lastResult, setLastResult] = useState<unknown>(null);
 
-  const { data: sessions = EMPTY_SESSIONS, refetch } = useQuery({
+  const { data: sessions = EMPTY_SESSIONS, refetch, isLoading, error } = useQuery({
     queryKey: ["upload-sessions", "all"],
     queryFn: () => requestJson<UploadSessionStatus[]>(sourceFilesPaths.uploadSessionsList())
   });
@@ -220,13 +223,19 @@ export function ListTab() {
         title="원천 파일 그룹"
         actions={<RefreshButton iconOnly onClick={() => void refetch()} />}
       >
-        <VirtualTable
-          as="table"
-          columns={groupColumns}
-          emptyHint="등록된 원천 파일 그룹이 없습니다."
-          rowKey={(row) => row.groupId}
+        <StorageObjectList
+          state={storageListState(isLoading, error)}
           rows={rows}
-        />
+          empty="등록된 원천 파일 그룹이 없습니다."
+          onRetry={() => void refetch()}
+        >
+          <VirtualTable
+            as="table"
+            columns={groupColumns}
+            rowKey={(row) => row.groupId}
+            rows={rows}
+          />
+        </StorageObjectList>
       </Panel>
 
       <Panel title="매칭 세트가 참조하는 카테고리">

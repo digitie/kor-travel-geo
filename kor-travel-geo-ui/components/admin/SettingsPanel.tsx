@@ -16,7 +16,7 @@ import { Eye, EyeOff, KeyRound, RotateCcw, Save } from "lucide-react";
 import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
-import { NumberField } from "@/components/admin/shared/NumberField";
+import { RetentionDaysField } from "@kor-travel/ui/storage";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -613,14 +613,10 @@ function RustfsConfigForm({
           value={draft.secretKey}
           onChange={(secretKey) => patch({ secretKey })}
         />
-        <NumberField
-          description="0 = 무기한 보존"
+        <RetentionDaysField
           disabled={fieldsDisabled}
           id="rustfs-retention-days"
-          label="보존 기간"
           max={36500}
-          min={0}
-          suffix="일"
           value={draft.retentionDays}
           onChange={(retentionDays) => patch({ retentionDays })}
         />

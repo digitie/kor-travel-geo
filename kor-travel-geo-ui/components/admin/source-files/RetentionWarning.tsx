@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
+import { RetentionSummary } from "@kor-travel/ui/storage";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBytes } from "@kor-travel/ui/ops";
 import type { SourceRetentionRecommendation } from "@/lib/source-files";
@@ -27,7 +27,7 @@ export function RetentionWarning({
       <AlertTitle>저장소 용량 한도 초과 — 정리 권장</AlertTitle>
       <AlertDescription>
         {retention.guidance ? <p>{retention.guidance}</p> : null}
-        <KeyValueGrid
+        <RetentionSummary
           items={[
             { label: "정리 가능 용량", value: formatBytes(retention.reclaimable_bytes) },
             {
