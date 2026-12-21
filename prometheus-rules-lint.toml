@@ -1,0 +1,5 @@
+version = 1
+alert_prefix = "Geo"
+jobs = ["kor-travel-geo-api", "kor-travel-geo-ui"]
+preinitialized_counters = ["ktg_ui_admin_roles_issues_total"]
+traffic_counters = ["ktg_api_requests_total"]

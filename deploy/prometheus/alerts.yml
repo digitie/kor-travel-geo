@@ -34,12 +34,37 @@ groups:
       # 위 규칙은 수집이 끊기면 조용히 아무것도 고르지 않는다(카운터를 0으로 미리 내보내도 수집될 때만 보인다).
       # weather `KorTravelWeatherScrapeDown`과 같은 짝.
       - alert: GeoUiScrapeDown
-        expr: up{job="kor-travel-geo-ui"} == 0
+        expr: |
+          up{job="kor-travel-geo-ui"} == 0
+          unless on(host) up{job="kor-travel-node-exporter"} == 0
         for: 5m
         labels:
-          severity: warning
+          severity: critical
         annotations:
           summary: "Geo 관리 UI 지표 수집 실패"
           description: >-
             n150 중앙 Prometheus가 {{ $labels.instance }}의 `/api/metrics`를 5분째 긁지 못했다 — 그동안 geo UI 경보(GeoUiAdminRolesIssue)는 울릴 수 없다.
             odroid geo UI 컨테이너 상태와 n150→odroid 12505 연결을 확인한다.
+
+      - alert: GeoApiScrapeDown
+        expr: |
+          up{job="kor-travel-geo-api"} == 0
+          unless on(host) up{job="kor-travel-node-exporter"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Geo API 지표 수집 실패"
+          description: "5분 동안 Geo API 지표를 읽지 못해 API 오류율을 평가할 수 없다. 프로세스와 12501 연결을 확인한다."
+
+      - alert: GeoApi5xxRatio
+        expr: |
+          (sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz",status_code=~"5.."}[5m])) / sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz"}[5m]))) > 0.05
+          and on() sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz"}[5m])) > 0.05
+          and on() sum(increase(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz",status_code=~"5.."}[10m])) >= 5
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Geo API 서버 오류율 상승"
+          description: "점검과 지표 요청을 제외한 5분 오류율이 5%를 넘고 최근 10분간 오류가 5건 이상인 상태가 10분 지속됐다."
