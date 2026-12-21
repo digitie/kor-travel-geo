@@ -178,6 +178,10 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     const access = await screen.findByLabelText("Access key");
     expect(access).toHaveValue("");
     expect(access).toHaveAccessibleDescription(/설정됨/);
+    const groups = [...document.querySelectorAll("[data-section]")];
+    expect(groups.map(group => group.getAttribute("data-section"))).toEqual(["providers", "storage", "credentials"]);
+    expect(groups[1]).toContainElement(access);
+    expect(groups[2].querySelector('[data-slot="public-api-key-panel"]')).not.toBeNull();
     const section = access.closest<HTMLElement>('[data-slot="settings-section"]')!;
     expect(within(section).getByText("····wxyz")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Secret key"), { target: { value: "  new-secret-value  " } });

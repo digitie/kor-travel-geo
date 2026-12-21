@@ -14,7 +14,7 @@ import {
   type PublicApiKeyRow,
   type SettingsNotice
 } from "@kor-travel/ui/settings";
-import { Eye, EyeOff, KeyRound, RotateCcw, Save } from "lucide-react";
+import { Eye, EyeOff, RotateCcw, Save } from "lucide-react";
 import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
@@ -138,80 +138,83 @@ export function SettingsPanel() {
   }
 
   return (
-    <SettingsWorkspace className="grid two">
-      <SettingsSection
-        title="VWorld 인증키"
-        description="지도 타일에 쓰는 키입니다. 여기서 저장한 값은 서버에 보내지 않고 현재 탭에서만 우선 적용됩니다."
-      >
-        {loading ? (
-          <div aria-busy="true" className="form-grid">
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-44" />
-          </div>
-        ) : (
-          <VWorldKeyForm
-            apiKey={apiKey}
-            resetApiKey={resetApiKey}
-            saveApiKey={saveApiKey}
-          />
-        )}
-      </SettingsSection>
-      <SettingsSection title="현재 적용 상태">
-        <div className="settings-status">
-          <div>
-            <span>적용 출처</span>
-            <strong>{sourceLabels[source]}</strong>
-          </div>
-          <div>
-            <span>.env 기본값</span>
-            <strong>{envApiKey ? "설정됨" : "없음"}</strong>
-          </div>
-          <div>
-            <span>지도 렌더링</span>
-            <strong>{apiKey ? "VWorld WMTS 사용" : "좌표 프리뷰 fallback"}</strong>
-          </div>
-        </div>
-        <div className="settings-icon">
-          <KeyRound size={28} />
-        </div>
-      </SettingsSection>
-      <PublicApiKeysSection />
-      <SettingsSection
-        title="RustFS 저장소"
-        description="원천 파일 업로드 저장소입니다. 비밀 키는 저장된 값을 보여 주지 않으며, 비워 두면 기존 값을 유지합니다."
-        save={
-          effectiveRustfsDraft
-            ? {
-                onSave: () => undefined,
-                formId: RUSTFS_FORM_ID,
-                pending: rustfsBusy,
-                notice: rustfsNotice
-              }
-            : undefined
-        }
-      >
-        {effectiveRustfsDraft ? (
-          <RustfsConfigForm
-            busy={rustfsBusy}
-            config={rustfsConfig}
-            draft={effectiveRustfsDraft}
-            onCheck={checkRustfsConfig}
-            onDraftChange={setRustfsDraft}
-            onSubmit={saveRustfsConfig}
-          />
-        ) : rustfsLoadError ? (
-          <Alert role="alert" variant="destructive">
-            <AlertDescription>{rustfsLoadError}</AlertDescription>
-          </Alert>
-        ) : (
-          <div aria-busy="true" className="form-grid">
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-44" />
-          </div>
-        )}
-      </SettingsSection>
-    </SettingsWorkspace>
+    <SettingsWorkspace sections={{
+      providers: (
+        <>
+          <SettingsSection
+            title="VWorld 인증키"
+            description="지도 타일에 쓰는 키입니다. 여기서 저장한 값은 서버에 보내지 않고 현재 탭에서만 우선 적용됩니다."
+          >
+            {loading ? (
+              <div aria-busy="true" className="form-grid">
+                <Skeleton className="h-11 w-full" />
+                <Skeleton className="h-11 w-44" />
+              </div>
+            ) : (
+              <VWorldKeyForm
+                apiKey={apiKey}
+                resetApiKey={resetApiKey}
+                saveApiKey={saveApiKey}
+              />
+            )}
+          </SettingsSection>
+          <SettingsSection title="현재 적용 상태">
+            <div className="settings-status">
+              <div>
+                <span>적용 출처</span>
+                <strong>{sourceLabels[source]}</strong>
+              </div>
+              <div>
+                <span>.env 기본값</span>
+                <strong>{envApiKey ? "설정됨" : "없음"}</strong>
+              </div>
+              <div>
+                <span>지도 렌더링</span>
+                <strong>{apiKey ? "VWorld WMTS 사용" : "좌표 프리뷰 fallback"}</strong>
+              </div>
+            </div>
+          </SettingsSection>
+        </>
+      ),
+      storage: (
+        <SettingsSection
+          title="RustFS 저장소"
+          description="원천 파일 업로드 저장소입니다. 비밀 키는 저장된 값을 보여 주지 않으며, 비워 두면 기존 값을 유지합니다."
+          save={
+            effectiveRustfsDraft
+              ? {
+                  onSave: () => undefined,
+                  formId: RUSTFS_FORM_ID,
+                  pending: rustfsBusy,
+                  notice: rustfsNotice
+                }
+              : undefined
+          }
+        >
+          {effectiveRustfsDraft ? (
+            <RustfsConfigForm
+              busy={rustfsBusy}
+              config={rustfsConfig}
+              draft={effectiveRustfsDraft}
+              onCheck={checkRustfsConfig}
+              onDraftChange={setRustfsDraft}
+              onSubmit={saveRustfsConfig}
+            />
+          ) : rustfsLoadError ? (
+            <Alert role="alert" variant="destructive">
+              <AlertDescription>{rustfsLoadError}</AlertDescription>
+            </Alert>
+          ) : (
+            <div aria-busy="true" className="form-grid">
+              <Skeleton className="h-11 w-full" />
+              <Skeleton className="h-11 w-full" />
+              <Skeleton className="h-11 w-44" />
+            </div>
+          )}
+        </SettingsSection>
+      ),
+      credentials: <PublicApiKeysSection />
+    }} />
   );
 }
 

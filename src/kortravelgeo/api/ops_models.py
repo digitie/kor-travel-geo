@@ -18,12 +18,20 @@ from kortravelcommon.ops.log_models import (
     OpsLogCounts,
     OpsTimelineHttp,
 )
+from kortravelcommon.ops.models import ActionResult as ActionResultValue
 from kortravelcommon.ops.models import (
+    AlertState,
+    DeliveryStatus,
     Instant,
     OpsActionTarget,
     OpsAllowedAction,
     OpsInboundRequestRecord,
+    RunStatus,
+    ScheduleStatus,
+    SourceState,
+    StepStatus,
 )
+from kortravelcommon.ops.models import LogLevel as EventLevel
 from kortravelcommon.ops.models import OpsRunTrigger as CommonRunTrigger
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,16 +76,8 @@ __all__ = [
     "OpsTimelineHttp",
 ]
 
-RunStatus = Literal[
-    "QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING", "SUCCESS", "FAILURE", "CANCELED"
-]
-StepStatus = Literal["PENDING", "RUNNING", "RETRYING", "SUCCEEDED", "FAILED", "SKIPPED"]
-ScheduleStatus = Literal["RUNNING", "STOPPED"]
+# Geo는 never_run·disabled를 응답하지 않는다.
 FreshnessState = Literal["fresh", "due", "stale", "failing", "unknown"]
-AlertState = Literal["open", "acked", "muted", "resolved"]
-DeliveryStatus = Literal["sent", "failed", "suppressed", "disabled", "pending"]
-EventLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-ActionResultValue = Literal["accepted", "unchanged", "blocked", "unknown", "rejected"]
 
 
 class _Model(BaseModel):
@@ -380,7 +380,7 @@ class OpsOverviewRun(_Model):
 
 class OpsDependencyHealth(_Model):
     name: str
-    status: Literal["ok", "stale", "unavailable"]
+    status: SourceState
     checked_at: Instant | None = None
     reason: str | None = None
 

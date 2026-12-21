@@ -1,5 +1,6 @@
 import {
   expectAdminDrawerClosed,
+  expectAdminDrawerLeft,
   expectAdminShellNavigation,
   expectAdminShellWidth,
 } from "@kor-travel/ui/ops-browser-test";
@@ -174,7 +175,9 @@ test.describe("Common AdminShell 시각·이동 계약", () => {
         await expect(toggle).toBeVisible();
       } else {
         await menuButton.click();
-        await expect(page.getByRole("dialog", { name: "주요 메뉴" })).toBeVisible();
+        const drawer = page.getByRole("dialog", { name: "주요 메뉴" });
+        await expect(drawer).toBeVisible();
+        await expectAdminDrawerLeft(drawer);
       }
 
       const navigation = viewport.vertical
