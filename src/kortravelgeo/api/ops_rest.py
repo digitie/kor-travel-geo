@@ -157,6 +157,7 @@ OPS_REST_CAPABILITIES = (
     "calls", "dagster", "datasets", "failures", "logs", "overview", "resources",
 )
 
+# 네 상태를 모두 지정해야 Dagster가 전체 이력 순위 계산 대신 대상별 최신 한 건을 읽는다.
 GEO_REST_OPERATIONS: Mapping[str, str] = {
     "KtOpsGeoRepository": """
 query KtOpsGeoRepository($location: String!, $repository: String!) {
@@ -180,7 +181,9 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
         scheduleState {
           id
           status
-          ticks(limit: 1) { status timestamp runIds error { className } }
+          ticks(limit: 1, statuses: [STARTED, SKIPPED, SUCCESS, FAILURE]) {
+            status timestamp runIds error { className }
+          }
         }
         futureTicks(limit: 1) { results { timestamp } }
       }
@@ -191,7 +194,9 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
         sensorState {
           id
           status
-          ticks(limit: 1) { status timestamp runIds error { className } }
+          ticks(limit: 1, statuses: [STARTED, SKIPPED, SUCCESS, FAILURE]) {
+            status timestamp runIds error { className }
+          }
           nextTick { timestamp }
         }
       }

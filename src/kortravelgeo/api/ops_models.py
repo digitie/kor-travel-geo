@@ -24,6 +24,7 @@ from kortravelcommon.ops.models import (
     OpsAllowedAction,
     OpsInboundRequestRecord,
 )
+from kortravelcommon.ops.models import OpsRunTrigger as CommonRunTrigger
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
@@ -148,9 +149,8 @@ class OpsDagsterCatalog(_Model):
 
 
 # §4.5 실행 -----------------------------------------------------------------------
-class OpsRunTrigger(_Model):
-    kind: str
-    name: str | None = None
+class OpsRunTrigger(CommonRunTrigger):
+    pass
 
 
 class OpsRun(_Model):
