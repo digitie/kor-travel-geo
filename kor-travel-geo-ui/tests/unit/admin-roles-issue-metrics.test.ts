@@ -1,12 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { renderPrometheusText } from "@kor-travel/ui/admin-metrics";
-import {
-  ADMIN_ROLES_ISSUE_KINDS,
-  createAdminRolesIssueMetrics,
-  parseAdminRolesIssueReport
-} from "@/lib/admin-roles-issue-metrics";
+import { ADMIN_ROLES_ISSUES } from "@kor-travel/ui/admin-roles-issues";
+import { createAdminRolesIssueMetrics, parseAdminRolesIssueReport } from "@kor-travel/ui/admin-metrics";
+import { SESSION_COOKIE_NAME, createSessionCookieValue } from "@/lib/auth";
 import { GET } from "@/app/api/metrics/route";
 import { POST } from "@/app/api/metrics/admin-roles-issues/route";
 
@@ -23,108 +20,64 @@ function sample(text: string, line: string): number | null {
   return found === undefined ? null : Number(found.slice(line.length + 1));
 }
 
-function render(metrics: ReturnType<typeof createAdminRolesIssueMetrics>): string {
-  return renderPrometheusText(metrics.metrics);
+function fixture(prefix: string, options = {}) {
+  return createAdminRolesIssueMetrics({
+    prefix, isAllowedOrigin: () => true,
+    getSessionKey: (request) => request.headers.get("x-test-session") ?? "s1",
+    ...options
+  });
 }
 
 describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issues_total)", () => {
-  it("보고 본문은 닫힌 오류 종류 목록만 받는다", () => {
-    expect(parseAdminRolesIssueReport({ issues: ["unknown-role"] })).toEqual(["unknown-role"]);
-    expect(parseAdminRolesIssueReport({ issues: ["missing", "missing"] })).toEqual(["missing"]);
-    expect(parseAdminRolesIssueReport({ issues: ["unknown-role", "superuser"] })).toBeNull();
-    expect(parseAdminRolesIssueReport({ issues: [] })).toBeNull();
-    expect(parseAdminRolesIssueReport({ issues: [...ADMIN_ROLES_ISSUE_KINDS, "missing"] })).toBeNull();
-    expect(parseAdminRolesIssueReport({ issues: "missing" })).toBeNull();
-    expect(parseAdminRolesIssueReport([{ issues: ["missing"] }])).toBeNull();
-    expect(parseAdminRolesIssueReport(null)).toBeNull();
-  });
-
-  it("라벨은 issue 하나이고 다섯 종류가 0부터 보인다", () => {
-    const text = render(createAdminRolesIssueMetrics({ prefix: "t" }));
-    for (const issue of ADMIN_ROLES_ISSUE_KINDS) {
-      expect(sample(text, `t_admin_roles_issues_total{issue="${issue}"}`)).toBe(0);
+  it("알려진 종류만 중복 없이 계측하고 미지 값은 라벨로 쓰지 않는다", async () => {
+    expect(parseAdminRolesIssueReport({ issues: ["missing", "missing", "other"] }))
+      .toEqual({ issues: ["missing"], unknown: 1 });
+    const metrics = fixture("mixed");
+    for (const issue of ADMIN_ROLES_ISSUES) {
+      expect(sample(metrics.render(), 'mixed_admin_roles_issues_total{issue="' + issue + '"}')).toBe(0);
     }
-    expect(sample(text, "t_admin_roles_issue_reports_dropped_total")).toBe(0);
-    const series = text.split("\n").filter((row) => row.startsWith("t_admin_roles_issues_total"));
-    expect(series).toHaveLength(ADMIN_ROLES_ISSUE_KINDS.length);
-  });
-
-  it("보고는 204로 받아 종류별로 센다. 응답 본문·역할 값 같은 다른 키는 지표에 들어가지 않는다", async () => {
-    const metrics = createAdminRolesIssueMetrics({ prefix: "t" });
-    const response = await metrics.handleReport(
-      report(JSON.stringify({ issues: ["invalid-entry"], roles: ["secret-role"], user: "admin", token: "tok" })),
-      "s1"
-    );
+    const body = JSON.stringify({ issues: ["missing", "other"], roles: ["secret-role"], token: "sensitive" });
+    const response = await metrics.handleReport(report(body));
     expect(response.status).toBe(204);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    const text = render(metrics);
-    expect(sample(text, 't_admin_roles_issues_total{issue="invalid-entry"}')).toBe(1);
-    expect(text).not.toMatch(/secret-role|"admin"|"tok"/);
+    expect(sample(metrics.render(), "mixed_admin_roles_issue_reports_dropped_total")).toBe(1);
+    expect((await metrics.handleReport(report(JSON.stringify({ issues: ["missing"] })))).status).toBe(204);
+    expect(sample(metrics.render(), 'mixed_admin_roles_issues_total{issue="missing"}')).toBe(1);
+    expect(metrics.render()).not.toMatch(/secret-role|sensitive|other/);
   });
 
-  it("모르는 종류·깨진 JSON·크기 초과는 400이고 세지 않는다", async () => {
-    const metrics = createAdminRolesIssueMetrics({ prefix: "t" });
-    const before = render(metrics);
-    expect((await metrics.handleReport(report(JSON.stringify({ issues: ["superuser"] })), "s1")).status).toBe(400);
-    expect((await metrics.handleReport(report("{not json"), "s1")).status).toBe(400);
-    const padded = JSON.stringify({ issues: ["missing"], pad: "x".repeat(600) });
-    expect((await metrics.handleReport(report(padded), "s1")).status).toBe(400);
-    expect((await metrics.handleReport(report("{}", { "content-length": "100000" }), "s1")).status).toBe(400);
-    expect(render(metrics)).toBe(before);
-  });
-
-  it("창마다 받아들이는 보고 수에 상한이 있고, 넘친 보고는 dropped로만 센다", async () => {
-    let now = 1_000;
-    const metrics = createAdminRolesIssueMetrics({
-      prefix: "t",
-      windowMs: 60_000,
-      maxReportsPerWindow: 3,
-      maxReportsPerSessionPerWindow: 100,
-      now: () => now
-    });
-    for (let i = 0; i < 10; i += 1) {
-      expect((await metrics.handleReport(report(JSON.stringify({ issues: ["unknown-role"] })), `s${i}`)).status).toBe(204);
+  it("잘못된 구조, 깨진 JSON, 상한 초과는 400이고 세지 않는다", async () => {
+    const metrics = fixture("invalid");
+    const before = metrics.render();
+    for (const body of ["null", "{", "[]", ...[[], "missing", Array(17).fill("missing"), ["!"]]
+      .map((issues) => JSON.stringify({ issues })), JSON.stringify({ issues: ["missing"], pad: "x".repeat(600) })]) {
+      expect((await metrics.handleReport(report(body))).status).toBe(400);
     }
-    let text = render(metrics);
-    expect(sample(text, 't_admin_roles_issues_total{issue="unknown-role"}')).toBe(3);
-    expect(sample(text, "t_admin_roles_issue_reports_dropped_total")).toBe(7);
-
-    now += 59_999;
-    expect(metrics.record(["unknown-role"], "s1")).toBe(false);
-    now += 1;
-    expect(metrics.record(["unknown-role"], "s1")).toBe(true);
-    text = render(metrics);
-    expect(sample(text, 't_admin_roles_issues_total{issue="unknown-role"}')).toBe(4);
-    expect(sample(text, "t_admin_roles_issue_reports_dropped_total")).toBe(8);
+    expect((await metrics.handleReport(report("{}", { "content-length": "100000" }))).status).toBe(400);
+    expect(metrics.render()).toBe(before);
   });
 
-  it("세션 하나는 창마다 자기 몫까지만 쓰므로 다른 세션의 보고를 밀어내지 못한다", () => {
+  it("창별 전체·세션·세션 수 상한을 초과하면 dropped로만 센다", async () => {
     let now = 0;
-    const metrics = createAdminRolesIssueMetrics({
-      prefix: "t",
-      maxReportsPerWindow: 30,
-      maxReportsPerSessionPerWindow: 5,
-      now: () => now
+    const metrics = fixture("cap", {
+      maxReportsPerWindow: 3, maxReportsPerSessionPerWindow: 2, maxSessionsPerWindow: 2,
+      now: () => now, dedupWindowMs: 60_000
     });
-    for (let i = 0; i < 100; i += 1) metrics.record(["missing"], "noisy");
-    expect(metrics.record(["too-many"], "other")).toBe(true);
-    let text = render(metrics);
-    expect(sample(text, 't_admin_roles_issues_total{issue="missing"}')).toBe(5);
-    expect(sample(text, 't_admin_roles_issues_total{issue="too-many"}')).toBe(1);
-    expect(sample(text, "t_admin_roles_issue_reports_dropped_total")).toBe(95);
-    now += 60_000;
-    expect(metrics.record(["missing"], "noisy")).toBe(true);
-    text = render(metrics);
-    expect(sample(text, 't_admin_roles_issues_total{issue="missing"}')).toBe(6);
-  });
-
-  it("창마다 기억하는 세션 수에도 상한이 있다", () => {
-    const metrics = createAdminRolesIssueMetrics({ prefix: "t", maxSessionsPerWindow: 2, now: () => 0 });
-    expect(metrics.record(["missing"], "a")).toBe(true);
-    expect(metrics.record(["missing"], "b")).toBe(true);
-    expect(metrics.record(["missing"], "c")).toBe(false);
-    expect(metrics.record(["missing"], "a")).toBe(true);
-    expect(sample(render(metrics), "t_admin_roles_issue_reports_dropped_total")).toBe(1);
+    async function send(session: string, issue: string) {
+      const request = report(JSON.stringify({ issues: [issue] }), { "x-test-session": session });
+      expect((await metrics.handleReport(request)).status).toBe(204);
+    }
+    await send("a", "missing");
+    await send("a", "not-array");
+    await send("a", "invalid-entry");
+    await send("b", "missing");
+    await send("c", "missing");
+    now = 59_999;
+    await send("b", "too-many");
+    expect(sample(metrics.render(), "cap_admin_roles_issue_reports_dropped_total")).toBe(3);
+    now++;
+    await send("a", "missing");
+    expect(sample(metrics.render(), 'cap_admin_roles_issues_total{issue="missing"}')).toBe(3);
   });
 
   it("route는 Origin이 없거나 다른 요청을 403으로 막는다", async () => {
@@ -144,6 +97,28 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
     expect(sample(await GET().text(), 'ktg_ui_admin_roles_issues_total{issue="not-array"}')).toBe(0);
   });
 
+  it("세션 수의 상한은 전체 보고 수가 남아도 신규 세션을 거부한다", async () => {
+    const metrics = fixture("sessions", { maxSessionsPerWindow: 2 });
+    for (const session of ["a", "b", "c"]) {
+      await metrics.handleReport(report(JSON.stringify({ issues: ["missing"] }), { "x-test-session": session }));
+    }
+    expect(sample(metrics.render(), 'sessions_admin_roles_issues_total{issue="missing"}')).toBe(2);
+    expect(sample(metrics.render(), "sessions_admin_roles_issue_reports_dropped_total")).toBe(1);
+  });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("같은 출처라도 세션이 없거나 유효하지 않으면 계측하지 않는다", async () => {
+    for (const cookie of ["", SESSION_COOKIE_NAME + "=invalid"]) {
+      const request = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
+        method: "POST", headers: { origin: "http://ui.test", cookie },
+        body: JSON.stringify({ issues: ["not-array"] })
+      });
+      expect((await POST(request)).status).toBe(401);
+    }
+    expect(sample(await GET().text(), 'ktg_ui_admin_roles_issues_total{issue="not-array"}')).toBe(0);
+  });
+
   it("route는 다른 사이트 요청을 403으로 막고 같은 출처 보고를 scrape에 싣는다", async () => {
     const forbidden = 'ktg_ui_http_requests_total{method="POST",route="/api/metrics/admin-roles-issues",status_code="403"}';
     const forbiddenBefore = sample(await GET().text(), forbidden) ?? 0;
@@ -156,9 +131,11 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
 
     const before = sample(await GET().text(), 'ktg_ui_admin_roles_issues_total{issue="too-many"}');
     expect(before).toBe(0);
+    vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef".repeat(2));
+    const cookie = SESSION_COOKIE_NAME + "=" + await createSessionCookieValue();
     const sameOrigin = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://ui.test", "sec-fetch-site": "same-origin" },
+      headers: { "content-type": "application/json", origin: "http://ui.test", "sec-fetch-site": "same-origin", cookie },
       body: JSON.stringify({ issues: ["too-many"] })
     });
     expect((await POST(sameOrigin)).status).toBe(204);

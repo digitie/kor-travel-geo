@@ -1,3 +1,4 @@
+import { readBoundedText } from "@kor-travel/ui/admin-request";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAuthAuditEvent } from "@/lib/auth-audit";
 import {
@@ -23,7 +24,11 @@ export async function POST(request: NextRequest) {
   }
   let payload: { username?: unknown; password?: unknown; next?: unknown };
   try {
-    payload = (await request.json()) as typeof payload;
+    // 기존 비객체 입력의 로그인 실패 집계는 유지한다. null은 속성을 읽기 전에 거절한다.
+    const body = await readBoundedText(request, 1_048_576);
+    if (body === null) throw new Error("invalid body");
+    payload = JSON.parse(body);
+    if (payload === null) throw new Error("invalid payload");
   } catch {
     await recordAuthAuditEvent(request, {
       eventType: "login",

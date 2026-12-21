@@ -21,8 +21,9 @@ export function useGeoOpsSignal() {
 /** Geo 확장 화면은 공용 운영 API와 달리 기존 /admin 응답을 그대로 읽는다. */
 export function useGeoOpsRequest() {
   const getSignal = useGeoOpsSignal();
-  return useCallback(async <T>(path: string, body?: unknown): Promise<T> => {
-    const signal = getSignal();
+  return useCallback(async <T>(path: string, body?: unknown, requestSignal?: AbortSignal): Promise<T> => {
+    const session = getSignal();
+    const signal = requestSignal ? AbortSignal.any([session, requestSignal]) : session;
     signal.throwIfAborted();
     try {
       const result = body === undefined

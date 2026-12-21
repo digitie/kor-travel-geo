@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { withOccurrenceKeys } from "@kor-travel/ui/admin-lists";
+import { redactText, useOpsQuery } from "@kor-travel/ui/ops";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -13,26 +15,12 @@ const LIMIT_OPTIONS = [50, 200, 500] as const;
 
 export function LogsPanel() {
   const request = useGeoOpsRequest();
-  const [lines, setLines] = useState<string[] | null>(null);
   const [limit, setLimit] = useState<number>(200);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async (nextLimit: number) => {
-    setBusy(true);
-    try {
-      setLines(await request<string[]>(`/admin/logs?limit=${nextLimit}`));
-      setError(null);
-    } catch (loadError) {
-      setError(getErrorMessage(loadError));
-    } finally {
-      setBusy(false);
-    }
-  }, [request]);
-
-  useEffect(() => {
-    void load(limit);
-  }, [limit, load]);
+  const query = useOpsQuery(["load-logs", limit], (signal) =>
+    request<string[]>("/admin/logs?limit=" + limit, undefined, signal)
+  );
+  const lines = query.data;
+  const error = query.failed ? getErrorMessage(query.error) : null;
 
   return (
     <Panel
@@ -52,7 +40,7 @@ export function LogsPanel() {
               ))}
             </NativeSelect>
           </span>
-          <RefreshButton busy={busy} onClick={() => void load(limit)} />
+          <RefreshButton busy={query.loading} onClick={query.retry} />
         </>
       }
     >
@@ -61,7 +49,7 @@ export function LogsPanel() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      {lines === null ? (
+      {lines === undefined ? (
         error ? null : <Skeleton className="h-48 w-full" />
       ) : (
         <pre className="json-box">{lines.length === 0 ? "NO LOGS" : renderLogLines(lines)}</pre>
@@ -78,15 +66,10 @@ function logLineClass(line: string): string | undefined {
 }
 
 function renderLogLines(lines: string[]) {
-  const occurrences = new Map<string, number>();
-  return lines.map((line) => {
-    const occurrence = occurrences.get(line) ?? 0;
-    occurrences.set(line, occurrence + 1);
-    return (
-      <span className={logLineClass(line)} key={`${line.slice(0, 80)}:${occurrence}`}>
-        {line}
-        {"\n"}
-      </span>
-    );
-  });
+  return withOccurrenceKeys(lines.map((line) => redactText(line)), (line) => line).map(({ key, value }) => (
+    <span className={logLineClass(value)} key={key}>
+      {value}
+      {"\n"}
+    </span>
+  ));
 }
