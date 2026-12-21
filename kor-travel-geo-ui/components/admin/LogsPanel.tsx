@@ -8,7 +8,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getErrorMessage } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { opsErrorMessage } from "@/lib/ops/api";
 import { useGeoOpsRequest } from "@/lib/ops/use-geo-ops-signal";
 
 const LIMIT_OPTIONS = [50, 200, 500] as const;
@@ -20,7 +21,8 @@ export function LogsPanel() {
     request<string[]>("/admin/logs?limit=" + limit, undefined, signal)
   );
   const lines = query.data;
-  const error = query.failed ? getErrorMessage(query.error) : null;
+  // 실패 본문과 오류 코드는 로그 원문을 포함할 수 있어 상태만 표시한다.
+  const error = query.failed ? opsErrorMessage(query.error instanceof ApiError ? query.error.status : 0, null) : null;
 
   return (
     <Panel

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LogsPanel } from "@/components/admin/LogsPanel";
+import { ApiError } from "@/lib/api";
 
 const read = vi.fn();
 vi.mock("@/lib/ops/use-geo-ops-signal", () => ({ useGeoOpsRequest: () => read }));
@@ -30,4 +31,19 @@ it("접두부와 중복 행을 구분하며 오류 강조를 유지한다", asyn
   expect(screen.getByText("WARN token=[REDACTED]")).toHaveClass("text-amber-300");
   expect(screen.queryByText(/fixture-only/)).not.toBeInTheDocument();
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/i);
+});
+
+it.each([
+  [new ApiError(503, JSON.stringify({ detail: "token=fixture-only", code: "fixture-code" })), "요청에 실패했습니다(HTTP 503)."],
+  [new ApiError(404, "fixture-plain"), "찾을 수 없습니다."],
+  [new Error("fixture-network"), "서버에 연결하지 못했습니다."]
+] as const)("실패 본문을 숨기고 재시도 성공 시 안내를 지운다 (%#)", async (error, message) => {
+  read.mockRejectedValueOnce(error).mockResolvedValueOnce(["INFO token=fixture-success"]);
+  render(<LogsPanel />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(document.body.textContent).not.toContain("fixture-");
+  fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
+  expect(await screen.findByText("INFO token=[REDACTED]")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.body.textContent).not.toContain("fixture-");
 });

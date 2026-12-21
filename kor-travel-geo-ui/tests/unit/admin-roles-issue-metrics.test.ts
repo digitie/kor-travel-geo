@@ -57,6 +57,29 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
     expect(metrics.render()).toBe(before);
   });
 
+  it("같은 세션·종류의 중복은 최초 증가 후 한 시간 동안 무시하고 창을 연장하지 않는다", async () => {
+    let now = 0;
+    const metrics = fixture("hourly", { now: () => now });
+    async function send(issue: string, session = "s1") {
+      const request = report(JSON.stringify({ issues: [issue] }), { "x-test-session": session });
+      expect((await metrics.handleReport(request)).status).toBe(204);
+    }
+    const count = (issue: string) => sample(metrics.render(), 'hourly_admin_roles_issues_total{issue="' + issue + '"}');
+    await send("other");
+    expect(sample(metrics.render(), "hourly_admin_roles_issue_reports_dropped_total")).toBe(1);
+    for (const issue of ADMIN_ROLES_ISSUES) expect(count(issue)).toBe(0);
+    for (const time of [0, 60_001, 3_599_999, 3_600_000]) {
+      now = time;
+      await send("missing");
+      expect(count("missing")).toBe(time === 3_600_000 ? 2 : 1);
+    }
+    await send("not-array");
+    await send("missing", "s2");
+    expect(count("not-array")).toBe(1);
+    expect(count("missing")).toBe(3);
+    expect(sample(metrics.render(), "hourly_admin_roles_issue_reports_dropped_total")).toBe(1);
+  });
+
   it("창별 전체·세션·세션 수 상한을 초과하면 dropped로만 센다", async () => {
     let now = 0;
     const metrics = fixture("cap", {

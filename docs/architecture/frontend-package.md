@@ -365,7 +365,16 @@ T-049 구현으로 관리 UI에 `/admin/ops` 화면을 추가했다. `/admin/loa
 
 `kor-travel-geo-ui`는 Next.js 서버 프로세스에서 `/api/metrics`를 노출한다. Prometheus는 앱이 능동 연결하지 않는 pull 방식으로 이 endpoint를 scrape한다. 정확히 `/api/metrics`인 aggregate scrape 경로는 `no-store`로 공개하며, Web Vitals 수집 경로(`/api/metrics/web-vitals`)와 나머지 `/api/*`는 관리자 세션 게이트를 유지한다. 이 endpoint는 UI가 내부망에서만 운영된다는 기존 전제를 따른다. n150 중앙 Prometheus가 odroid `192.168.1.13:12505`(job `kor-travel-geo-ui`, Manager registry 파생)를 긁으므로 호스트/네트워크 ACL도 이 전제를 보장해야 한다.
 
-경보 규칙 정본은 `deploy/prometheus/alerts.yml`이다(동작 시험 `tests/prometheus/alerts_test.yml`, CI `prometheus-rules` job). 평가·발송은 Manager가 한다(Manager ADR-70): Manager 저장소의 사본 `config/prometheus/rules/kor-travel-geo.yml`(머리 `# source: kor-travel-geo@<odroid에 배포된 sha> deploy/prometheus/alerts.yml`)을 n150 중앙 Prometheus가 읽고, Manager 수집 경보(`prometheus_alerts`)가 Telegram으로 보낸다(`warning`은 매일 요약). 규칙을 바꾸면 geo 배포 뒤 Manager PR로 사본을 갱신하고 n150에서 `prometheus`를 `up -d --no-deps --force-recreate`로 다시 만든다(lifecycle API가 없어 `/-/reload`는 쓰지 않는다). 지금 규칙은 둘이다. `GeoUiAdminRolesIssue` — `ktg_ui_admin_roles_issues_total`이 지난 1시간에 늘면(issue별) 바로 운다. 확인할 것: UI 이미지의 `@kor-travel/ui` 버전(배포 직후 옛 탭 포함), `KTG_ADMIN_SESSION_ROLES`를 서버 `resolveAdminSessionRoles`가 거른 값과 client parser가 아는 역할(공용 기준 역할 + `lib/roles.ts` `KNOWN_ADMIN_ROLES`)이 같은지(`unknown-role`·`too-many`)·형식(`missing`·`not-array`·`invalid-entry`), UI 로그 역할 경고와 `ktg_ui_admin_roles_issue_reports_dropped_total`(상한으로 버린 보고 수 — 실제 규모는 이보다 크다). `GeoUiScrapeDown` — `up{job="kor-travel-geo-ui"} == 0`이 5분 이어지면 운다(수집이 끊기면 앞 규칙은 울릴 수 없다).
+경보 규칙 정본은 `deploy/prometheus/alerts.yml`이다(동작 시험 `tests/prometheus/alerts_test.yml`, CI `prometheus-rules` job). 평가·발송은 Manager가 한다(Manager ADR-70): Manager 저장소의 사본 `config/prometheus/rules/kor-travel-geo.yml`(머리 `# source: kor-travel-geo@<odroid에 배포된 sha> deploy/prometheus/alerts.yml`)을 n150 중앙 Prometheus가 읽고, Manager 수집 경보(`prometheus_alerts`)가 Telegram으로 보낸다(`warning`은 매일 요약). 규칙을 바꾸면 geo 배포 뒤 Manager PR로 사본을 갱신하고 n150에서 `prometheus`를 `up -d --no-deps --force-recreate`로 다시 만든다(lifecycle API가 없어 `/-/reload`는 쓰지 않는다).
+
+관리 UI 경보는 다음과 같이 해석한다. API 수집과 5xx 경보는 같은 규칙 파일에서 관리한다.
+
+- `GeoUiAdminRolesIssue`는 `ktg_ui_admin_roles_issues_total`의 종류별 최근 1시간 증가량이 양수이면 바로 발생한다. 증가량은 문서·탭·고유 사용자 수가 아니다. 각 UI 서버 프로세스가 같은 세션·종류를 처음 집계한 뒤 1시간 동안 중복을 무시한다. 중복은 이 시간을 연장하지 않으며 재시작하면 중복 기록이 초기화된다. 마지막 카운터 증가가 조회 창에서 벗어나면 직전에 중복 보고를 받았어도 해제될 수 있다.
+- `ktg_ui_admin_roles_issue_reports_dropped_total`은 상한 초과나 미등록 항목 등으로 증가한다. 미등록 종류만 들어오면 역할 오류 카운터 증가 없이도 늘어난다. 단순 중복은 여기에 더하지 않는다.
+- 경보가 발생하면 UI 이미지의 `@kor-travel/ui` 버전과 배포 직후 옛 탭을 확인한다. `KTG_ADMIN_SESSION_ROLES`를 서버 `resolveAdminSessionRoles`가 거른 값과 클라이언트가 아는 역할(공용 기준 역할과 `lib/roles.ts`의 `KNOWN_ADMIN_ROLES`)을 대조한다. 형식 오류 종류와 UI 역할 경고, 위 두 카운터를 함께 확인한다.
+- `GeoUiScrapeDown`은 `up{job="kor-travel-geo-ui"} == 0`이 5분 이어지면 발생한다. 수집이 끊기면 역할 오류 경보만으로 정상 여부를 알 수 없다.
+
+적재 로그 패널은 성공 행의 민감값을 가리고 실패 시 상태별 고정 문구만 표시한다. 이 처리는 화면 노출 방어에 한정된다. 서버에서 원문을 전송하기 전 민감값을 제거해야 한다.
 
 - route handler request total/duration: `/api/runtime-config`, `/api/proxy/[...path]`, `/api/metrics`, `/api/metrics/web-vitals`
 - backend proxy upstream duration: `/v1/*`, `/v2/*` 백엔드 fetch를 method, backend route, status code 기준으로 집계
