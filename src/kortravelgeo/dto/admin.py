@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
+from kortravelcommon.geo_data_version import DATA_TOKEN_PATTERN
 from pydantic import Field
 
 from .common import FrozenModel
@@ -765,7 +766,7 @@ class ServingRelease(FrozenModel):
     # T-325a (ADR-069 D1/D9): the linked snapshot's serving-content token. None when the
     # snapshot has no fingerprint (history before backfill, or a fail-open activation whose
     # fingerprint failed — notes then carries "data_fingerprint_failed: <code>").
-    data_token: str | None = Field(default=None, pattern=r"^dd1-[0-9a-f]{32}$")
+    data_token: str | None = Field(default=None, pattern=DATA_TOKEN_PATTERN)
 
 
 class RollbackPlan(FrozenModel):
