@@ -451,7 +451,7 @@ jobs:
 
   frontend:
     if: github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: kor-travel-geo-ui
