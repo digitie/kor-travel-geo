@@ -37,6 +37,12 @@ from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
+from kortravelcommon.dagster_diagnostics import (
+    ACTIVE_RUN_STATUSES,
+    TERMINAL_RUN_STATUSES,
+    TICK_STATUSES,
+    step_status,
+)
 from kortravelcommon.dagster_ops import RunControlError
 from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
@@ -80,6 +86,7 @@ from kortravelcommon.ops.models import (
     OpsOutboundCallsData,
     OpsProblem,
     OpsResources,
+    StepStatus,
     to_kst_iso,
 )
 from kortravelcommon.ops.redaction import redact_text, redact_value
@@ -181,7 +188,7 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
         scheduleState {
           id
           status
-          ticks(limit: 1, statuses: [STARTED, SKIPPED, SUCCESS, FAILURE]) {
+          ticks(limit: 1, statuses: [TICK_STATUSES]) {
             status timestamp runIds error { className }
           }
         }
@@ -194,7 +201,7 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
         sensorState {
           id
           status
-          ticks(limit: 1, statuses: [STARTED, SKIPPED, SUCCESS, FAILURE]) {
+          ticks(limit: 1, statuses: [TICK_STATUSES]) {
             status timestamp runIds error { className }
           }
           nextTick { timestamp }
@@ -205,7 +212,7 @@ query KtOpsGeoRepository($location: String!, $repository: String!) {
     ... on PythonError { message }
   }
 }
-""",
+""".replace("TICK_STATUSES", ", ".join(TICK_STATUSES)),
     "KtOpsGeoRuns": """
 query KtOpsGeoRuns($filter: RunsFilter!, $cursor: String, $limit: Int!) {
   runsOrError(filter: $filter, cursor: $cursor, limit: $limit) {
@@ -271,13 +278,13 @@ query KtOpsGeoRunLogs($runId: ID!, $afterCursor: String, $limit: Int!) {
 }
 
 _JOB_ID_TAG = "kor_travel_geo.job_id"
-_TERMINAL = frozenset({"SUCCESS", "FAILURE", "CANCELED"})
-_ACTIVE = frozenset({"QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING"})
+_TERMINAL = TERMINAL_RUN_STATUSES
+_ACTIVE = ACTIVE_RUN_STATUSES
 _STALL_SECONDS = 600
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 _ACTION_DEADLINE_SECONDS = 40.0
 _ACTION_TOTAL_SECONDS = 50.0
-_RUN_STATUSES = frozenset({*_ACTIVE, "SUCCESS", "FAILURE", "CANCELED"})
+_RUN_STATUSES = _ACTIVE | _TERMINAL
 _MEMO_LIMIT = 500
 #: common `execute_run_action`이 대체 run에 다는 원본 run tag(원본 run당 재실행 1회 고정 키).
 _SOURCE_RUN_TAG = "kortravel/operator-source-run"
@@ -548,11 +555,6 @@ def _run_list_item(node: Mapping[str, Any], location: str, signature: str | None
     )
 
 
-#: Dagster `StepEventStatus` → 계약 step 상태(§2.3 `step`).
-_STEP_STATUS = {"SUCCESS": "SUCCEEDED", "FAILURE": "FAILED", "SKIPPED": "SKIPPED",
-                "IN_PROGRESS": "RUNNING"}
-
-
 def _status(value: Any) -> Any:
     """계약 run 상태 8종 밖(`MANAGED` 등)은 `NOT_STARTED`로 — 한 행이 목록 전체를 깨지 않게."""
     text_value = str(value or "")
@@ -573,7 +575,7 @@ def _stall(status: Any, started: datetime | None, tags: Mapping[str, str], now: 
 
 
 def _step(stat: Mapping[str, Any]) -> OpsStep:
-    status = _STEP_STATUS.get(str(stat.get("status") or ""), "PENDING")
+    status: StepStatus = step_status(stat.get("status")) or "PENDING"
     attempts = stat.get("attempts") or []
     if status == "RUNNING" and attempts and attempts[-1].get("endTime") is not None:
         status = "RETRYING"  # 마지막 시도가 끝났는데 step이 진행 중 — 재시도 대기(§2.3)
@@ -581,11 +583,11 @@ def _step(stat: Mapping[str, Any]) -> OpsStep:
         OpsStepAttempt(
             n=i + 1, started_at=_ts(a.get("startTime")), ended_at=_ts(a.get("endTime")),
             # 마지막 시도만 step 최종 상태를 갖는다 — 앞 시도는 재시도로 끝났다.
-            status=cast("Any", status if i == len(attempts) - 1 else "FAILED"),
+            status=status if i == len(attempts) - 1 else "FAILED",
         )
         for i, a in enumerate(attempts)
     ]
-    return OpsStep(step_key=str(stat.get("stepKey")), status=cast("Any", status),
+    return OpsStep(step_key=str(stat.get("stepKey")), status=status,
                    started_at=_ts(stat.get("startTime")), ended_at=_ts(stat.get("endTime")),
                    attempts=rows)
 

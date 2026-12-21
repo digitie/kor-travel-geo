@@ -5,6 +5,7 @@ from pathlib import Path
 
 from kortravelcommon.ops.models import OpsRunTrigger as CommonRunTrigger
 
+from kortravelgeo.api import ops_rest
 from kortravelgeo.api.ops_models import OpsRunTrigger
 from kortravelgeo.api.ops_rest import GEO_REST_OPERATIONS
 
@@ -55,3 +56,12 @@ def test_runtime_cannot_force_ledger_flush_or_edit_events() -> None:
         if path not in (src / "infra/ops_console_sql.py", src / "infra/ops_console.py")
         and unsafe(path.read_text(encoding="utf-8"))
     ]
+
+
+def test_step_attempt_and_unrecognized_run_stay_local() -> None:
+    assert ops_rest._status("MANAGED") == "NOT_STARTED"
+    assert ops_rest._status("CANCELING") == "CANCELING"
+    row = {"stepKey": "load", "status": "IN_PROGRESS", "attempts": [{"endTime": 1.0}]}
+    assert ops_rest._step(row).status == "RETRYING"
+    assert ops_rest._step({**row, "status": "NEW"}).status == "PENDING"
+    assert ops_rest._step({**row, "attempts": [{}]}).status == "RUNNING"

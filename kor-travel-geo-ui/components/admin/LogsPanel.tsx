@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { withOccurrenceKeys } from "@kor-travel/ui/admin-lists";
-import { redactText, useOpsQuery } from "@kor-travel/ui/ops";
+import { prepareOpsStaticLog, useOpsQuery } from "@kor-travel/ui/ops";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -68,7 +68,7 @@ function logLineClass(line: string): string | undefined {
 }
 
 function renderLogLines(lines: string[]) {
-  return withOccurrenceKeys(lines.map((line) => redactText(line)), (line) => line).map(({ key, value }) => (
+  return withOccurrenceKeys(prepareOpsStaticLog(lines).shown, (line) => line).map(({ key, value }) => (
     <span className={logLineClass(value)} key={key}>
       {value}
       {"\n"}
