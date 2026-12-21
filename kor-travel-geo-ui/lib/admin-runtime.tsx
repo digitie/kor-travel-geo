@@ -49,7 +49,8 @@ export function AdminRuntimeProvider({ value, children }: { value: AdminRuntime;
   const parsed = useAdminRoles(body, {
     appRoles: GEO_APP_ROLES,
     pending: false,
-    onIssue: value.sessionRoles !== null ? reportAdminRolesIssue : undefined
+    onIssue: reportAdminRolesIssue,
+    reportEnabled: value.sessionRoles !== null
   });
   const state = useMemo<AdminRuntimeState>(
     () => ({

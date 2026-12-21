@@ -22,7 +22,7 @@ tests:
         alertname: GeoUiAdminRolesIssue
         exp_alerts: []
 
-  # 보고 하나(0 → 1, 10분 시점)는 바로 울리고 1시간 창이 지나면 풀린다. 0으로 미리 내보낸 child라 첫 보고를 잡는다.
+  # 카운터 증가 한 건(0 → 1, 10분 시점)는 바로 울리고 1시간 창이 지나면 풀린다. 0으로 미리 내보낸 child라 첫 보고를 잡는다.
   # issue별로 갈라진다. 다른 job의 같은 이름 지표는 고르지 않는다.
   - interval: 15s
     input_series:
@@ -42,14 +42,14 @@ tests:
           - exp_labels:
               severity: warning
               issue: unknown-role
-            exp_annotations: &unknown_role_annotations
+            exp_annotations:
               summary: "Geo 관리 UI 세션 역할 형식 오류(unknown-role)"
               description: >-
-                지난 1시간에 관리 UI 문서 약 1개가 역할 형식 오류 `unknown-role`를 보았다.
+                지난 1시간 동안 관리 UI의 역할 형식 오류 `unknown-role` 집계가 약 1건 증가했다. 같은 프로세스에서 동일 세션·종류는 1시간에 한 번만 센다.
                 UI 서버와 브라우저가 역할 목록을 다르게 읽는 계약 결함이다(AC-17, 사용자는 최소 권한).
                 확인: (1) UI 이미지의 `@kor-travel/ui` 버전·배포 직후 옛 탭,
                 (2) `KTG_ADMIN_SESSION_ROLES`와 `lib/roles.ts` `KNOWN_ADMIN_ROLES`가 client parser와 맞는지,
-                (3) UI 로그 역할 경고와 `ktg_ui_admin_roles_issue_reports_dropped_total`(버린 보고 수).
+                (3) UI 로그 역할 경고와 `ktg_ui_admin_roles_issue_reports_dropped_total`(상한 초과·미등록 항목 등).
                 자세히는 docs/architecture/frontend-package.md A7.
       - eval_time: 75m
         alertname: GeoUiAdminRolesIssue
@@ -70,7 +70,18 @@ tests:
           - exp_labels:
               severity: warning
               issue: unknown-role
-            exp_annotations: *unknown_role_annotations
+            exp_annotations:
+              summary: "Geo 관리 UI 세션 역할 형식 오류(unknown-role)"
+              description: >-
+                지난 1시간 동안 관리 UI의 역할 형식 오류 `unknown-role` 집계가 약 1건 증가했다. 같은 프로세스에서 동일 세션·종류는 1시간에 한 번만 센다.
+                UI 서버와 브라우저가 역할 목록을 다르게 읽는 계약 결함이다(AC-17, 사용자는 최소 권한).
+                확인: (1) UI 이미지의 `@kor-travel/ui` 버전·배포 직후 옛 탭,
+                (2) `KTG_ADMIN_SESSION_ROLES`와 `lib/roles.ts` `KNOWN_ADMIN_ROLES`가 client parser와 맞는지,
+                (3) UI 로그 역할 경고와 `ktg_ui_admin_roles_issue_reports_dropped_total`(상한 초과·미등록 항목 등).
+                자세히는 docs/architecture/frontend-package.md A7.
+      - eval_time: 75m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts: []
 
   # 울리는 중 UI가 재시작해도(1 → 0) 풀리지 않는다 — increase()가 reset 전 증가를 더한다.
   - interval: 15s
@@ -84,7 +95,18 @@ tests:
           - exp_labels:
               severity: warning
               issue: unknown-role
-            exp_annotations: *unknown_role_annotations
+            exp_annotations:
+              summary: "Geo 관리 UI 세션 역할 형식 오류(unknown-role)"
+              description: >-
+                지난 1시간 동안 관리 UI의 역할 형식 오류 `unknown-role` 집계가 약 1건 증가했다. 같은 프로세스에서 동일 세션·종류는 1시간에 한 번만 센다.
+                UI 서버와 브라우저가 역할 목록을 다르게 읽는 계약 결함이다(AC-17, 사용자는 최소 권한).
+                확인: (1) UI 이미지의 `@kor-travel/ui` 버전·배포 직후 옛 탭,
+                (2) `KTG_ADMIN_SESSION_ROLES`와 `lib/roles.ts` `KNOWN_ADMIN_ROLES`가 client parser와 맞는지,
+                (3) UI 로그 역할 경고와 `ktg_ui_admin_roles_issue_reports_dropped_total`(상한 초과·미등록 항목 등).
+                자세히는 docs/architecture/frontend-package.md A7.
+      - eval_time: 75m
+        alertname: GeoUiAdminRolesIssue
+        exp_alerts: []
 
   # 수집이 5분 넘게 끊기면 GeoUiScrapeDown이 운다(그동안 위 규칙은 울릴 수 없다). 4분은 아직 아니다.
   - interval: 15s
@@ -99,7 +121,7 @@ tests:
         alertname: GeoUiScrapeDown
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               job: kor-travel-geo-ui
               instance: 192.168.1.13:12505
               host: odroid
@@ -108,3 +130,110 @@ tests:
               description: >-
                 n150 중앙 Prometheus가 192.168.1.13:12505의 `/api/metrics`를 5분째 긁지 못했다 — 그동안 geo UI 경보(GeoUiAdminRolesIssue)는 울릴 수 없다.
                 odroid geo UI 컨테이너 상태와 n150→odroid 12505 연결을 확인한다.
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kor-travel-geo-api",host="odroid"}'
+        values: '0x9'
+      - series: 'up{job="kor-travel-node-exporter",host="n150"}'
+        values: '0x9'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GeoApiScrapeDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: GeoApiScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: "critical", job: "kor-travel-geo-api", host: "odroid"}
+            exp_annotations:
+              summary: "Geo API 지표 수집 실패"
+              description: "5분 동안 Geo API 지표를 읽지 못해 API 오류율을 평가할 수 없다. 프로세스와 12501 연결을 확인한다."
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kor-travel-geo-api",host="odroid"}'
+        values: '0x8'
+      - series: 'up{job="kor-travel-geo-ui",host="odroid"}'
+        values: '0x8'
+      - series: 'up{job="kor-travel-node-exporter",host="odroid"}'
+        values: '0x8'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: GeoUiScrapeDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: GeoApiScrapeDown
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="200"}'
+        values: '0+9x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="503"}'
+        values: '0+1x25'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: GeoApi5xxRatio
+        exp_alerts:
+          - exp_labels: {severity: "critical"}
+            exp_annotations:
+              summary: "Geo API 서버 오류율 상승"
+              description: "점검과 지표 요청을 제외한 5분 오류율이 5%를 넘고 최근 10분간 오류가 5건 이상인 상태가 10분 지속됐다."
+
+  - interval: 1m
+    input_series:
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="200"}'
+        values: '0+19x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="503"}'
+        values: '0+1x25'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="200"}'
+        values: '0+2x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="503"}'
+        values: '0+1x25'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="200"}'
+        values: '0+4x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/items",status_code="503"}'
+        values: '0 0 0 1 1 1 2 2 2 3 3 3 4 4 4 5 5 5 6 6 6 7 7 7 8 8'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/metrics",status_code="500"}'
+        values: '0+10x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/v1/healthz",status_code="500"}'
+        values: '0+10x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/v1/readyz",status_code="500"}'
+        values: '0+10x25'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: GeoApi5xxRatio
+        exp_alerts: []

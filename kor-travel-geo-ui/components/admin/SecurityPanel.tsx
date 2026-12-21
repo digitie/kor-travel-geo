@@ -43,19 +43,24 @@ function SecurityContent({ section }: { section: "apiCheck" | "audit" | "credent
   const { sessionRoles } = useAdminRuntime();
   if (!sessionRoles?.length) return <p role="status">관리 권한을 확인해 주세요.</p>;
   const sessionKey = JSON.stringify(sessionRoles);
-  if (section === "apiCheck") return (
-    <ApiCheckSection sessionKey={sessionKey} checks={[{ id: "database", label: "주소 데이터베이스" }]}
-      run={(id, signal) => requestJson("/admin/api-checks/" + id, { method: "POST", signal })} />
-  );
-  if (section === "credentials") return (
-    <AdminPasswordSection sessionKey={sessionKey}
-      description="새 비밀번호는 12자 이상으로 입력하세요. 현재 로그인 세션은 유지됩니다." />
-  );
-  if (!canReadLogsAndMetrics(sessionRoles)) return <p role="status">감사 기록 조회 권한이 필요합니다.</p>;
+  if (section === "audit" && !canReadLogsAndMetrics(sessionRoles)) {
+    return <p role="status">감사 기록 조회 권한이 필요합니다.</p>;
+  }
   return (
-    <SettingsWorkspace key={sessionKey}>
-      <LoginHistorySection sessionKey={sessionKey} />
-      <Actions sessionKey={sessionKey} />
-    </SettingsWorkspace>
+    <SettingsWorkspace key={sessionKey} sections={{
+      credentials: section === "credentials" && <AdminPasswordSection sessionKey={sessionKey}
+        description="현재 비밀번호와 다른 12자 이상의 새 비밀번호를 입력하세요. 현재 로그인 세션은 유지됩니다." />,
+      audit: section === "audit" && (
+        <>
+          <LoginHistorySection sessionKey={sessionKey} />
+          <Actions sessionKey={sessionKey} />
+        </>
+      ),
+      checks: section === "apiCheck" && (
+        <ApiCheckSection sessionKey={sessionKey} title="연결 검사"
+          checks={[{ id: "database", label: "주소 데이터베이스" }]}
+          run={(id, signal) => requestJson("/admin/api-checks/" + id, { method: "POST", signal })} />
+      )
+    }} />
   );
 }

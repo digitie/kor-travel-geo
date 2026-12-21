@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse, Response
 from kortravelcommon.prometheus_http import HttpObservation, instrument_http
 from kortravelcommon.web.admission import AdmissionEvent, AdmissionMiddleware
+from kortravelcommon.web.metrics_response import metrics_response
 from kortravelcommon.web.timing import RequestSample, ServerTimingMiddleware, observe_engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.routing import Match
@@ -55,7 +56,6 @@ from kortravelgeo.infra.concurrency import (
 )
 from kortravelgeo.infra.load_job_executor import LoadJobExecutor
 from kortravelgeo.infra.metrics import (
-    PROMETHEUS_CONTENT_TYPE,
     UNMATCHED_ROUTE,
     record_api_admission_finished,
     record_api_admission_rejection,
@@ -71,7 +71,6 @@ from kortravelgeo.infra.metrics import (
     refresh_ops_pool_metrics,
     refresh_pg_stat_statement_metrics,
     refresh_source_registry_metrics,
-    render_prometheus,
 )
 from kortravelgeo.infra.slow_observability import (
     configure_slow_observability,
@@ -256,7 +255,7 @@ def create_app() -> FastAPI:
         if client is not None and client.engine is not None:
             refresh_db_pool_metrics(client.engine)
         refresh_ops_pool_metrics(ops_db, request.app.state.ops_telemetry.engine)
-        return Response(render_prometheus(), media_type=PROMETHEUS_CONTENT_TYPE)
+        return metrics_response()
 
     return app
 

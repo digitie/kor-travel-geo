@@ -97,7 +97,7 @@ regression(Chromium/Firefox, 현재 233-case 기준 + dagster-admin 신규 spec)
   - **#2 (M3)**: backup을 Dagster run으로 실행·관측, artifact 다운로드.
   - **#3 (M4)**: restore(새 DB) Dagster 실행, hot-swap plan 렌더만.
   - **#4 (M5)**: full-load Dagster 실행 + in-process 큐 은퇴, 전체 회귀(233+ + dagster spec).
-- 각 게이트에서 배포 절차·검증은 [deploy-runbook.local.md](deploy-runbook.local.md)(민감, 로컬) 준용.
+- 각 게이트에서 배포 절차·검증은 `deploy-runbook.local.md` [로컬 문서 안내](../AGENTS.md#에이전트-공용-runbook-필독)(민감, 로컬) 준용.
 
 ## 4. 재검증 (회귀 방지)
 

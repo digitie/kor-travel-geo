@@ -5,14 +5,13 @@ import { resetAdminRolesWarningsForTest } from "@kor-travel/ui/admin-identity";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import {
   ADMIN_ROLES_ISSUE_ENDPOINT,
-  reportAdminRolesIssue,
-  resetAdminRolesIssueReportsForTest
+  reportAdminRolesIssue
 } from "@/lib/admin-roles-issue-report";
 
 async function beaconBodies(sendBeacon: ReturnType<typeof vi.fn>): Promise<unknown[]> {
   return Promise.all(
     sendBeacon.mock.calls.map(async ([url, blob]) => {
-      expect(url).toBe(ADMIN_ROLES_ISSUE_ENDPOINT);
+      expect(url).toBe(new URL(ADMIN_ROLES_ISSUE_ENDPOINT, window.location.href).href);
       return JSON.parse(await (blob as Blob).text()) as unknown;
     })
   );
@@ -22,7 +21,6 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
   let sendBeacon: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    resetAdminRolesIssueReportsForTest();
     resetAdminRolesWarningsForTest();
     sendBeacon = vi.fn().mockReturnValue(true);
     vi.stubGlobal("navigator", { ...navigator, sendBeacon });
@@ -37,8 +35,8 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
   it("오류 종류만 보내고 같은 문서에서 같은 묶음은 한 번만 보낸다", async () => {
     reportAdminRolesIssue({ status: "malformed", issues: ["not-array"], dropped: 3 });
     reportAdminRolesIssue({ status: "malformed", issues: ["not-array"], dropped: 9 });
-    reportAdminRolesIssue({ status: "partial", issues: ["unknown-role"], dropped: 1 });
-    expect(await beaconBodies(sendBeacon)).toEqual([{ issues: ["not-array"] }, { issues: ["unknown-role"] }]);
+    reportAdminRolesIssue({ status: "partial", issues: ["too-many", "unknown-role"], dropped: 1 });
+    expect(await beaconBodies(sendBeacon)).toEqual([{ issues: ["not-array"] }, { issues: ["too-many", "unknown-role"] }]);
   });
 
   it("sendBeacon이 예외를 던져도 fetch로 보낸다", () => {
@@ -58,7 +56,7 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
     reportAdminRolesIssue({ status: "malformed", issues: ["too-many"], dropped: 99 });
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(ADMIN_ROLES_ISSUE_ENDPOINT);
+    expect(url).toBe(new URL(ADMIN_ROLES_ISSUE_ENDPOINT, window.location.href).href);
     expect(JSON.parse(init.body as string)).toEqual({ issues: ["too-many"] });
     expect(init.credentials).toBe("same-origin");
   });

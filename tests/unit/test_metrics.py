@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 
+from kortravelcommon.testing.prometheus import parse_exposition
+
 from kortravelgeo.dto.admin import CacheMetrics, PgStatStatementSnapshot
 from kortravelgeo.infra import metrics
 
@@ -240,3 +242,16 @@ def test_metrics_render_includes_pg_stat_statement_snapshot_without_query_text()
     assert 'query_fingerprint="abcdef123456"' in body
     assert "mv_geocode_target" not in body
     assert "road_address" not in body
+
+
+def test_geo_api_alert_uses_rendered_status_and_route_labels() -> None:
+    metrics.record_api_request(
+        method="GET", route="/v2/address/{id}", status_code=503, elapsed_s=0.02
+    )
+    samples = parse_exposition(metrics.render_prometheus().decode()).samples
+    assert any(
+        labels.get("status_code") == "503"
+        and labels.get("route") == "/v2/address/{id}"
+        and count >= 1
+        for labels, count in samples["ktg_api_requests_total"]
+    )

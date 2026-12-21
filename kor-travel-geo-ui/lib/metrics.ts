@@ -1,10 +1,12 @@
 import {
   PROMETHEUS_CONTENT_TYPE,
+  createAdminRolesIssueMetrics,
   createAdminUiMetrics,
-  normalizeMetricRoute,
-  renderPrometheusText
+  normalizeMetricRoute
 } from "@kor-travel/ui/admin-metrics";
-import { createAdminRolesIssueMetrics } from "@/lib/admin-roles-issue-metrics";
+import { createHash } from "node:crypto";
+import { parseCookieHeader } from "@kor-travel/ui/admin-session";
+import { SESSION_COOKIE_NAME, requestHasSameOrigin, verifySessionCookieValueNow } from "@/lib/auth";
 
 // 지표 저장·렌더·beacon 검사는 @kor-travel/ui/admin-metrics(원천: 이 파일)가 맡는다.
 // 여기에는 Geo 고유 값만 둔다: 지표 접두어(ktg_ui — 기존 지표 이름 유지)와 Web Vitals 경로 허용 목록.
@@ -58,15 +60,23 @@ export function backendRoute(path: string): string {
 
 export const uiMetrics = createAdminUiMetrics({ prefix: "ktg_ui", webVitalRoute, backendRoute });
 
-/** 세션 역할 형식 오류 보고(`ktg_ui_admin_roles_issues_total{issue}`). 라벨·상한은 `lib/admin-roles-issue-metrics`. */
-export const adminRolesIssueMetrics = createAdminRolesIssueMetrics({ prefix: "ktg_ui" });
+export const adminRolesIssueMetrics = createAdminRolesIssueMetrics({
+  prefix: "ktg_ui",
+  isAllowedOrigin: (request) => requestHasSameOrigin(request, process.env, { requireOrigin: true }),
+  async getSessionKey(request) {
+    const cookie = parseCookieHeader(request.headers.get("cookie"), SESSION_COOKIE_NAME);
+    if (!cookie || !(await verifySessionCookieValueNow(cookie, process.env, request))) return null;
+    return createHash("sha256").update(cookie).digest("base64url").slice(0, 22);
+  },
+  recordRequest: uiMetrics.recordRequest
+});
 
 /** `/api/metrics` scrape. 공용 묶음 뒤에 Geo 고유 지표를 붙인다. 자기 요청도 공용 요청 지표로 센다. */
 export function metricsResponse(): Response {
   const startedAt = performance.now();
   let statusCode = 500;
   try {
-    const body = uiMetrics.render() + renderPrometheusText(adminRolesIssueMetrics.metrics);
+    const body = uiMetrics.render() + adminRolesIssueMetrics.render();
     const response = new Response(body, {
       headers: { "content-type": PROMETHEUS_CONTENT_TYPE, "cache-control": "no-store" }
     });
