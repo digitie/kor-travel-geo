@@ -9,6 +9,8 @@ from collections.abc import Callable
 from time import perf_counter, time
 from typing import TYPE_CHECKING, Any, Final
 
+from kortravelcommon import pool_status
+
 from kortravelgeo.core.source_reconcile import (
     CapacityUsage,
     CategoryCapacity,
@@ -640,37 +642,26 @@ def _capacity_usage_from_dto(capacity: SourceCapacityUsage) -> CapacityUsage:
 
 def refresh_db_pool_metrics(engine: Any) -> None:
     pool = getattr(getattr(engine, "sync_engine", engine), "pool", None)
-    if pool is None:
-        return
-
-    _set_pool_metric(PG_POOL_SIZE, pool, "size")
-    _set_pool_metric(PG_POOL_CHECKED_IN, pool, "checkedin")
-    _set_pool_metric(PG_POOL_CHECKED_OUT, pool, "checkedout")
-    _set_pool_metric(PG_POOL_OVERFLOW, pool, "overflow")
+    status = pool_status.read_pool_status(pool)
+    _set_pool_metric(PG_POOL_SIZE, status.size)
+    _set_pool_metric(PG_POOL_CHECKED_IN, status.checkedin)
+    _set_pool_metric(PG_POOL_CHECKED_OUT, status.checkedout)
+    _set_pool_metric(PG_POOL_OVERFLOW, status.overflow, overflow=True)
 
 
 def refresh_ops_pool_metrics(reader: Any, writer: Any) -> None:
     """메모리에 있는 풀 상태만 읽는다. 시작 전·정지 후 엔진은 연결 수가 0이다."""
     for name, engine in (("ops", reader), ("ops_writer", writer)):
         pool = getattr(getattr(engine, "sync_engine", engine), "pool", None)
+        status = pool_status.read_pool_status(pool)
         for method, gauge in OPS_POOL_GAUGES.items():
-            child = gauge.labels(pool=name)
-            if pool is None:
-                child.set(0)
-            else:
-                _set_pool_metric(child, pool, method)
+            value = 0 if pool is None else getattr(status, method)
+            _set_pool_metric(gauge.labels(pool=name), value, overflow=method == "overflow")
 
 
-def _set_pool_metric(metric: Any, pool: object, method_name: str) -> None:
-    method = getattr(pool, method_name, None)
-    if not callable(method):
-        return
-    try:
-        value = method()
-    except Exception:  # pragma: no cover - defensive for alternate SQLAlchemy pool classes.
-        return
-    if isinstance(value, (int, float)):
-        metric.set(float(max(value, 0) if method_name == "overflow" else value))
+def _set_pool_metric(metric: Any, value: int | None, *, overflow: bool = False) -> None:
+    if value is not None:
+        metric.set(float(max(value, 0) if overflow else value))
 
 
 SlowQueryRecorder = Callable[

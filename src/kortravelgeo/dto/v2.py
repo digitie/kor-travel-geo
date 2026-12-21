@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
 
+from kortravelcommon.geo_data_version import DATA_TOKEN_PATTERN
 from pydantic import Field, FiniteFloat, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
@@ -39,9 +40,6 @@ RegionWithinRadiusRelation = Literal["contains", "overlaps"]
 #: dv1- + 32 lowercase hex chars (kortravelgeo.core.dataset_version.VERSION_TOKEN_RE) — dto
 #: cannot import core (layered architecture), so the pattern is duplicated here deliberately.
 _VERSION_TOKEN_PATTERN = r"^dv1-[0-9a-f]{32}$"
-#: dd1- + 32 lowercase hex chars (core.dataset_version.DATA_TOKEN_RE), duplicated for the
-#: same reason (ADR-069 D1).
-_DATA_TOKEN_PATTERN = r"^dd1-[0-9a-f]{32}$"
 
 
 class DatasetRef(FrozenModel):
@@ -54,7 +52,7 @@ class DatasetRef(FrozenModel):
     """
 
     version_token: str = Field(pattern=_VERSION_TOKEN_PATTERN)
-    data_token: str | None = Field(default=None, pattern=_DATA_TOKEN_PATTERN)
+    data_token: str | None = Field(default=None, pattern=DATA_TOKEN_PATTERN)
 
 
 class BBoxV2(FrozenModel):
@@ -343,7 +341,7 @@ class DatasetVersionEntry(FrozenModel):
     reference_months_mixed: bool | None = None
     # T-325a (ADR-069 D8): serving-content token. Equal ⇒ same data; omitted for a release
     # without a fingerprint, which a consumer reads as "cannot judge" (not "changed").
-    data_token: str | None = Field(default=None, pattern=_DATA_TOKEN_PATTERN)
+    data_token: str | None = Field(default=None, pattern=DATA_TOKEN_PATTERN)
 
 
 class DatasetVersionInput(FrozenModel):

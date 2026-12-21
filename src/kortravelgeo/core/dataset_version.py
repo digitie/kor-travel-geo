@@ -17,6 +17,8 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from kortravelcommon.geo_data_version import DATA_TOKEN_PATTERN
+
 VERSION_TOKEN_PREFIX = "dv1-"
 _TOKEN_NAMESPACE = "ktg.dataset.version:"
 VERSION_TOKEN_RE = re.compile(r"^dv1-[0-9a-f]{32}$")
@@ -24,7 +26,7 @@ VERSION_TOKEN_RE = re.compile(r"^dv1-[0-9a-f]{32}$")
 #: ADR-069 D1 — ``data_token`` is a function of the serving-content fingerprint, not of the
 #: release row: equal data ⇒ equal token across rebuild/restore/rollback releases.
 DATA_TOKEN_PREFIX = "dd1-"
-DATA_TOKEN_RE = re.compile(r"^dd1-[0-9a-f]{32}$")
+DATA_TOKEN_RE = re.compile(DATA_TOKEN_PATTERN)
 
 #: External reference_months key vocabulary (ADR-067 D2) — fixed regardless of which
 #: internal source_set shape produced it. ``pobox`` is reserved: no current writer emits it.

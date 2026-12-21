@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 from fastapi import APIRouter, Request, Response
+from kortravelcommon import pool_status
 from kortravelcommon.health import ProbeFailure, bounded_probe, liveness, readiness_status_code
 from sqlalchemy import text
 
@@ -204,13 +205,8 @@ async def _probe_serving_relations(engine: Any) -> dict[str, str]:
 
 def _pool_component(engine: Any, settings: Settings) -> ReadinessComponent:
     pool = getattr(getattr(engine, "sync_engine", engine), "pool", None)
-    if pool is None:
-        return ReadinessComponent(status="unknown")
-
-    size = _pool_value(pool, "size")
-    checked_in = _pool_value(pool, "checkedin")
-    checked_out = _pool_value(pool, "checkedout")
-    overflow = _pool_value(pool, "overflow")
+    status = pool_status.read_pool_status(pool)
+    size, checked_in, checked_out = status.size, status.checkedin, status.checkedout
     if size is None or checked_in is None or checked_out is None:
         return ReadinessComponent(status="unknown")
 
@@ -220,7 +216,7 @@ def _pool_component(engine: Any, settings: Settings) -> ReadinessComponent:
         "size": size,
         "checked_in": checked_in,
         "checked_out": checked_out,
-        "overflow": overflow,
+        "overflow": status.overflow,
         "capacity": capacity,
         "utilization": round(utilization, 4),
         "timeout_ms": settings.pg_pool_timeout_ms,
@@ -230,17 +226,6 @@ def _pool_component(engine: Any, settings: Settings) -> ReadinessComponent:
     if utilization >= 0.8:
         return ReadinessComponent(status="degraded", detail=detail)
     return ReadinessComponent(status="ok", detail=detail)
-
-
-def _pool_value(pool: object, method_name: str) -> int | None:
-    method = getattr(pool, method_name, None)
-    if not callable(method):
-        return None
-    try:
-        value = method()
-    except Exception:
-        return None
-    return int(value) if isinstance(value, (int, float)) else None
 
 
 def _admission_component(request: Request, settings: Settings) -> ReadinessComponent | None:
