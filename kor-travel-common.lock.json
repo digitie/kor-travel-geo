@@ -1,0 +1,38 @@
+{
+  "schema": "kor-travel-common.consumer-manifest.v1",
+  "repo": "kor-travel-geo",
+  "app": "kor-travel-geo-ui",
+  "tokens": {
+    "version": "1.7.2",
+    "override": null
+  },
+  "ui": {
+    "version": "1.7.2"
+  },
+  "python": {
+    "version": "1.9.1"
+  },
+  "lockfiles": [
+    {
+      "kind": "npm",
+      "path": "kor-travel-geo-ui/package-lock.json",
+      "scope": "root"
+    },
+    {
+      "kind": "requirements",
+      "path": "docker/constraints-shared-python.txt",
+      "scope": "docker"
+    }
+  ],
+  "contrast": {
+    "baseline": null,
+    "dark": false
+  },
+  "ux_gate": {
+    "baseline": null
+  },
+  "openapi": {
+    "exceptions": []
+  },
+  "exceptions": []
+}

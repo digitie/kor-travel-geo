@@ -1,0 +1,10 @@
+version = 1
+
+[ids]
+task = 'T-[A-Z0-9][A-Z0-9-]*'
+
+[ledger]
+active = "docs/tasks.md"
+done = "docs/tasks-done.md"
+# 완료 T-ID는 완료 원장으로 옮긴다.
+active_markers = [" ", "~", "/"]
