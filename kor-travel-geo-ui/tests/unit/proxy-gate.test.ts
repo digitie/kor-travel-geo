@@ -53,7 +53,7 @@ describe("Next request auth gate", () => {
     expect(requestHasValidSession).toHaveBeenCalledOnce();
   });
 
-  it("gates API and page paths regardless of file extension", async () => {
+  it("requires a session for API and page paths", async () => {
     const extensions = ["ico", "png", "jpg", "jpeg", "svg", "webp", "gif", "css", "js", "map"];
     for (const extension of extensions) {
       const api = `/api/proxy/v1/item.${extension}`;

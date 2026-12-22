@@ -44,8 +44,7 @@ export async function requireSession(): Promise<void> {
     return;
   }
   const headerStore = await headers();
-  // Supplied by the middleware; absent for paths its matcher skips (e.g. `*.js`), in which
-  // case we simply send the operator to a bare /login.
+  // Supplied by the proxy. Without it, send the operator to a bare /login.
   const requested = headerStore.get(PATHNAME_HEADER);
   const target = requested ? sanitizeLocalPath(requested, "") : "";
   redirect(target ? `/login?next=${encodeURIComponent(target)}` : "/login");

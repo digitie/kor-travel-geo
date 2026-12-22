@@ -23,8 +23,7 @@ const PROTECTED_PAGES = [
   // session must not read them off any admin page — the ops console catalog is one of them.
   "/admin/ops/dagster",
   "/debug/geocode",
-  // A dynamic segment that looks like a static file is still a page: both the proxy and the
-  // Node-side guard must gate it.
+  // The `[report_id]` dynamic page.
   "/admin/consistency/x.js"
 ];
 
