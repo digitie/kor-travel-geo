@@ -23,8 +23,7 @@ const PROTECTED_PAGES = [
   // session must not read them off any admin page — the ops console catalog is one of them.
   "/admin/ops/dagster",
   "/debug/geocode",
-  // Matches the `[report_id]` dynamic route but is skipped by the middleware matcher's
-  // `\.js$` negative lookahead — only the Node-side guard can gate it.
+  // The `[report_id]` dynamic page.
   "/admin/consistency/x.js"
 ];
 
