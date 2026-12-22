@@ -113,6 +113,10 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
   DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
+- [ ] **T-331** — `tl_scco_li(li_kor_nm)` 색인 추가 (규모 S, #726 리뷰 후속). 시군구 없이 리 이름만 적은 지번은 같은 이름의 법정동을
+  전국에서 찾느라 경계 표를 모두 읽는다(`infra/geocode_repo.py`의 `_JIBUN_LEGAL_DONGS`). 별도 PR에서 migration으로 넣는다.
+  - 수용 기준: 운영과 같은 자료에서 전후 `EXPLAIN (ANALYZE)`를 기록하고, 새 조회가 색인을 쓰며, `init-db`와 migration 결과가 같다.
+
 - [ ] **T-330** — **[향후]** 컨테이너 베이스 이미지를 common T-510 권장안으로 통일·발견 사항 최적화 (규모 M~L(API), 착수 시점
   미정). **권장안이며 강제가 아니다** — 정본 [common 컨테이너 베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)
   (§3 권장 베이스·§4 digest·§6 다단계/non-root/런타임 최소·§7 QEMU·§8.2 geo 항목)과 common T-510(조사·"geo API slim 판정"

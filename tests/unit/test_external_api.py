@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import Any, Literal
+
 import httpx
 import pytest
 from pydantic import SecretStr
 
+from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.confidence import JUSO_FALLBACK_CONFIDENCE, VWORLD_FALLBACK_CONFIDENCE
 from kortravelgeo.dto.geocode import GeocodeInput
 from kortravelgeo.exceptions import ConfigError, ExternalApiError
@@ -168,7 +171,7 @@ async def test_external_geocode_client_reports_vworld_auth_error() -> None:
             http_client=http_client,
         )
         with pytest.raises(ExternalApiError) as exc_info:
-            await client.geocode(GeocodeInput(address="없는 주소"))
+            await client.geocode(GeocodeInput(address="서울특별시 중구 세종대로 110"))
 
     assert exc_info.value.code == "E0501"
     assert exc_info.value.message == "VWorld API authentication failed"
@@ -201,7 +204,7 @@ async def test_external_geocode_client_reports_juso_auth_error() -> None:
             http_client=http_client,
         )
         with pytest.raises(ExternalApiError) as exc_info:
-            await client.geocode(GeocodeInput(address="없는 주소"))
+            await client.geocode(GeocodeInput(address="서울특별시 중구 세종대로 110"))
 
     assert exc_info.value.code == "E0501"
     assert exc_info.value.message == "juso search API authentication failed"
@@ -227,7 +230,7 @@ async def _geocode_with(handler: object) -> object:
             Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
             http_client=http_client,
         )
-        return await client.geocode(GeocodeInput(address="서울특별시"))
+        return await client.geocode(GeocodeInput(address="서울특별시 중구 세종대로 110"))
 
 
 @pytest.mark.asyncio
@@ -287,3 +290,75 @@ async def test_external_api_gives_up_after_three_attempts(monkeypatch: pytest.Mo
     with pytest.raises(ExternalApiError):
         await _geocode_with(handler)
     assert calls == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "type_", "sent"),
+    [
+        (
+            "서울 강남구 테헤란로 152 12층 1203호 홍길동 010-1234-5678",
+            "road",
+            "서울특별시 강남구 테헤란로 152",
+        ),
+        (
+            "강남구 역삼동 737-1번지 101동 203호 (수취인 홍길동)",
+            "parcel",
+            "강남구 역삼동 737-1",
+        ),
+        # 읍면동이 없는 번호·장소 이름과 해석할 수 없는 글은 보내지 않는다.
+        ("코엑스 123", "parcel", None),
+        ("홍길동 010-1234-5678", "parcel", None),
+        ("강남구 역삼동 스타벅스", "parcel", None),
+    ],
+)
+async def test_api_fallback_sends_only_address_parts(
+    address: str, type_: Literal["road", "parcel"], sent: str | None
+) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        seen.append(params.get("address") or params["keyword"])
+        return httpx.Response(200, json={"response": {"status": "NOT_FOUND"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(
+                _env_file=None,
+                vworld_api_key=SecretStr("vworld-key"),
+                juso_api_key=SecretStr("juso-key"),
+            ),
+            http_client=http_client,
+        )
+        assert await client.geocode(GeocodeInput(address=address, type=type_)) is None
+
+    # VWorld와 Juso에 같은 주소를 한 번씩 묻는다.
+    assert seen == ([] if sent is None else [sent, sent])
+
+
+@pytest.mark.asyncio
+async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    created: list[httpx.AsyncClient] = []
+    real = httpx.AsyncClient
+
+    def factory(**kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = httpx.MockTransport(lambda _request: _vworld_ok())
+        created.append(real(**kwargs))
+        return created[-1]
+
+    monkeypatch.setattr("kortravelgeo.infra.external_api.httpx.AsyncClient", factory)
+    address_client = AsyncAddressClient(
+        engine=object(),  # type: ignore[arg-type]
+        settings=Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
+    )
+    address_client.prepare_external()
+    assert len(created) == 1
+    inp = GeocodeInput(address="서울특별시 중구 세종대로 110")
+    for _ in range(2):
+        assert await address_client._external.geocode(inp) is not None
+    assert len(created) == 1
+    assert created[0].is_closed is False
+
+    await address_client.close()
+    assert created[0].is_closed is True

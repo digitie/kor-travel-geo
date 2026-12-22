@@ -105,7 +105,11 @@
 | `not_found` | VWorld에도 없거나, 답이 입력한 시도·시군구 밖이라 버렸다. |
 | `unavailable` | 확인하지 못했다. `reason`은 `not_configured`, `busy`, `quota_exceeded`, `timeout`, `provider_error`다. |
 
-`external_lookup.status="unavailable"`이면 `status="NOT_FOUND"`는 주소가 없다는 뜻이 아니다. 소비자는 이 결과를 저장하지 말고, `retryable`이 `true`이면 나중에 다시 묻는다. 서버도 외부에 물은 응답은 cache에 두지 않는다.
+외부에는 입력 원문을 보내지 않는다. 파싱한 시도·시군구·읍면동·리, 도로명과 번호만으로 만든 주소를 보낸다. 동·호수, 이름, 전화번호, 괄호 안의 글은 빠진다. 도로명 주소에는 읍·면만 넣는다. 읍면동이나 리가 없는 지번과 장소 이름은 `auto`와 `api` 모두 외부에 묻지 않으며, 이때 `auto` 응답에는 `external_lookup`이 없다.
+
+VWorld 답의 시도·시군구·리·번호가 입력과 다르면 버린다. VWorld는 지하 건물번호를 다른 번호로 답하므로 지하 주소는 `auto`에서 `not_found`가 된다.
+
+`external_lookup.status="unavailable"`이면 `status="NOT_FOUND"`는 주소가 없다는 뜻이 아니다. 소비자는 이 결과를 저장하지 말고, `retryable`이 `true`이면 나중에 다시 묻는다. 서버도 외부에 물은 응답은 결과 cache에 두지 않는다. 같은 주소를 거듭 묻지 않도록 `found`와 `not_found`만 프로세스 메모리에 5분 기억한다.
 
 ## 예시
 

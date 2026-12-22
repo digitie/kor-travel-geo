@@ -13,7 +13,7 @@ from pydantic import SecretStr
 
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.geocoder import geocode as core_geocode
-from kortravelgeo.core.normalize import modernize_sido, parse_address
+from kortravelgeo.core.normalize import modernize_sido, parse_address, provider_address
 from kortravelgeo.core.protocols import AddressLookup, FakeGeocodeRepo
 from kortravelgeo.dto.common import Point
 from kortravelgeo.dto.geocode import GeocodeInput
@@ -22,6 +22,7 @@ from kortravelgeo.exceptions import ExternalApiError
 from kortravelgeo.infra.external_api import ExternalGeocodeClient
 from kortravelgeo.infra.former_sido_lookup import FormerSidoLookup
 from kortravelgeo.infra.geocode_repo import GeocodeRepository
+from kortravelgeo.infra.metrics import FORMER_SIDO_LOOKUPS
 from kortravelgeo.infra.result_cache import _cacheable
 from kortravelgeo.settings import Settings
 
@@ -114,7 +115,9 @@ async def test_former_sido_does_not_match_the_other_merged_province(
         assert response.status == status
 
 
-def _vworld_ok(level1: str = _NEW, level2: str = "순천시") -> httpx.Response:
+def _vworld_ok(
+    level1: str = _NEW, level2: str = "순천시", *, li: str = "평촌리", number: str = "100"
+) -> httpx.Response:
     """2026-12-22에 확인한 VWorld 지번 응답 모양. 정제 주소는 ``refined``에 온다."""
     return httpx.Response(
         200,
@@ -122,7 +125,7 @@ def _vworld_ok(level1: str = _NEW, level2: str = "순천시") -> httpx.Response:
             "response": {
                 "status": "OK",
                 "refined": {
-                    "text": f"{level1} {level2} 낙안면 평촌리 100",
+                    "text": f"{level1} {level2} 낙안면 {li} {number}",
                     "structure": {
                         "level0": "대한민국",
                         "level1": level1,
@@ -132,7 +135,7 @@ def _vworld_ok(level1: str = _NEW, level2: str = "순천시") -> httpx.Response:
                         "level4LC": "1215038029101000000",
                         "level4A": "낙안면",
                         "level4AC": "1215038000",
-                        "level5": "100",
+                        "level5": number,
                         "detail": "",
                     },
                 },
@@ -140,6 +143,19 @@ def _vworld_ok(level1: str = _NEW, level2: str = "순천시") -> httpx.Response:
             }
         },
     )
+
+
+def _lot(number: int) -> str:
+    return f"전라남도 순천시 낙안면 평촌리 {number}"
+
+
+def _echo_number(request: httpx.Request) -> httpx.Response:
+    return _vworld_ok(number=request.url.params["address"].split()[-1])
+
+
+def _count(status: str, cause: str) -> float:
+    value: float = FORMER_SIDO_LOOKUPS.labels(status=status, cause=cause)._value.get()
+    return value
 
 
 def _vworld_status(status: str, code: str | None = None) -> httpx.Response:
@@ -199,7 +215,9 @@ class _Harness:
         )
         self.client._former_sido_lookup = FormerSidoLookup(
             settings,
-            http_client=httpx.AsyncClient(transport=httpx.MockTransport(record)),
+            ExternalGeocodeClient(
+                settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(record))
+            ),
             **lookup_kwargs,
         )
 
@@ -270,11 +288,20 @@ async def test_vworld_is_asked_before_similar_road_names(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("level1", "level2"), [("경기도", "광주시"), (_NEW, "여수시")])
-async def test_vworld_answer_from_another_region_is_dropped(
-    monkeypatch: pytest.MonkeyPatch, level1: str, level2: str
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"level1": "경기도", "level2": "광주시"},
+        {"level2": "여수시"},
+        {"li": "평사리"},
+        # VWorld는 모르는 번호를 같은 길의 다른 번호로 답할 때가 있다.
+        {"number": "1"},
+    ],
+)
+async def test_vworld_answer_for_another_address_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, str]
 ) -> None:
-    harness = _Harness(monkeypatch, lambda _request: _vworld_ok(level1, level2))
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok(**answer))
 
     response = await harness.client.geocode(query=_OLD_LOT)
 
@@ -352,16 +379,16 @@ async def test_own_daily_limit_resets_at_korean_midnight(monkeypatch: pytest.Mon
     now = [datetime(2026, 12, 22, 14, 0, tzinfo=UTC)]  # 한국 23시
     harness = _Harness(
         monkeypatch,
-        lambda _request: _vworld_ok(),
+        _echo_number,
         _settings(vworld_auto_daily_limit=2),
         now=lambda: now[0],
     )
-    statuses = [(await harness.client.geocode(query=_OLD_LOT)).external_lookup for _ in range(3)]
+    statuses = [(await harness.client.geocode(query=_lot(n))).external_lookup for n in range(1, 4)]
     assert [item.status for item in statuses if item] == ["found", "found", "unavailable"]
     assert statuses[-1] is not None
     assert statuses[-1].reason == "quota_exceeded"
     now[0] += timedelta(hours=1, minutes=1)
-    assert (await harness.client.geocode(query=_OLD_LOT)).status == "OK"
+    assert (await harness.client.geocode(query=_lot(3))).status == "OK"
 
 
 @pytest.mark.asyncio
@@ -382,7 +409,9 @@ async def test_auto_without_key_still_answers(
 
 @pytest.mark.asyncio
 async def test_gunwi_is_sent_with_its_current_sido(monkeypatch: pytest.MonkeyPatch) -> None:
-    harness = _Harness(monkeypatch, lambda _request: _vworld_ok("대구광역시", "군위군"))
+    harness = _Harness(
+        monkeypatch, lambda _request: _vworld_ok("대구광역시", "군위군", li="동부리")
+    )
 
     response = await harness.client.geocode(query="경상북도 군위군 군위읍 동부리 100")
 
@@ -406,9 +435,128 @@ async def test_external_api_error_does_not_carry_the_key() -> None:
     async with httpx.AsyncClient(transport=transport) as http_client:
         client = ExternalGeocodeClient(_settings(), http_client=http_client)
         with pytest.raises(ExternalApiError) as exc_info:
-            await client.geocode(GeocodeInput(address=_OLD_LOT))
+            await client.geocode(GeocodeInput(address=_OLD_LOT, type="parcel"))
     formatted = logging.Formatter().formatException(
         (type(exc_info.value), exc_info.value, exc_info.value.__traceback__)
     )
     assert _KEY not in formatted
     assert "HTTP 403" in formatted
+
+
+@pytest.mark.parametrize(
+    ("address", "sent"),
+    [
+        (
+            "전남 순천시 낙안면 평촌리 100번지 101동 1203호 홍길동 010-1234-5678",
+            "전라남도 순천시 낙안면 평촌리 100",
+        ),
+        ("전라남도 순천시 낙안면 상송리 산1-1 (홍길동)", "전라남도 순천시 낙안면 상송리 산 1-1"),
+        ("광주광역시 북구 풍향동 1-2 배송메모 문 앞", "광주광역시 북구 풍향동 1-2"),
+        (
+            "광주 북구 천변우로79번길 83, 5층 홍길동 (풍향동)",
+            "광주광역시 북구 천변우로79번길 83",
+        ),
+        ("광주광역시 북구 천변우로 79번길 83", "광주광역시 북구 천변우로79번길 83"),
+        ("광주광역시 서구 경열로 지하 87 1호", "광주광역시 서구 경열로 지하 87"),
+        ("전라남도 순천시 낙안면 읍성로 5-1", "전라남도 순천시 낙안면 읍성로 5-1"),
+        # 도로명 앞의 "…동"은 사람 이름일 수 있어 넣지 않는다.
+        ("전라남도 순천시 홍길동 중앙로 1", "전라남도 순천시 중앙로 1"),
+        ("경북 군위군 군위읍 동부리 100 홍길동", "대구광역시 군위군 군위읍 동부리 100"),
+        # 읍면동 없는 번호와 전화번호는 주소로 보지 않는다.
+        ("전라남도 순천시 스타벅스 100", None),
+        ("전라남도 순천시 낙안면 010-1234-5678", None),
+        ("전라남도 순천시 낙안면 01012345678", None),
+        ("전라남도 순천시 중앙로 061-7491234", None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_only_address_parts_are_sent_to_vworld(
+    monkeypatch: pytest.MonkeyPatch, address: str, sent: str | None
+) -> None:
+    assert provider_address(parse_address(address)) == sent
+    harness = _Harness(monkeypatch, lambda _request: _vworld_status("NOT_FOUND"))
+    response = await harness.client.geocode(query=address)
+    asked = [request.url.params["address"] for request in harness.requests]
+    assert asked == ([] if sent is None else [sent])
+    assert (response.external_lookup is None) is (sent is None)
+
+
+@pytest.mark.asyncio
+async def test_answers_are_remembered_briefly_but_failures_are_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [0.0]
+    answers = [httpx.Response(503), _vworld_ok(), _vworld_ok(), _vworld_status("NOT_FOUND")]
+    harness = _Harness(
+        monkeypatch, lambda _request: answers.pop(0), clock=lambda: clock[0]
+    )
+    before = _count("found", "remembered")
+    assert (await harness.client.geocode(query=_OLD_LOT)).status == "NOT_FOUND"
+    assert (await harness.client.geocode(query=_OLD_LOT)).status == "OK"
+    # 붙은 글자가 달라도 같은 주소면 다시 묻지 않고, 응답의 입력은 이번 요청 것이다.
+    again = await harness.client.geocode(query=f"{_OLD_LOT} 101호")
+    assert again.status == "OK"
+    assert again.input.query == f"{_OLD_LOT} 101호"
+    assert len(harness.requests) == 2
+    assert _count("found", "remembered") == before + 1
+
+    clock[0] = 301.0
+    await harness.client.geocode(query=_OLD_LOT)
+    assert len(harness.requests) == 3
+    clock[0] = 602.0
+    for _ in range(2):
+        response = await harness.client.geocode(query=_OLD_LOT)
+        assert response.external_lookup is not None
+        assert response.external_lookup.status == "not_found"
+    assert len(harness.requests) == 4
+
+
+@pytest.mark.asyncio
+async def test_remembered_answers_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("kortravelgeo.infra.former_sido_lookup._REMEMBER_MAX", 2)
+    harness = _Harness(monkeypatch, _echo_number)
+    for number in (1, 2, 3, 1):
+        assert (await harness.client.geocode(query=_lot(number))).status == "OK"
+    assert len(harness.requests) == 4
+    assert len(harness.client._former_sido_lookup._remembered) == 2
+
+
+@pytest.mark.asyncio
+async def test_vworld_outage_in_http_200_opens_the_circuit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, lambda _request: _vworld_status("ERROR", "SYSTEM_ERROR"))
+    before = (_count("unavailable", "provider_error"), _count("unavailable", "circuit_open"))
+    for _ in range(5):
+        await harness.client.geocode(query=_OLD_LOT)
+    assert len(harness.requests) == 3
+    after = (_count("unavailable", "provider_error"), _count("unavailable", "circuit_open"))
+    assert (after[0] - before[0], after[1] - before[1]) == (3, 2)
+
+
+@pytest.mark.asyncio
+async def test_unavailable_causes_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = asyncio.Event()
+    arrived = asyncio.Semaphore(0)
+
+    async def wait(request: httpx.Request) -> httpx.Response:
+        arrived.release()
+        await release.wait()
+        return _echo_number(request)
+
+    causes = ("busy", "daily_limit", "timeout")
+    before = [_count("unavailable", cause) for cause in causes]
+    harness = _Harness(monkeypatch, wait, _settings(vworld_auto_daily_limit=4))
+    waiting = [
+        asyncio.create_task(harness.client.geocode(query=_lot(number))) for number in range(1, 5)
+    ]
+    for _ in waiting:
+        await arrived.acquire()
+    await harness.client.geocode(query=_lot(5))
+    release.set()
+    await asyncio.gather(*waiting)
+    await harness.client.geocode(query=_lot(5))
+    release.clear()
+    slow = _Harness(monkeypatch, wait, _settings(vworld_auto_timeout_seconds=0.01))
+    await slow.client.geocode(query=_OLD_LOT)
+    assert [_count("unavailable", c) - b for c, b in zip(causes, before, strict=True)] == [1, 1, 1]

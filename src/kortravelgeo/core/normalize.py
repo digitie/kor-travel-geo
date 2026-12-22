@@ -323,3 +323,46 @@ def parse_address(raw: str) -> AddrParts:
         is_road=False,
         former_sido=former_sido,
     )
+
+
+# 번지의 본번·부번은 네 자리까지, 건물번호 본번은 다섯 자리까지다. 넘으면 전화번호 같은 숫자다.
+_MAX_LOT_MAIN = 9_999
+_MAX_BUILDING_MAIN = 99_999
+_MAX_SUB = 9_999
+
+
+def provider_address(parts: AddrParts) -> str | None:
+    """외부 주소 API에 보낼 주소. 보낼 만한 주소가 아니면 None이다.
+
+    입력에는 동·호수, 사람 이름, 전화번호가 붙어 올 수 있어 원문을 보내지 않는다. 파싱한 행정구역과
+    도로명·번호만으로 새로 만든다. 도로명 주소의 "…동"은 주소 요소가 아니고 이름("홍길동")일 수도
+    있어 읍·면만 넣는다. 지번은 읍면동이나 리가 있어야 번지로 믿을 수 있다.
+
+    옛 시도는 옛 공식 이름으로 보낸다. 시도를 옮긴 군위군만 옛 이름으로 찾지 못해 새 이름을 쓴다.
+    """
+    if parts.mnnm is None or parts.slno > _MAX_SUB or (parts.detail or "").startswith("-"):
+        return None
+    number = f"{parts.mnnm}-{parts.slno}" if parts.slno else str(parts.mnnm)
+    keep_former = parts.former_sido is not None and parts.former_sido != "경상북도"
+    region = [parts.former_sido if keep_former else parts.si, parts.sgg]
+    if parts.is_road:
+        if parts.road is None or parts.mnnm > _MAX_BUILDING_MAIN:
+            return None
+        if parts.emd is not None and parts.emd.endswith(("읍", "면")):
+            region.append(parts.emd)
+        tail = [_joined_road_name(parts), "지하" if parts.under else None, number]
+    else:
+        if (parts.emd is None and parts.li is None) or parts.mnnm > _MAX_LOT_MAIN:
+            return None
+        region += [parts.emd, parts.li]
+        tail = ["산" if parts.mt else None, number]
+    return " ".join(token for token in (*region, *tail) if token)
+
+
+def _joined_road_name(parts: AddrParts) -> str | None:
+    """"천변우로 79번길"처럼 띄어 쓴 도로명은 파싱 결과에 "79번길"만 남으므로 앞 토큰을 붙인다."""
+    road = parts.road
+    if road is None or not road[0].isdigit():
+        return road
+    split = re.search(rf"(?<!\S)(\S+로)\s{re.escape(road)}(?=\s|\d|$)", parts.normalized)
+    return f"{split.group(1)}{road}" if split else road

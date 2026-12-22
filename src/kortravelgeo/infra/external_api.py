@@ -1,4 +1,7 @@
-"""External geocoding API adapters used only as explicit fallback."""
+"""로컬에서 찾지 못한 주소를 외부 주소 API에 묻는 adapter.
+
+입력 원문은 보내지 않는다. 파싱한 행정구역·도로명·번호만으로 만든 주소를 보낸다.
+"""
 
 from __future__ import annotations
 
@@ -13,10 +16,11 @@ from pydantic import SecretStr
 
 from kortravelgeo.core.address import address_code_set_from_mapping
 from kortravelgeo.core.confidence import external_geocode_confidence
+from kortravelgeo.core.normalize import AddrParts, parse_address, provider_address
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point, ServiceMeta
 from kortravelgeo.dto.geocode import GeocodeExtension, GeocodeInput, GeocodeResponse, GeocodeResult
-from kortravelgeo.exceptions import ConfigError, ExternalApiError
+from kortravelgeo.exceptions import ConfigError, ExternalApiError, InvalidAddressError
 from kortravelgeo.infra.metrics import record_external_api_call
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
@@ -43,18 +47,43 @@ def _retryable(exc: httpx.HTTPError) -> bool:
 
 
 class ExternalGeocodeClient:
-    """Call approved provider APIs for ``fallback='api'`` geocoding."""
+    """승인된 주소 API 호출. 공급자마다 HTTP client 하나를 만들어 계속 쓴다.
+
+    HTTP client를 만들면 인증서 묶음을 읽느라 이벤트 루프가 멈춘다(운영에서 80~230ms). 그래서
+    기동할 때 ``prepare``로 미리 만들고, 만들지 않았으면 첫 호출이 만든다.
+    """
 
     def __init__(
         self,
         settings: Settings,
         *,
         http_client: httpx.AsyncClient | None = None,
-        max_attempts: int = _MAX_ATTEMPTS,
     ) -> None:
         self.settings = settings
         self._http_client = http_client
-        self._max_attempts = max_attempts
+        self._http_clients: dict[str, httpx.AsyncClient] = {}
+
+    def prepare(self) -> None:
+        """키가 있는 공급자의 HTTP client를 미리 만든다. 호출 로그 싱크를 건 뒤에 부른다."""
+        if self.settings.vworld_api_key is not None:
+            self._http(_provider_from_url(self.settings.vworld_url))
+        if self.settings.juso_api_key is not None:
+            self._http(_provider_from_url(self.settings.juso_search_url))
+
+    async def aclose(self) -> None:
+        clients = list(self._http_clients.values())
+        self._http_clients.clear()
+        for client in clients:
+            await client.aclose()
+
+    def _http(self, provider: str) -> httpx.AsyncClient:
+        if self._http_client is not None:
+            return self._http_client
+        client = self._http_clients.get(provider)
+        if client is None:
+            client = httpx.AsyncClient(timeout=5.0, **call_log_client_kwargs(provider))
+            self._http_clients[provider] = client
+        return client
 
     async def geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
         if self.settings.vworld_api_key is None and self.settings.juso_api_key is None:
@@ -66,16 +95,34 @@ class ExternalGeocodeClient:
                     "for fallback='api'. NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
                 ),
             )
-        if self.settings.vworld_api_key is not None:
-            response = await self.vworld_geocode(inp)
+        try:
+            parts = parse_address(inp.address)
+        except InvalidAddressError:
+            return None
+        address = provider_address(parts)
+        if address is None:
+            return None
+        # VWorld는 주소 종류를 정해 묻는다. 종류와 다른 주소는 찾지 못하므로 묻지 않는다.
+        if self.settings.vworld_api_key is not None and parts.is_road == (inp.type == "road"):
+            response = await self.vworld_geocode(inp, parts, address)
             if response is not None:
                 return response
         if self.settings.juso_api_key is not None:
-            return await self._juso_coord_geocode(inp)
+            return await self._juso_coord_geocode(inp, address)
         return None
 
-    async def vworld_geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
-        """VWorld 주소 좌표 조회 한 건. 찾지 못하면 None이다. VWorld 키가 있어야 한다."""
+    async def vworld_geocode(
+        self,
+        inp: GeocodeInput,
+        parts: AddrParts,
+        address: str,
+        *,
+        max_attempts: int = _MAX_ATTEMPTS,
+    ) -> GeocodeResponse | None:
+        """VWorld 주소 좌표 조회 한 건. 찾지 못하면 None이다. VWorld 키가 있어야 한다.
+
+        ``address``는 ``provider_address``가 만든, 밖으로 보낼 주소다.
+        """
         assert self.settings.vworld_api_key is not None
         payload = await self._get_json(
             self.settings.vworld_url,
@@ -84,17 +131,20 @@ class ExternalGeocodeClient:
                 "request": "getcoord",
                 "version": "2.0",
                 "crs": inp.crs,
-                "address": inp.address,
+                "address": address,
                 "type": "road" if inp.type == "road" else "parcel",
                 "format": "json",
                 "errorformat": "json",
                 "key": self.settings.vworld_api_key.get_secret_value(),
             },
+            max_attempts=max_attempts,
         )
         _raise_for_vworld_error(payload)
-        return _vworld_response(inp, payload)
+        return _vworld_response(inp, parts, address, payload)
 
-    async def _juso_coord_geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
+    async def _juso_coord_geocode(
+        self, inp: GeocodeInput, address: str
+    ) -> GeocodeResponse | None:
         assert self.settings.juso_api_key is not None
         search_payload = await self._get_json(
             self.settings.juso_search_url,
@@ -102,7 +152,7 @@ class ExternalGeocodeClient:
                 "confmKey": self.settings.juso_api_key.get_secret_value(),
                 "currentPage": 1,
                 "countPerPage": 1,
-                "keyword": inp.address,
+                "keyword": address,
                 "resultType": "json",
             },
         )
@@ -134,18 +184,20 @@ class ExternalGeocodeClient:
         coord_item = _first_juso_item(coord_payload)
         if coord_item is None:
             return None
-        return _juso_response(inp, item, coord_item)
+        return _juso_response(inp, address, item, coord_item)
 
-    async def _get_json(self, url: str, *, params: Mapping[str, Any]) -> dict[str, Any]:
+    async def _get_json(
+        self, url: str, *, params: Mapping[str, Any], max_attempts: int = _MAX_ATTEMPTS
+    ) -> dict[str, Any]:
         provider = _provider_from_url(url)
 
         async def fetch(client: httpx.AsyncClient) -> dict[str, Any]:
-            for attempt in range(1, self._max_attempts + 1):
+            for attempt in range(1, max_attempts + 1):
                 try:
                     response = await client.get(url, params=params)
                     response.raise_for_status()
                 except httpx.HTTPError as exc:
-                    if attempt == self._max_attempts or not _retryable(exc):
+                    if attempt == max_attempts or not _retryable(exc):
                         raise
                     await asyncio.sleep(
                         backoff_seconds(
@@ -165,12 +217,7 @@ class ExternalGeocodeClient:
             raise ExternalApiError(msg)
 
         try:
-            if self._http_client is not None:
-                return await fetch(self._http_client)
-            async with httpx.AsyncClient(
-                timeout=5.0, **call_log_client_kwargs(provider)
-            ) as client:
-                return await fetch(client)
+            return await fetch(self._http(provider))
         except httpx.HTTPError as exc:
             record_external_api_call(provider, "failure")
             # httpx 예외 문구에는 키가 든 요청 URL이 들어 있어 원인 예외를 잇지 않는다.
@@ -194,7 +241,9 @@ def _provider_from_url(url: str) -> str:
     return "unknown"
 
 
-def _vworld_response(inp: GeocodeInput, payload: Mapping[str, Any]) -> GeocodeResponse | None:
+def _vworld_response(
+    inp: GeocodeInput, parts: AddrParts, address: str, payload: Mapping[str, Any]
+) -> GeocodeResponse | None:
     response = _mapping(payload.get("response"))
     if str(response.get("status", "")).upper() != "OK":
         return None
@@ -207,8 +256,12 @@ def _vworld_response(inp: GeocodeInput, payload: Mapping[str, Any]) -> GeocodeRe
         return None
     # 정제된 주소는 응답 바로 아래 ``refined``에 있다(result 안에는 좌표만 있다).
     refined = _mapping(response.get("refined")) or result_map
-    text = str(refined.get("text") or inp.address)
+    text = str(refined.get("text") or address)
     structure = _vworld_structure(_mapping(refined.get("structure")))
+    # VWorld는 모르는 번호를 같은 길의 다른 번호로 답할 때가 있다("경열로 지하 87" → "경열로 1").
+    number = f"{parts.mnnm}-{parts.slno}" if parts.slno else str(parts.mnnm)
+    if structure.level5 is not None and structure.level5 != number:
+        return None
     return GeocodeResponse(
         service=_service(inp),
         status="OK",
@@ -251,13 +304,14 @@ def _raise_for_juso_error(payload: Mapping[str, Any], *, provider: str) -> None:
 
 def _juso_response(
     inp: GeocodeInput,
+    address: str,
     search_item: Mapping[str, Any],
     coord_item: Mapping[str, Any],
 ) -> GeocodeResponse | None:
     point = _point_from_keys(coord_item, x_keys=("entX", "x", "X"), y_keys=("entY", "y", "Y"))
     if point is None:
         return None
-    text = str(search_item.get("roadAddr") or search_item.get("jibunAddr") or inp.address)
+    text = str(search_item.get("roadAddr") or search_item.get("jibunAddr") or address)
     return GeocodeResponse(
         service=_service(inp),
         status="OK",

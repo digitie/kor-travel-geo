@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .core.consistency_definitions import CASE_DEFINITIONS
 from .core.geocoder import geocode as core_geocode
-from .core.normalize import AddrParts, parse_address
+from .core.normalize import AddrParts, parse_address, provider_address
 from .core.poboxer import pobox as core_pobox
 from .core.protocols import GeometryLookup
 from .core.reverse_geocoder import reverse_geocode as core_reverse_geocode
@@ -270,7 +270,8 @@ class AsyncAddressClient:
         self.closed = True
         self._dataset_ref_cache = DatasetRefCache()
         self._memory_result_cache = MemoryResultCache(self.settings.cache_memory_max_bytes)
-        self._former_sido_lookup = FormerSidoLookup(self.settings)
+        self._external = ExternalGeocodeClient(self.settings)
+        self._former_sido_lookup = FormerSidoLookup(self.settings, self._external)
 
     async def dataset_ref(self) -> DatasetRef | None:
         """The active release's ``{version_token, data_token}`` (process cache, TTL 10 s).
@@ -323,8 +324,13 @@ class AsyncAddressClient:
     async def __aexit__(self, *_exc_info: object) -> None:
         await self.close()
 
+    def prepare_external(self) -> None:
+        """외부 주소 API용 HTTP client를 미리 만든다(첫 요청이 그 시간을 기다리지 않게)."""
+        self._external.prepare()
+
     async def close(self) -> None:
         await self._memory_result_cache.aclose()
+        await self._external.aclose()
         if self.engine is not None and self._owns_engine:
             await self.engine.dispose()
         self.closed = True
@@ -434,7 +440,7 @@ class AsyncAddressClient:
         address = road_address or jibun_address or query or keyword
         assert address is not None
         lookup_type = self._geocode_lookup_type(inp)
-        former_sido_parts = self._former_sido_parts(inp, address)
+        ask_vworld = self._former_sido_query(inp, address)
 
         async def local(mode: FallbackMode) -> GeocodeResponse:
             return await self._geocode_v1(
@@ -448,22 +454,19 @@ class AsyncAddressClient:
 
         external: FormerSidoAnswer | None = None
         try:
-            if former_sido_parts is None:
+            if ask_vworld is None:
                 response = await local("api" if fallback == "api" else "local_only")
             else:
                 # 비슷한 도로명으로 대신하기 전에 VWorld에서 정확한 주소를 찾는다.
                 response = await local("off")
                 if response.status == "NOT_FOUND":
+                    parts, outbound = ask_vworld
                     external = await self._former_sido_lookup.lookup(
                         GeocodeInput(
-                            address=address,
-                            type=(
-                                "road"
-                                if inp.road_address or former_sido_parts.is_road
-                                else "parcel"
-                            ),
+                            address=address, type="road" if parts.is_road else "parcel"
                         ),
-                        former_sido_parts,
+                        parts,
+                        outbound,
                     )
                     if external.response is not None:
                         response = external.response
@@ -508,8 +511,10 @@ class AsyncAddressClient:
         return fallback_response if fallback_response.status == "OK" else converted
 
     @staticmethod
-    def _former_sido_parts(inp: GeocodeV2Input, address: str) -> AddrParts | None:
-        """``auto``가 VWorld에 물을 수 있는 주소면 파싱 결과를 준다.
+    def _former_sido_query(
+        inp: GeocodeV2Input, address: str
+    ) -> tuple[AddrParts, str] | None:
+        """``auto``가 VWorld에 물을 수 있는 주소면 파싱 결과와 밖으로 보낼 주소를 준다.
 
         번호까지 있는 주소에 지금은 없는 시도 이름이 적혀 있을 때만이다. 행정코드 hint가 있으면
         ``api``와 같이 외부에 묻지 않는다.
@@ -520,7 +525,10 @@ class AsyncAddressClient:
             parts = parse_address(address)
         except InvalidAddressError:
             return None
-        return parts if parts.former_sido is not None else None
+        if parts.former_sido is None:
+            return None
+        outbound = provider_address(parts)
+        return None if outbound is None else (parts, outbound)
 
     @staticmethod
     def _geocode_lookup_type(inp: GeocodeV2Input) -> Literal["road", "parcel"]:
@@ -745,7 +753,7 @@ class AsyncAddressClient:
             response = _cached_geocode_response(response)
         if fallback != "api" or response.status != "NOT_FOUND" or region_hint is not None:
             return response
-        external = await ExternalGeocodeClient(self.settings).geocode(inp)
+        external = await self._external.geocode(inp)
         return external or response
 
     async def geocode_many(
