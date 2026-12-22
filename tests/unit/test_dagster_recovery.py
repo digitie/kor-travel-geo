@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import httpx
 import pytest
 
@@ -13,42 +15,27 @@ from kortravelgeo.core.job_recovery import (
 )
 from kortravelgeo.settings import Settings
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 
 def _settings() -> Settings:
     return Settings(_env_file=None)
 
 
 @pytest.mark.asyncio
-async def test_liveness_probe_none_run_id_is_missing() -> None:
+async def test_liveness_probe_returns_observed_states(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_fetch(
+        settings: Settings, *, run_ids: Sequence[str]
+    ) -> dict[str, OrchestratorRunState]:
+        return dict.fromkeys(run_ids, OrchestratorRunState.SUCCESS)
+
+    monkeypatch.setattr(_dagster_recovery, "fetch_run_states", fake_fetch)
     probe = _dagster_recovery.dagster_liveness_probe(_settings())
-    assert await probe(orchestrator_run_id=None, lease_valid=True) is OrchestratorRunState.MISSING
-
-
-@pytest.mark.asyncio
-async def test_liveness_probe_returns_observed_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_fetch(settings: Settings, *, run_id: str) -> OrchestratorRunState:
-        return OrchestratorRunState.SUCCESS
-
-    monkeypatch.setattr(_dagster_recovery, "fetch_run_state", fake_fetch)
-    probe = _dagster_recovery.dagster_liveness_probe(_settings())
-    assert await probe(orchestrator_run_id="r1", lease_valid=False) is OrchestratorRunState.SUCCESS
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("lease_valid", "expected"),
-    [(True, OrchestratorRunState.UNKNOWN), (False, OrchestratorRunState.UNKNOWN)],
-)
-async def test_liveness_probe_outage_remains_unknown(
-    monkeypatch: pytest.MonkeyPatch, lease_valid: bool, expected: OrchestratorRunState
-) -> None:
-    async def boom(settings: Settings, *, run_id: str) -> OrchestratorRunState:
-        raise httpx.ConnectError("dagster down")
-
-    monkeypatch.setattr(_dagster_recovery, "fetch_run_state", boom)
-    probe = _dagster_recovery.dagster_liveness_probe(_settings())
-    # 조회 장애와 실행 부재는 lease 만료 뒤에도 구별한다.
-    assert await probe(orchestrator_run_id="r1", lease_valid=lease_valid) is expected
+    assert await probe(run_ids=["r1", "r2"]) == {
+        "r1": OrchestratorRunState.SUCCESS,
+        "r2": OrchestratorRunState.SUCCESS,
+    }
 
 
 @pytest.mark.asyncio
@@ -94,12 +81,16 @@ async def test_cancel_hook_is_best_effort_on_failure(monkeypatch: pytest.MonkeyP
 async def test_outage_never_reaps_a_worker_even_after_lease_expiry(
     monkeypatch: pytest.MonkeyPatch, lease_valid: bool
 ) -> None:
-    async def unavailable(settings: Settings, *, run_id: str) -> OrchestratorRunState:
+    async def unavailable(
+        settings: Settings, *, run_ids: Sequence[str]
+    ) -> dict[str, OrchestratorRunState]:
         raise httpx.ConnectError("metadata unavailable")
 
-    monkeypatch.setattr(_dagster_recovery, "fetch_run_state", unavailable)
+    monkeypatch.setattr(_dagster_recovery, "fetch_run_states", unavailable)
     probe = _dagster_recovery.dagster_liveness_probe(_settings())
-    observed = await probe(orchestrator_run_id="r1", lease_valid=lease_valid)
+    observed = (await probe(run_ids=["r1"]))["r1"]
+    # 조회 장애와 실행 부재는 lease 만료 뒤에도 구별한다.
+    assert observed is OrchestratorRunState.UNKNOWN
     action = reconcile_load_job(
         run_state=observed, job_state="running", lease_valid=lease_valid
     )
@@ -111,16 +102,20 @@ async def test_outage_never_reaps_a_worker_even_after_lease_expiry(
     "payload",
     [
         {"errors": [{"message": "query failed"}]},
-        {"data": {"runOrError": {"__typename": "PythonError"}}},
-        {"data": {"runOrError": {"__typename": "UnauthorizedError"}}},
-        {"data": {"runOrError": {"__typename": "Run"}}},
+        {"data": {"runsOrError": {"__typename": "PythonError"}}},
+        {"data": {"runsOrError": {"__typename": "InvalidPipelineRunsFilterError"}}},
+        {"data": {"runsOrError": {"__typename": "Runs"}}},
+        {"data": {"runsOrError": {"__typename": "Runs", "results": [{"runId": "r1"}]}}},
+        {"data": {"runsOrError": {"__typename": "Runs", "results": [{"status": "FAILURE"}]}}},
         None,
     ],
 )
 def test_unconfirmed_graphql_result_never_means_worker_missing(payload: object) -> None:
-    from kortravelgeo.api._dagster_client import _parse_run_state
+    from kortravelgeo.api._dagster_client import _parse_run_states
 
     action = reconcile_load_job(
-        run_state=_parse_run_state(payload), job_state="running", lease_valid=False
+        run_state=_parse_run_states(payload, ["r1"])["r1"],
+        job_state="running",
+        lease_valid=False,
     )
     assert action.outcome is ReconcileOutcome.KEEP_RUNNING

@@ -47,6 +47,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 BENCHMARK_SCHEMA_VERSION = 2
+# 옛 시도 이름이 없는 주소의 geocode SQL 파라미터.
+_NO_FORMER_SIDO_PARAMS: Params = {"only_sgg": None, "excluded_sgg": None}
 # DSN userinfo (`user:password@`) inside error messages, masked regardless of the role name.
 _DSN_USERINFO_RE = re.compile(r"://[^/@\s]+@")
 
@@ -491,6 +493,7 @@ async def build_corpus(engine: AsyncEngine, *, cases_per_group: int) -> tuple[Be
         parcel_wide_params["si"] = None
         parcel_wide_params["sgg"] = None
         parcel_wide_params["emd"] = None
+        parcel_wide_params["li"] = None
         cases.append(
             BenchmarkCase(
                 case_id=f"Q2-parcel-bjd-{idx:03d}",
@@ -499,7 +502,7 @@ async def build_corpus(engine: AsyncEngine, *, cases_per_group: int) -> tuple[Be
                 params=_with_region_params(parcel_wide_params, bjd_cd=str(row["bjd_cd"])),
                 label=_row_label(row),
                 source="mv_geocode_target",
-                note="si/sgg/emd removed and bjd_cd filter applied",
+                note="si/sgg/emd/li removed and bjd_cd filter applied",
             )
         )
 
@@ -579,6 +582,7 @@ async def build_corpus(engine: AsyncEngine, *, cases_per_group: int) -> tuple[Be
                 sql_name="no_result_road",
                 params={
                     **EMPTY_REGION_PARAMS,
+                    **_NO_FORMER_SIDO_PARAMS,
                     "si": "없는시",
                     "sgg": None,
                     "road_nrm": f"없는도로{idx}",
@@ -1298,6 +1302,7 @@ SELECT sig_cd, makarea_id, makarea_nm,
 def _road_params(row: Mapping[str, Any]) -> Params:
     return {
         **EMPTY_REGION_PARAMS,
+        **_NO_FORMER_SIDO_PARAMS,
         "si": row["si_nm"],
         "sgg": row["sgg_nm"],
         "road_nrm": row["rn_nrm"],
@@ -1310,9 +1315,12 @@ def _road_params(row: Mapping[str, Any]) -> Params:
 def _parcel_params(row: Mapping[str, Any]) -> Params:
     return {
         **EMPTY_REGION_PARAMS,
+        **_NO_FORMER_SIDO_PARAMS,
         "si": row["si_nm"],
         "sgg": row["sgg_nm"],
-        "emd": row["li_nm"] or row["emd_nm"],
+        "emd": row["emd_nm"],
+        "li": row["li_nm"],
+        "limit": 10,
         "mntn_yn": row["mntn_yn"],
         "mnnm": row["lnbr_mnnm"],
         "slno": row["lnbr_slno"],

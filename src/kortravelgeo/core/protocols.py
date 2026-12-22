@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from kortravelgeo.dto.common import AddressType, Point, ZipSource
+from kortravelgeo.dto.geocode import JibunRegionMatch
 from kortravelgeo.dto.region import RegionHint
 from kortravelgeo.dto.v2 import BBoxV2, GeometryV2, V2GeometryKind
 
@@ -33,6 +34,9 @@ class AddressLookup:
     buld_nm: str | None = None
     pt_source: Literal["entrance", "centroid"] | None = None
     confidence: float = 1.0
+    # 지번 조회만 채운다. ``ambiguous``이면 ``alternatives``에 같은 조건의 다른 후보가 있다.
+    region_match: JibunRegionMatch | None = None
+    alternatives: tuple[AddressLookup, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

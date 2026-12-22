@@ -254,6 +254,8 @@ async def _run_one_live_case(client: AsyncAddressClient, case: GoldenCase) -> Ca
 async def _call_client(client: AsyncAddressClient, case: GoldenCase) -> Any:
     params = dict(case.params)
     if case.operation == "geocode":
+        # 로컬 자료만 비교한다. 외부 조회가 끼면 결과가 달라진다.
+        params.setdefault("fallback", "none")
         return await client.geocode(**params)
     if case.operation == "reverse":
         lon = float(params.pop("lon"))

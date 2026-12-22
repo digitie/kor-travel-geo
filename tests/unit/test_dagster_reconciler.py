@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from kortravelgeo.api._reconciler import DagsterJobReconciler
 from kortravelgeo.core.job_recovery import OrchestratorRunState, ReconcileOutcome, RunLivenessProbe
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 
 class _FakeExecutor:
@@ -56,8 +60,8 @@ class _FakeExecutor:
 
 
 def _probe(state: OrchestratorRunState) -> RunLivenessProbe:
-    async def probe(*, orchestrator_run_id: str | None, lease_valid: bool) -> OrchestratorRunState:
-        return state
+    async def probe(*, run_ids: Sequence[str]) -> Mapping[str, OrchestratorRunState]:
+        return dict.fromkeys(run_ids, state)
 
     return probe
 
@@ -99,30 +103,102 @@ async def _noop_cancel(*, job_id: str, orchestrator_run_id: str | None) -> None:
 
 
 @pytest.mark.asyncio
-async def test_timeout_checkpoints_unknown_row_before_budget_exhaustion(
+async def test_probe_timeout_keeps_every_row_and_moves_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def timeout(*, run_ids: Sequence[str]) -> Mapping[str, OrchestratorRunState]:
+        raise TimeoutError
+
+    created = datetime.now(UTC)
+    executor = _FakeExecutor()
+    reconciler = _StubReconciler(
+        [
+            _row(job_id=f"j{n}", orchestrator_run_id=f"r{n}", created_at=created)
+            for n in range(100)
+        ],
+        executor=executor,
+        liveness_probe=timeout,
+        orchestrator_cancel=_noop_cancel,
+    )
+    with caplog.at_level(logging.WARNING):
+        results = await reconciler.reconcile_once()
+    assert {action.outcome for _, action in results} == {ReconcileOutcome.KEEP_RUNNING}
+    # 가득 찬 페이지는 다음 페이지로 넘어가 뒤의 실행을 굶기지 않는다.
+    assert reconciler._cursors[False] == (created, "j99")
+    assert not executor.done and not executor.failed and not executor.cancelled
+    assert len(caplog.records) == 1
+    assert caplog.records[0].exc_info is None
+
+
+@pytest.mark.asyncio
+async def test_exhausted_budget_defers_the_write_and_checkpoints(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from kortravelgeo.api import _reconciler
 
     clock = iter([0.0, 0.0, 6.0])
     monkeypatch.setattr(_reconciler, "monotonic", lambda: next(clock))
-
-    async def timeout(**kwargs: Any) -> OrchestratorRunState:
-        raise TimeoutError
-
     created = datetime.now(UTC)
     executor = _FakeExecutor()
     reconciler = _StubReconciler(
-        [_row(created_at=created), _row(job_id="j2", created_at=created)],
+        [_row(created_at=created), _row(job_id="j2", orchestrator_run_id="r2", created_at=created)],
         executor=executor,
-        liveness_probe=timeout,
+        liveness_probe=_probe(OrchestratorRunState.SUCCESS),
         orchestrator_cancel=_noop_cancel,
     )
     results = await reconciler.reconcile_once()
-    assert len(results) == 1
-    assert results[0][1].outcome is ReconcileOutcome.KEEP_RUNNING
+    assert [action.outcome for _, action in results] == [ReconcileOutcome.NOOP]
     assert reconciler._cursors[False] == (created, "j1")
-    assert not executor.done and not executor.failed and not executor.cancelled
+    assert not executor.done
+
+
+@pytest.mark.asyncio
+async def test_old_terminal_runs_are_confirmed_in_one_slow_call(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """운영 재현: 과거 실패 93건, 호출 한 번에 0.2초면 건별 확인은 5초에 끝나지 않는다."""
+
+    from kortravelgeo.api import _reconciler
+
+    now = [0.0]
+    monkeypatch.setattr(_reconciler, "monotonic", lambda: now[0])
+    calls: list[int] = []
+
+    async def slow_probe(*, run_ids: Sequence[str]) -> Mapping[str, OrchestratorRunState]:
+        calls.append(len(run_ids))
+        now[0] += 0.2
+        return dict.fromkeys(run_ids, OrchestratorRunState.FAILED)
+
+    rows = [
+        _row(job_id=f"j{n}", state="failed", orchestrator_run_id=f"r{n}", lease_expires_at=None)
+        for n in range(93)
+    ]
+    reconciler = _StubReconciler(
+        rows,
+        executor=_FakeExecutor(),
+        liveness_probe=slow_probe,
+        orchestrator_cancel=_noop_cancel,
+    )
+    reconciler._scan_terminal = True
+    with caplog.at_level(logging.WARNING):
+        results = await reconciler.reconcile_once()
+    assert len(results) == 93
+    assert calls == [93]
+    assert reconciler._settled_run_ids == {f"r{n}" for n in range(93)}
+    assert not caplog.records
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [OrchestratorRunState.UNKNOWN, OrchestratorRunState.RUNNING])
+async def test_unconfirmed_or_live_run_is_never_settled(state: OrchestratorRunState) -> None:
+    reconciler = _StubReconciler(
+        [_row(state="failed", lease_expires_at=None)],
+        executor=_FakeExecutor(),
+        liveness_probe=_probe(state),
+        orchestrator_cancel=_noop_cancel,
+    )
+    await reconciler.reconcile_once()
+    assert reconciler._settled_run_ids == set()
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,8 @@
 """Dagster 확인 장애를 격리하고 관측한 run·lease가 그대로일 때만 load_jobs를 회수한다.
 
 활성 행과 과거 terminal 행을 교대로 100건씩 조회해 과거 실패가 활성 실행을 굶기지
-않도록 한다. 각 순회의 생존 확인 대기는 5초이며 cursor는 실제 확인한 행까지만 전진한다.
+않도록 한다. 한 페이지의 run 상태는 Dagster에 한 번만 묻고, 양쪽 모두 끝난 것을 확인한
+과거 run은 다시 묻지 않는다. 각 순회의 상한은 5초이며 cursor는 처리한 행까지만 전진한다.
 도메인 batch 집계와 leaf 게시 transaction은 소비자 실행 경로의 책임이다.
 """
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Any, cast
@@ -29,6 +31,17 @@ from kortravelgeo.dto.admin import LoadJobState
 from kortravelgeo.infra.load_job_executor import LoadJobExecutor
 
 logger = logging.getLogger(__name__)
+
+#: 끝난 run은 다시 살아나지 않는다(재실행은 새 run id를 받는다). ``MISSING``은 Dagster가 정상
+#: 응답으로 "그런 run이 없다"고 답한 경우뿐이다 — 조회 실패는 ``UNKNOWN``이라 여기 들지 않는다.
+_SETTLED_RUN_STATES = frozenset(
+    {
+        OrchestratorRunState.SUCCESS,
+        OrchestratorRunState.FAILED,
+        OrchestratorRunState.CANCELLED,
+        OrchestratorRunState.MISSING,
+    }
+)
 
 
 class DagsterJobReconciler:
@@ -51,6 +64,9 @@ class DagsterJobReconciler:
         self._orchestrator_cancel = orchestrator_cancel
         self._cursors: dict[bool, tuple[datetime, str] | None] = {False: None, True: None}
         self._scan_terminal = False
+        # load_jobs와 Dagster가 모두 끝난 것을 확인한 run id. 프로세스가 다시 뜨면 비므로
+        # 재시작 뒤 한 번만 다시 확인한다.
+        self._settled_run_ids: set[str] = set()
         self._tick_lock = asyncio.Lock()
 
     async def reconcile_once(self) -> list[tuple[str, ReconcileAction]]:
@@ -75,34 +91,29 @@ class DagsterJobReconciler:
             logger.warning("회수 대상 조회 실패: 다음 순회에서 다시 확인합니다.", exc_info=True)
             return []
         now = datetime.now(UTC)
+        run_ids = list(dict.fromkeys(str(run_id) for row in rows if (run_id := _run_id(row))))
+        states = await self._probe_states(run_ids, budget=deadline - monotonic())
         results: list[tuple[str, ReconcileAction]] = []
         for row in rows:
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                break
             job_id = str(row["job_id"])
             job_state = cast("LoadJobState", row["state"])
-            lease_valid = is_lease_valid(lease_expires_at=row.get("lease_expires_at"), now=now)
-            try:
-                run_state = await asyncio.wait_for(
-                    self._liveness_probe(
-                        orchestrator_run_id=row.get("orchestrator_run_id"),
-                        lease_valid=lease_valid,
-                    ),
-                    timeout=remaining,
-                )
-            except Exception:
-                logger.warning("Dagster 생존 확인 실패: 회수를 보류합니다.", exc_info=True)
-                run_state = OrchestratorRunState.UNKNOWN
+            run_id = _run_id(row)
+            run_state = (
+                OrchestratorRunState.MISSING
+                if run_id is None
+                else states.get(run_id, OrchestratorRunState.UNKNOWN)
+            )
             action = reconcile_load_job(
                 run_state=run_state,
                 job_state=job_state,
-                lease_valid=lease_valid,
+                lease_valid=is_lease_valid(lease_expires_at=row.get("lease_expires_at"), now=now),
             )
-            remaining = deadline - monotonic()
             applied = True
+            exhausted = False
             if action.outcome not in {ReconcileOutcome.KEEP_RUNNING, ReconcileOutcome.NOOP}:
+                remaining = deadline - monotonic()
                 if remaining <= 0:
+                    exhausted = True
                     action = ReconcileAction(
                         ReconcileOutcome.NOOP, "순회 예산 소진; 다음 회차 재확인"
                     )
@@ -112,7 +123,7 @@ class DagsterJobReconciler:
                             self._apply(
                                 job_id,
                                 action,
-                                orchestrator_run_id=row.get("orchestrator_run_id"),
+                                orchestrator_run_id=run_id,
                                 lease_expires_at=row.get("lease_expires_at"),
                             ),
                             timeout=remaining,
@@ -122,6 +133,8 @@ class DagsterJobReconciler:
                         action = ReconcileAction(
                             ReconcileOutcome.NOOP, "변경 실패; 다음 회차 재확인"
                         )
+            elif run_id is not None and job_state != "running" and run_state in _SETTLED_RUN_STATES:
+                self._settled_run_ids.add(run_id)
             if not applied:
                 action = ReconcileAction(
                     ReconcileOutcome.NOOP,
@@ -131,11 +144,31 @@ class DagsterJobReconciler:
             if row.get("created_at") is not None:
                 self._cursors[self._scan_terminal] = (row["created_at"], job_id)
             # 시간 상한에 걸린 행도 checkpoint하여 뒤의 실행을 영구적으로 굶기지 않는다.
-            if remaining <= 0:
+            if exhausted:
                 break
         if len(results) == len(rows) and len(rows) < 100:
             self._cursors[self._scan_terminal] = None
         return results
+
+    async def _probe_states(
+        self, run_ids: Sequence[str], *, budget: float
+    ) -> Mapping[str, OrchestratorRunState]:
+        """페이지의 run 상태를 한 번에 확인한다. 실패하면 빈 결과(모두 ``UNKNOWN``)다."""
+
+        if not run_ids:
+            return {}
+        try:
+            return await asyncio.wait_for(
+                self._liveness_probe(run_ids=run_ids), timeout=max(budget, 0.0)
+            )
+        except TimeoutError:
+            logger.warning(
+                "Dagster 실행 %d건의 상태 확인이 제한 시간을 넘겼습니다: 회수를 보류합니다.",
+                len(run_ids),
+            )
+        except Exception:
+            logger.warning("Dagster 생존 확인 실패: 회수를 보류합니다.", exc_info=True)
+        return {}
 
     async def _reconcile_rows(self) -> list[dict[str, Any]]:
         cursor = self._cursors[self._scan_terminal]
@@ -153,6 +186,7 @@ SELECT job_id, state, orchestrator_run_id, lease_expires_at, created_at
      OR (
        :scan_terminal AND state IN ('failed','cancelled')
        AND orchestrator_run_id IS NOT NULL
+       AND orchestrator_run_id <> ALL(CAST(:settled_run_ids AS text[]))
      )
    )
    AND (CAST(:cursor_time AS timestamptz) IS NULL
@@ -163,6 +197,7 @@ SELECT job_id, state, orchestrator_run_id, lease_expires_at, created_at
                         ),
                         {
                             "scan_terminal": self._scan_terminal,
+                            "settled_run_ids": sorted(self._settled_run_ids),
                             "cursor_time": cursor[0] if cursor else None,
                             "cursor_id": cursor[1] if cursor else "",
                         },
@@ -202,3 +237,8 @@ SELECT job_id, state, orchestrator_run_id, lease_expires_at, created_at
             await self._executor.set_progress(job_id, message=f"orphan: {action.reason}")
             await self._orchestrator_cancel(job_id=job_id, orchestrator_run_id=orchestrator_run_id)
         return True
+
+
+def _run_id(row: Mapping[str, Any]) -> str | None:
+    value = row.get("orchestrator_run_id")
+    return str(value) if value is not None else None

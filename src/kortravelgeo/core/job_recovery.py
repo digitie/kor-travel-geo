@@ -10,7 +10,7 @@ Design constraints:
 * **No Dagster import, no I/O.** Nothing here talks to Dagster. The source of Dagster
   run state is injected as a :class:`RunLivenessProbe` seam, and cancel propagation is
   an :class:`OrchestratorCancelHook` seam. The real GraphQL implementations land with a
-  later milestone; the defaults here fabricate no client.
+  later milestone; the cancel default here fabricates no client.
 * **Additive / behavior-preserving.** Every existing ``load_jobs`` row is
   ``executor='api_in_process'`` and never takes a lease, so all in-process code paths
   behave exactly as before.
@@ -26,6 +26,7 @@ review's table (``docs/backup-restore-orchestration.md`` "Reconcile").
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -50,8 +51,7 @@ DEFAULT_LEASE_TTL_SECONDS = 300.0
 class OrchestratorRunState(StrEnum):
     """Normalized Dagster run state, as resolved by a :class:`RunLivenessProbe`.
 
-    The real GraphQL probe maps Dagster ``RunStatus`` onto these members; the default
-    lease-only probe emits only :attr:`RUNNING` / :attr:`MISSING`.
+    The GraphQL probe maps Dagster ``RunStatus`` onto these members.
     """
 
     SUCCESS = "success"
@@ -60,7 +60,7 @@ class OrchestratorRunState(StrEnum):
     RUNNING = "running"
     #: 조회 실패·권한 오류·불완전 응답은 실행 부재의 증거가 아니다.
     UNKNOWN = "unknown"
-    #: No live run reference could be resolved (unknown/purged run id, or no probe wired).
+    #: No live run reference could be resolved (unknown/purged run id).
     MISSING = "missing"
 
 
@@ -176,38 +176,13 @@ def reconcile_load_job(
 
 
 class RunLivenessProbe(Protocol):
-    """Seam that resolves the current Dagster run state for a ``load_jobs`` row.
+    """Seam that resolves the current Dagster run states for a page of ``load_jobs`` rows.
 
-    The real implementation (later milestone) POSTs a GraphQL query to the Dagster
-    webserver, maps ``RunStatus`` → :class:`OrchestratorRunState`, and falls back to
-    ``lease_valid`` when Dagster is unreachable (so a Dagster *outage* never force-fails a
-    live job). See :func:`lease_only_liveness_probe` for the no-client default.
+    한 페이지의 run id를 한 번에 받아 모든 id의 상태를 돌려준다. 조회 실패는 ``UNKNOWN``이라
+    Dagster 장애가 살아 있는 작업을 실패로 만들지 않는다.
     """
 
-    async def __call__(
-        self,
-        *,
-        orchestrator_run_id: str | None,
-        lease_valid: bool,
-    ) -> OrchestratorRunState: ...
-
-
-async def lease_only_liveness_probe(
-    *,
-    orchestrator_run_id: str | None,
-    lease_valid: bool,
-) -> OrchestratorRunState:
-    """Default :class:`RunLivenessProbe`, used until a Dagster client is wired.
-
-    With no way to query Dagster, a *valid lease* is treated as "still alive" and an
-    *expired lease* (or a missing run id) as gone. This encodes the recovery rule from
-    dagster-boundary §6 ("살아 있으면 유지 … lease 만료 + run 없음이면 failed") without
-    fabricating a Dagster client — the real GraphQL check replaces this probe later.
-    """
-
-    if orchestrator_run_id is None:
-        return OrchestratorRunState.MISSING
-    return OrchestratorRunState.RUNNING if lease_valid else OrchestratorRunState.MISSING
+    async def __call__(self, *, run_ids: Sequence[str]) -> Mapping[str, OrchestratorRunState]: ...
 
 
 class OrchestratorCancelHook(Protocol):

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const addressTypeSchema = z.enum(["road", "parcel"]);
-const fallbackSchema = z.enum(["none", "api"]);
+const fallbackSchema = z.enum(["none", "auto", "api"]);
 const regionWithinRadiusLevelSchema = z.enum(["sido", "sigungu", "emd"]);
 
 // 대한민국 좌표 범위 (EPSG:4326) — reverse/regionsWithinRadius가 공유한다.

@@ -9,6 +9,7 @@ URL is resolved separately (:attr:`_DagsterUrls.public_url`) and is never fetche
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -305,40 +306,42 @@ _RUN_STATUS_MAP: dict[str, OrchestratorRunState] = {
     "CANCELING": OrchestratorRunState.RUNNING,
 }
 
-_RUN_STATUS_QUERY = """
-query RunStatus($runId: ID!) {
-  runOrError(runId: $runId) {
+_RUN_STATUSES_QUERY = """
+query RunStatuses($filter: RunsFilter!, $limit: Int) {
+  runsOrError(filter: $filter, limit: $limit) {
     __typename
-    ... on Run { status }
+    ... on Runs { results { runId status } }
   }
 }
 """
 
 
-async def fetch_run_state(
+async def fetch_run_states(
     settings: Settings,
     *,
-    run_id: str,
+    run_ids: Sequence[str],
     http_client: httpx.AsyncClient | None = None,
-) -> OrchestratorRunState:
-    """Resolve a Dagster run's normalized :class:`OrchestratorRunState` via GraphQL.
+) -> dict[str, OrchestratorRunState]:
+    """여러 Dagster run의 상태를 GraphQL 요청 **한 번**으로 조회한다.
 
-    The executor-aware reconciler's real :class:`RunLivenessProbe` (T-290k §2h). A run id
-    that Dagster no longer knows (purged history, wrong id) resolves to
-    :attr:`OrchestratorRunState.MISSING`, letting the reconciler fall back to lease grace.
-    Transport failures propagate as ``httpx.HTTPError`` for the probe to grace on.
+    run마다 한 번씩 물으면 기록 수에 비례해 느려진다(운영 93건, 건마다 0.1~0.2초). 결과는 넘긴
+    모든 id를 담는다. 정상 응답에 없는 run(기록 삭제·잘못된 id)은 ``MISSING``이고, 응답이
+    오류이거나 형식이 다르면 부재의 증거가 아니므로 전부 ``UNKNOWN``이다. 전송 실패는
+    ``httpx.HTTPError``로 올라간다.
     """
 
+    if not run_ids:
+        return {}
     urls = _dagster_urls(settings)
     request_json = {
-        "query": _RUN_STATUS_QUERY,
-        "variables": {"runId": run_id},
+        "query": _RUN_STATUSES_QUERY,
+        "variables": {"filter": {"runIds": list(run_ids)}, "limit": len(run_ids)},
     }
 
-    async def _post(client: httpx.AsyncClient) -> OrchestratorRunState:
+    async def _post(client: httpx.AsyncClient) -> dict[str, OrchestratorRunState]:
         response = await client.post(urls.graphql_url, json=request_json)
         response.raise_for_status()
-        return _parse_run_state(response.json())
+        return _parse_run_states(response.json(), run_ids)
 
     if http_client is not None:
         return await _post(http_client)
@@ -348,16 +351,24 @@ async def fetch_run_state(
         return await _post(client)
 
 
-def _parse_run_state(payload: object) -> OrchestratorRunState:
-    if isinstance(payload, dict) and payload.get("errors"):
-        return OrchestratorRunState.UNKNOWN
-    data = payload.get("data") if isinstance(payload, dict) else None
-    result = data.get("runOrError") if isinstance(data, dict) else None
-    if isinstance(result, dict) and result.get("__typename") == "RunNotFoundError":
-        return OrchestratorRunState.MISSING
-    if not isinstance(result, dict) or result.get("__typename") != "Run":
-        return OrchestratorRunState.UNKNOWN
-    status = result.get("status")
-    if isinstance(status, str):
-        return _RUN_STATUS_MAP.get(status, OrchestratorRunState.UNKNOWN)
-    return OrchestratorRunState.UNKNOWN
+def _parse_run_states(payload: object, run_ids: Sequence[str]) -> dict[str, OrchestratorRunState]:
+    unknown = dict.fromkeys(run_ids, OrchestratorRunState.UNKNOWN)
+    if not isinstance(payload, dict) or payload.get("errors"):
+        return unknown
+    data = payload.get("data")
+    result = data.get("runsOrError") if isinstance(data, dict) else None
+    if not isinstance(result, dict) or result.get("__typename") != "Runs":
+        return unknown
+    runs = result.get("results")
+    if not isinstance(runs, list):
+        return unknown
+    states = dict.fromkeys(run_ids, OrchestratorRunState.MISSING)
+    for run in runs:
+        run_id = run.get("runId") if isinstance(run, dict) else None
+        if not isinstance(run_id, str):
+            return unknown
+        if run_id in states:
+            states[run_id] = _RUN_STATUS_MAP.get(
+                str(run.get("status")), OrchestratorRunState.UNKNOWN
+            )
+    return states

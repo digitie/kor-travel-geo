@@ -54,16 +54,23 @@ _SIDO_ALIASES = {
     "부산": "부산광역시",
     "대구": "대구광역시",
     "인천": "인천광역시",
-    "광주": "광주광역시",
+    "광주": "전남광주통합특별시",
+    "광주광역시": "전남광주통합특별시",
+    "전남광주": "전남광주통합특별시",
     "대전": "대전광역시",
     "울산": "울산광역시",
     "세종": "세종특별자치시",
     "경기": "경기도",
     "강원": "강원특별자치도",
+    "강원자치도": "강원특별자치도",
+    "전북자치도": "전북특별자치도",
+    "제주자치도": "제주특별자치도",
+    "전남광주특별시": "전남광주통합특별시",
     "충북": "충청북도",
     "충남": "충청남도",
     "전북": "전북특별자치도",
-    "전남": "전라남도",
+    "전남": "전남광주통합특별시",
+    "전라남도": "전남광주통합특별시",
     "경북": "경상북도",
     "경남": "경상남도",
     "제주": "제주특별자치도",
@@ -80,10 +87,27 @@ _SIDO_ALIASES = {
     "제주도": "제주특별자치도",
     "충북도": "충청북도",
     "충남도": "충청남도",
-    "전남도": "전라남도",
+    "전남도": "전남광주통합특별시",
     "경북도": "경상북도",
     "경남도": "경상남도",
 }
+
+# 지금은 쓰지 않는 시도 이름(입력 토큰 → 옛 공식 이름). 새 이름은 ``_SIDO_ALIASES``가 준다.
+# "강원"·"전북"·"제주도"는 지금 이름의 줄임말로도 쓰므로 넣지 않는다.
+_FORMER_SIDO = {
+    "강원도": "강원도",
+    "전라북도": "전라북도",
+    "전북도": "전라북도",
+    "전라남도": "전라남도",
+    "전남도": "전라남도",
+    "전남": "전라남도",
+    "광주광역시": "광주광역시",
+    "광주": "광주광역시",
+}
+_JEONNAM_GWANGJU = "전남광주통합특별시"
+# 옛 광주광역시의 자치구. 통합 뒤에도 이름이 같고, 옛 전라남도에는 같은 이름의 시군구가 없다.
+_FORMER_GWANGJU_SGG = frozenset({"동구", "서구", "남구", "북구", "광산구"})
+_GYEONGBUK_NAMES = frozenset({"경상북도", "경북", "경북도"})
 
 _SIDO_SUFFIXES = ("특별시", "광역시", "특별자치시", "특별자치도", "자치도", "도")
 # 시군구 없이 시도 바로 아래에 읍면동이 오는 시도. MV ``sgg_nm``이 NULL이다(T-320).
@@ -109,6 +133,8 @@ class AddrParts:
     detail: str | None = None
     bracket_note: str | None = None
     is_road: bool = False
+    # 입력에 적힌, 지금은 쓰지 않는 시도 이름. ``si``는 언제나 지금 이름이다.
+    former_sido: str | None = None
 
     @property
     def mntn_yn(self) -> str:
@@ -148,17 +174,64 @@ def compact(value: str | None) -> str | None:
     return re.sub(r"\s+", "", value)
 
 
+def _pop_sido(tokens: list[str]) -> tuple[str | None, str | None, int]:
+    """맨 앞 시도 토큰을 (지금 이름, 옛 이름, 소비한 토큰 수)로 읽는다.
+
+    "광주시"는 경기도의 시군구다. 바로 뒤에 옛 광주광역시의 구가 올 때만 시도로 읽는다.
+    경상북도 군위군은 2023년에 대구광역시로 옮겨졌다.
+    """
+    if not tokens:
+        return None, None, 0
+    head = tokens[0]
+    following = tokens[1] if len(tokens) > 1 else None
+    if head == "광주시" and following in _FORMER_GWANGJU_SGG:
+        return _JEONNAM_GWANGJU, "광주광역시", 1
+    if head in _GYEONGBUK_NAMES and following == "군위군":
+        return "대구광역시", "경상북도", 1
+    if head in _SIDO_ALIASES or head.endswith(_SIDO_SUFFIXES):
+        return normalize_sido(head), _FORMER_SIDO.get(head), 1
+    return None, None, 0
+
+
+def modernize_sido(query: str) -> str:
+    """검색어 맨 앞의 옛 시도 이름만 지금 이름으로 바꾼다. 아니면 입력 그대로다.
+
+    "광주"만 적힌 검색어는 경기도 광주시일 수 있어, 뒤에 옛 광주광역시의 구가 올 때만 바꾼다.
+    """
+    tokens = normalize_spaces(query).split()
+    si, former, _count = _pop_sido(tokens)
+    if si is None or former is None:
+        return query
+    if tokens[0] == "광주" and (len(tokens) < 2 or tokens[1] not in _FORMER_GWANGJU_SGG):
+        return query
+    return " ".join([si, *tokens[1:]])
+
+
+def within_former_sido(former_sido: str | None, sgg_nm: str | None) -> bool:
+    """찾은 시군구가 입력한 옛 시도의 땅인가.
+
+    통합된 시도에는 두 옛 시도의 시군구가 섞여 있다. "광주광역시 중앙로 1"처럼 시군구가 없는
+    입력이 옛 전라남도의 같은 도로명으로 가지 않게 한다.
+    """
+    only, excluded = former_sido_sgg(former_sido)
+    return (only is None or sgg_nm in only) and (excluded is None or sgg_nm not in excluded)
+
+
+def former_sido_sgg(former_sido: str | None) -> tuple[list[str] | None, list[str] | None]:
+    """옛 시도의 땅을 (이 시군구만, 이 시군구는 빼고)로 나타낸다. SQL 조건에도 같은 값을 쓴다."""
+    if former_sido == "광주광역시":
+        return sorted(_FORMER_GWANGJU_SGG), None
+    if former_sido == "전라남도":
+        return None, sorted(_FORMER_GWANGJU_SGG)
+    return None, None
+
+
 def _pop_region(
     tokens: list[str],
-) -> tuple[str | None, str | None, str | None, str | None, int]:
-    """앞쪽 행정구역 토큰을 떼어 (시도, 시군구, 읍면동, 리, 소비한 토큰 수)를 돌려준다."""
-    si = sgg = emd = li = None
-    idx = 0
-    if idx < len(tokens) and (
-        tokens[idx] in _SIDO_ALIASES or tokens[idx].endswith(_SIDO_SUFFIXES)
-    ):
-        si = normalize_sido(tokens[idx])
-        idx += 1
+) -> tuple[str | None, str | None, str | None, str | None, str | None, int]:
+    """앞쪽 행정구역 토큰을 떼어 (시도, 옛 시도, 시군구, 읍면동, 리, 소비한 토큰 수)를 돌려준다."""
+    sgg = emd = li = None
+    si, former_sido, idx = _pop_sido(tokens)
     if idx < len(tokens) and tokens[idx].endswith(_SGG_SUFFIXES):
         sgg = tokens[idx]
         idx += 1
@@ -171,7 +244,7 @@ def _pop_region(
     if idx < len(tokens) and tokens[idx].endswith("리"):
         li = tokens[idx]
         idx += 1
-    return si, sgg, emd, li, idx
+    return si, former_sido, sgg, emd, li, idx
 
 
 def parse_address(raw: str) -> AddrParts:
@@ -191,7 +264,7 @@ def parse_address(raw: str) -> AddrParts:
     under = "지하" in normalized
     normalized_without_under = normalize_spaces(normalized.replace("지하", " "))
     tokens = normalized_without_under.split()
-    si, sgg, emd, li, region_token_count = _pop_region(tokens)
+    si, former_sido, sgg, emd, li, region_token_count = _pop_region(tokens)
     # 법정동 "N가" 토큰은 같은 길이의 공백으로 가려 번호 탐색에서만 뺀다. 길이를 보존하므로
     # match 위치(detail 잘라내기)는 원문 기준 그대로 쓸 수 있다.
     number_source = _LEGAL_DONG_GA_RE.sub(
@@ -222,6 +295,7 @@ def parse_address(raw: str) -> AddrParts:
             detail=detail,
             bracket_note=bracket_note,
             is_road=True,
+            former_sido=former_sido,
         )
 
     jibun_match: re.Match[str] | None = None
@@ -257,4 +331,54 @@ def parse_address(raw: str) -> AddrParts:
         detail=detail,
         bracket_note=bracket_note,
         is_road=False,
+        former_sido=former_sido,
     )
+
+
+# 번지의 본번·부번은 네 자리까지, 건물번호 본번은 다섯 자리까지다. 넘으면 전화번호 같은 숫자다.
+_MAX_LOT_MAIN = 9_999
+_MAX_BUILDING_MAIN = 99_999
+_MAX_SUB = 9_999
+
+
+def provider_address(parts: AddrParts) -> str | None:
+    """외부 주소 API에 보낼 주소. 보낼 만한 주소가 아니면 None이다.
+
+    입력에는 동·호수, 사람 이름, 전화번호가 붙어 올 수 있어 원문을 보내지 않는다. 파싱한 행정구역과
+    도로명·번호만으로 새로 만든다. 도로명 주소의 "…동"은 주소 요소가 아니고 이름("홍길동")일 수도
+    있어 읍·면만 넣는다. 지번은 시군구와 동, 또는 시군구와 읍·면·리가 모두 있어야 한다. 하나라도
+    없으면 같은 번지가 여러 곳일 수 있는데 외부 답은 그중 한 곳만 온다.
+
+    옛 시도는 옛 공식 이름으로 보낸다. 시도를 옮긴 군위군만 옛 이름으로 찾지 못해 새 이름을 쓴다.
+    """
+    if parts.mnnm is None or parts.slno > _MAX_SUB or (parts.detail or "").startswith("-"):
+        return None
+    number = f"{parts.mnnm}-{parts.slno}" if parts.slno else str(parts.mnnm)
+    keep_former = parts.former_sido is not None and parts.former_sido != "경상북도"
+    region = [parts.former_sido if keep_former else parts.si, parts.sgg]
+    if parts.is_road:
+        if parts.road is None or parts.mnnm > _MAX_BUILDING_MAIN:
+            return None
+        if parts.emd is not None and parts.emd.endswith(("읍", "면")):
+            region.append(parts.emd)
+        tail = [joined_road_name(parts), "지하" if parts.under else None, number]
+    else:
+        if parts.sgg is None and not parts.sido_without_sgg:
+            return None
+        if parts.emd is None or parts.mnnm > _MAX_LOT_MAIN:
+            return None
+        # 읍·면 없이 적은 리는 ``emd``에 온다.
+        if parts.li is None and parts.emd.endswith(("읍", "면", "리")):
+            return None
+        region += [parts.emd, parts.li]
+        tail = ["산" if parts.mt else None, number]
+    return " ".join(token for token in (*region, *tail) if token)
+
+
+def joined_road_name(parts: AddrParts) -> str | None:
+    """"천변우로 79번길"처럼 띄어 쓴 도로명은 파싱 결과에 "79번길"만 남으므로 앞 토큰을 붙인다."""
+    road = parts.road
+    if road is None or not road[0].isdigit():
+        return road
+    split = re.search(rf"(?<!\S)(\S+로)\s{re.escape(road)}(?=\s|\d|$)", parts.normalized)
+    return f"{split.group(1)}{road}" if split else road

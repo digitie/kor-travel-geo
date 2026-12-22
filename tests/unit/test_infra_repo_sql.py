@@ -405,11 +405,9 @@ def test_sido_without_sgg_jibun_sql_pins_null_sgg_for_index_seek() -> None:
     assert "AND sgg_nm IS NULL" in sql
     assert "CAST(:sgg AS text)" not in sql
     # 시군구가 가르던 같은 이름의 리(조치원읍·전의면 신흥리)는 읍면동으로 가른다.
-    assert (
-        "AND (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text)"
-        " OR li_nm = CAST(:emd AS text))"
-    ) in sql
-    assert "AND (CAST(:li AS text) IS NULL OR li_nm = CAST(:li AS text))" in sql
+    for statement in (sql, str(geocode_repo._LOOKUP_JIBUN)):
+        assert "AND (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text))" in statement
+        assert "AND (CAST(:li AS text) IS NULL OR li_nm = CAST(:li AS text))" in statement
     assert "AND lnbr_mnnm = :mnnm" in sql
     # 일반 지번 SQL은 그대로다(시군구가 빠진 다른 시도 입력은 시군구 조건 없이 찾는다).
     assert "(CAST(:sgg AS text) IS NULL OR sgg_nm = CAST(:sgg AS text))" in str(
@@ -434,7 +432,13 @@ def test_sido_without_sgg_jibun_sql_pins_null_sgg_for_index_seek() -> None:
         (
             "경기도 양평군 양평읍 양근리 123",
             "_LOOKUP_JIBUN",
-            {"si": "경기도", "sgg": "양평군", "emd": "양근리", "mnnm": 123},
+            {"si": "경기도", "sgg": "양평군", "emd": "양평읍", "li": "양근리", "mnnm": 123},
+        ),
+        # 읍면 없이 적은 리는 리 이름으로 비교한다.
+        (
+            "충청남도 태안군 신진도리 75-6",
+            "_LOOKUP_JIBUN",
+            {"si": "충청남도", "sgg": "태안군", "emd": None, "li": "신진도리", "mnnm": 75},
         ),
         # 시군구를 빠뜨린 세종 외 입력은 기존처럼 시군구 조건 없이 찾는다.
         (
@@ -457,7 +461,7 @@ async def test_lookup_by_jibun_uses_null_sgg_sql_only_for_sido_without_sgg(
 
     assert row is None
     statement = getattr(geocode_repo, expected_sql)
-    assert engine.statements == [statement]
+    assert engine.statements[0] is statement
     params = engine.params[0]
     assert expected_params.items() <= params.items()
     # 실제 SQLAlchemy는 빠진 bind 값을 거부한다 — SQL이 쓰는 이름을 모두 넘겨야 한다.
@@ -465,7 +469,7 @@ async def test_lookup_by_jibun_uses_null_sgg_sql_only_for_sido_without_sgg(
 
 
 def _where_term_holds(term: str, params: dict[str, Any], row: dict[str, Any]) -> bool:
-    if match := re.fullmatch(r"CAST\(:(\w+) AS text\) IS NULL", term):
+    if match := re.fullmatch(r"CAST\(:(\w+) AS text(?:\[\])?\) IS NULL", term):
         return params[match[1]] is None
     if match := re.fullmatch(r"(\w+) IS NULL", term):
         return row[match[1]] is None
@@ -498,12 +502,16 @@ class _FakeMvResult:
     def mappings(self) -> _FakeMvResult:
         return self
 
-    def first(self) -> dict[str, Any] | None:
-        return self.rows[0] if self.rows else None
+    def all(self) -> list[dict[str, Any]]:
+        return self.rows
 
 
 class _FakeMvEngine:
-    """``mv_geocode_target`` 행으로 지번 lookup SQL의 WHERE·ORDER BY·LIMIT 1을 흉내 낸다."""
+    """``mv_geocode_target`` 행으로 지번 lookup SQL의 WHERE·DISTINCT ON·ORDER BY를 흉내 낸다.
+
+    경계 표 조회(``_JIBUN_LEGAL_DONGS``·``_JIBUN_MISSING_EUP_MYEON``)는 빈 결과다. 그 판정은
+    실제 PostGIS에서 도는 ``tests/integration/test_jibun_region_match.py``가 본다.
+    """
 
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
@@ -519,13 +527,21 @@ class _FakeMvEngine:
     async def __aexit__(self, *_args: object) -> bool:
         return False
 
-    async def execute(self, statement: object, params: dict[str, Any]) -> _FakeMvResult:
+    async def execute(
+        self, statement: object, params: dict[str, Any] | None = None
+    ) -> _FakeMvResult:
+        if params is None or statement in (
+            geocode_repo._JIBUN_LEGAL_DONGS,
+            geocode_repo._JIBUN_MISSING_EUP_MYEON,
+        ):
+            return _FakeMvResult([])
         self.statements.append(statement)
         self.params.append(params)
         matched = [row for row in self.rows if _where_holds(str(statement), params, row)]
         # ORDER BY CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
         matched.sort(key=lambda row: (row["pt_source"] != "entrance", row["bd_mgt_sn"]))
-        return _FakeMvResult(matched)
+        by_legal_dong = {row["bjd_cd"]: row for row in reversed(matched)}
+        return _FakeMvResult([row for row in matched if by_legal_dong[row["bjd_cd"]] is row])
 
 
 def _sejong_lot_123_row(
@@ -541,6 +557,7 @@ def _sejong_lot_123_row(
         "sgg_nm": None,
         "emd_nm": emd_nm,
         "li_nm": li_nm,
+        "bjd_cd": bd_mgt_sn[:10],
         "mntn_yn": "0",
         "lnbr_mnnm": 123,
         "lnbr_slno": 0,

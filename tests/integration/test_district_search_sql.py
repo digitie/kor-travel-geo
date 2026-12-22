@@ -105,6 +105,14 @@ async def test_district_scores_order_and_total(repository):
 
 
 @pytest.mark.asyncio
+async def test_district_search_accepts_former_sido_name(repository):
+    current, _total = await _search(repository, "강원특별자치도 평창군 대관령면")
+    former, _total = await _search(repository, "강원도 평창군 대관령면")
+    assert former == current
+    assert former[0] == ("51760380", 1.0)
+
+
+@pytest.mark.asyncio
 async def test_district_full_address_longer_than_any_title_has_no_candidates(repository):
     assert await _search(repository, "강원특별자치도 평창군 대관령면 올림픽로 123") == ([], 0)
 

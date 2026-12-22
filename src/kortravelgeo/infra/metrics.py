@@ -86,6 +86,11 @@ EXTERNAL_API_CALLS = _counter(
     "External geocoding API calls by provider and outcome.",
     ("provider", "outcome"),
 )
+FORMER_SIDO_LOOKUPS = _counter(
+    "ktg_former_sido_lookups_total",
+    "VWorld lookups for addresses with a former province name, by result and cause.",
+    ("status", "cause"),
+)
 CACHE_ENTRIES = _gauge(
     "ktg_cache_entries",
     "Rows currently stored in geo_cache (statistics estimate, no table scan).",
@@ -348,6 +353,10 @@ _SQL_WHITESPACE_RE: Final[re.Pattern[str]] = re.compile(r"\s+")
 
 def record_external_api_call(provider: str, outcome: str) -> None:
     EXTERNAL_API_CALLS.labels(provider=provider, outcome=outcome).inc()
+
+
+def record_former_sido_lookup(status: str, cause: str) -> None:
+    FORMER_SIDO_LOOKUPS.labels(status=status, cause=cause).inc()
 
 
 def record_memory_result_cache(service: str, outcome: str) -> None:

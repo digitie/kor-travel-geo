@@ -5,6 +5,7 @@ from __future__ import annotations
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point
 from kortravelgeo.dto.geocode import (
+    GeocodeAlternative,
     GeocodeExtension,
     GeocodeInput,
     GeocodeResponse,
@@ -20,6 +21,25 @@ from .responses import refined_from_lookup, service_meta
 from .sppn import NationalPointNumber, parse_national_point_number
 
 
+def _lookup_confidence(row: AddressLookup) -> float:
+    return geocode_lookup_confidence(
+        row.confidence, pt_source=row.pt_source, region_match=row.region_match
+    )
+
+
+def _alternative(row: AddressLookup) -> GeocodeAlternative:
+    return GeocodeAlternative(
+        refined=refined_from_lookup(row),
+        point=row.point,
+        confidence=_lookup_confidence(row),
+        bd_mgt_sn=row.bd_mgt_sn,
+        rncode_full=row.rncode_full,
+        bjd_cd=row.bjd_cd,
+        zip_no=row.zip_no,
+        buld_nm=row.buld_nm,
+    )
+
+
 def _response_from_row(inp: GeocodeInput, row: AddressLookup) -> GeocodeResponse:
     return GeocodeResponse(
         service=service_meta("geocode"),
@@ -29,13 +49,15 @@ def _response_from_row(inp: GeocodeInput, row: AddressLookup) -> GeocodeResponse
         result=GeocodeResult(crs=inp.crs, point=row.point) if row.point else None,
         x_extension=GeocodeExtension(
             source="local",
-            confidence=geocode_lookup_confidence(row.confidence, pt_source=row.pt_source),
+            confidence=_lookup_confidence(row),
             bd_mgt_sn=row.bd_mgt_sn,
             rncode_full=row.rncode_full,
             bjd_cd=row.bjd_cd,
             zip_no=row.zip_no,
             zip_source="building_bsi_zon_no" if row.zip_no else None,
             buld_nm=row.buld_nm,
+            region_match=row.region_match,
+            alternatives=tuple(_alternative(other) for other in row.alternatives) or None,
         ),
     )
 

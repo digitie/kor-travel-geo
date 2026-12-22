@@ -155,6 +155,7 @@ export function GeocodeDebugger() {
                   onChange={(e) => mergeState({ fallback: e.target.value })}
                 >
                   <option value="none">none</option>
+                  <option value="auto">auto</option>
                   <option value="api">api</option>
                 </select>
               </div>

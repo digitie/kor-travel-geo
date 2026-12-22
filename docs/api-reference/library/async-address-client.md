@@ -26,6 +26,7 @@ async with AsyncAddressClient() as client:
 - `regions_within_radius()`는 POI `(lon, lat)` 기준 반경 `radius_km` 안에 들어오는 `sido`/`sigungu`/`emd`를 반환한다. `relation="contains"`는 POI 중심점을 포함하는 행정구역이고, `relation="overlaps"`는 중심점은 포함하지 않지만 반경에 걸친 인접 행정구역이다.
 - `sig_cd`와 `bjd_cd`는 geocode/search/reverse 모두에서 선택 hint로 사용할 수 있다.
 - `fallback="api"`는 기존 v1 fallback 결과를 v2 candidate로 감싸는 옵션이며, Kakao/Naver/Google live 호출을 뜻하지 않는다.
+- `fallback`의 기본값은 `"auto"`다. 옛 시도 이름 주소를 로컬에서 찾지 못했을 때만 VWorld에 묻고 결과를 `external_lookup`에 적는다. 외부 호출을 막으려면 `"none"`을 준다. `geocode_many()`는 항상 `"none"`이다. 자세한 규칙은 [v2 geocode](../v2/geocode.md#외부-조회)에 있다.
 - `CandidateV2.distance_m`은 거리 기반 후보의 정식 필드다. `confidence`는 endpoint마다 의미가 다르므로 동일 endpoint 안의 정렬/표시 보조값으로만 사용한다.
 - `geocode_v2()`, `reverse_v2()`, `search_v2()`, `reverse_geocode()`는 공개 Python API가 아니다.
 

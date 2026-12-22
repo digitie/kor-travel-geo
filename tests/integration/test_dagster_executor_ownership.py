@@ -248,8 +248,8 @@ FROM generate_series(1,201) n
 """)
         )
 
-    async def probe(**kwargs):
-        return OrchestratorRunState.UNKNOWN
+    async def probe(*, run_ids):
+        return dict.fromkeys(run_ids, OrchestratorRunState.UNKNOWN)
 
     async def cancel(**kwargs):
         pytest.fail("UNKNOWN을 orphan으로 해석할 수 없다")
@@ -268,6 +268,51 @@ FROM generate_series(1,201) n
     assert [job_id for job_id, _ in active_again] == ["job"]
     assert len(old_first) == len(old_next) == 100
     assert {job_id for job_id, _ in old_first}.isdisjoint(job_id for job_id, _ in old_next)
+
+
+@pytest.mark.asyncio
+async def test_confirmed_terminal_history_is_not_probed_again(
+    ownership_engine: AsyncEngine,
+) -> None:
+    async with ownership_engine.begin() as conn:
+        await conn.execute(text("DELETE FROM load_jobs"))
+        await conn.execute(
+            text("""
+INSERT INTO load_jobs (job_id,state,executor,orchestrator_run_id,created_at)
+SELECT 'old-' || n, 'failed', 'dagster', 'old-run-' || n, now() - interval '1 year'
+FROM generate_series(1,93) n
+""")
+        )
+    asked: list[list[str]] = []
+
+    async def probe(*, run_ids):
+        asked.append(list(run_ids))
+        return dict.fromkeys(run_ids, OrchestratorRunState.FAILED)
+
+    async def cancel(**kwargs):
+        pytest.fail("끝난 run을 다시 종료할 수 없다")
+
+    reconciler = DagsterJobReconciler(
+        ownership_engine,
+        executor=LoadJobExecutor(ownership_engine),
+        liveness_probe=probe,
+        orchestrator_cancel=cancel,
+    )
+    for _ in range(4):
+        await reconciler.reconcile_once()
+    assert [len(run_ids) for run_ids in asked] == [93]
+
+    # 나중에 새로 실패한 작업은 다음 순회에서 확인한다.
+    async with ownership_engine.begin() as conn:
+        await conn.execute(
+            text("""
+INSERT INTO load_jobs (job_id,state,executor,orchestrator_run_id)
+VALUES ('new', 'cancelled', 'dagster', 'new-run')
+""")
+        )
+    for _ in range(2):
+        await reconciler.reconcile_once()
+    assert asked[1:] == [["new-run"]]
 
 
 @pytest.mark.asyncio

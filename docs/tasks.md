@@ -113,6 +113,25 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
   DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
+- [ ] **T-331** — 전국 범위의 읍·면·리 조회에 색인 추가 (규모 S, #726 리뷰 후속). `infra/geocode_repo.py`의 `_JIBUN_LEGAL_DONGS`·
+  `_JIBUN_MISSING_EUP_MYEON`이 쓸 `tl_scco_li(li_kor_nm)` 색인을 별도 PR에서 migration으로 넣는다.
+  - 수용 기준: 운영과 같은 자료에서 전후 `EXPLAIN (ANALYZE)`를 비교하고, 새 조회가 색인을 쓰며, `init-db`와 migration 결과가 같다.
+
+- [ ] **T-334** — 지번을 찾지 못한 뒤의 행정구역 후보 검색 개선 (규모 M, #726 리뷰 후속, T-331과 함께 본다). 검색이 느려 바쁠 때 "못 찾음"
+  대신 DB 오류가 날 수 있다. #726 전부터 있던 경로다(`client.py`의 `_geocode_road_or_region_candidates`).
+  - 수용 기준: 원인을 운영 자료의 실행 계획으로 확인한다. 찾지 못한 지번은 바쁠 때도 `NOT_FOUND`로 답하고, PinVi의 제한 시간 안에 끝난다.
+
+- [ ] **T-333** — 외부에 보내기 전에 동 이름 확인 (규모 S, #726 리뷰 후속). `core/normalize.py::provider_address`는 주소 자리에 온 말을 동
+  이름과 가르지 못해 그대로 보낸다. 보내기 전에 경계 표(`tl_scco_emd`)에서 그 시군구에 있는 동인지 확인한다.
+  - 수용 기준: 경계 표에 없는 이름이 든 지번은 외부에 보내지 않는다. 옛 시도의 시군구에 실제로 있는 동은 지금처럼 묻는다.
+
+- [ ] **T-332** — 폐지된 법정동 목록으로 옛 읍·면 이름 확인 (규모 M, #726 리뷰 후속). 지금은 이름만 보고 추정해 `eup_myeon_changed`를
+  0.7로 묶는다. 행정표준코드의 폐지 법정동(옛 코드·이름·폐지일)을 적재해 실제로 있던 읍·면·리만 새 법정동에 잇는다.
+  - 수용 기준: 목록으로 확인된 이름만 신뢰도를 0.9 이상으로 올린다. `양산시 웅상읍 용당리 208`은 용당동, `충주시 가금면 탑평리`는
+    중앙탑면으로 정해지고 `충주시 삼성면 용대리 120`은 올라가지 않는다. VWorld 답의 읍·면 비교에도 같은 목록을 쓴다
+    (지금은 이름이 바뀐 읍·면의 VWorld 답을 버린다).
+  - 그때까지 남는 한계: 읍·면을 잘못 적었거나 시도까지 잘못 적은 주소는 맞는 법정동이 한 곳뿐이면 다른 곳이 0.7로 나온다.
+
 - [ ] **T-330** — **[향후]** 컨테이너 베이스 이미지를 common T-510 권장안으로 통일·발견 사항 최적화 (규모 M~L(API), 착수 시점
   미정). **권장안이며 강제가 아니다** — 정본 [common 컨테이너 베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)
   (§3 권장 베이스·§4 digest·§6 다단계/non-root/런타임 최소·§7 QEMU·§8.2 geo 항목)과 common T-510(조사·"geo API slim 판정"

@@ -185,7 +185,7 @@ export function expiredSessionCookieOptions(request: RequestLike | null = null) 
 }
 
 /**
- * 로그인·로그아웃의 CSRF 방어. Origin이 없으면 허용(기존 Geo 동작), 요청이 도착한 origin(앞단
+ * 상태를 바꾸는 요청의 CSRF 방어(로그인·로그아웃·BFF). Origin이 없으면 허용(기존 Geo 동작), 요청이 도착한 origin(앞단
  * 프록시의 x-forwarded-proto·host 포함) 또는 `KTG_UI_PUBLIC_ORIGINS`와 같으면 허용한다.
  * `Sec-Fetch-Site: cross-site`는 공용 판정이 항상 거절한다.
  */

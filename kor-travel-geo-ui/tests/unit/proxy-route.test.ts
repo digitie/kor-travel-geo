@@ -5,7 +5,9 @@ import type { NextRequest } from "next/server";
 
 // The route gates on a valid admin session (lib/auth) before proxying. Mock it as authenticated
 // so these tests exercise the abort/499/500 seam rather than the 401 auth gate.
-vi.mock("@/lib/auth", () => ({
+// 요청 출처 판정은 실제 구현을 쓴다.
+vi.mock("@/lib/auth", async (importOriginal) => ({
+  requestHasSameOrigin: (await importOriginal<typeof import("@/lib/auth")>()).requestHasSameOrigin,
   requestHasValidSession: vi.fn().mockResolvedValue(true),
   adminUsernameFromEnv: vi.fn().mockReturnValue("e2e-admin")
 }));
@@ -63,6 +65,63 @@ afterEach(() => {
 });
 
 describe("BFF proxy route handler", () => {
+  it.each(["POST", "PUT", "PATCH", "DELETE"])(
+    "%s 요청은 화면과 같은 출처일 때만 upstream에 보낸다",
+    async (method) => {
+      fetchMock.mockImplementation(async () => Response.json({ ok: true }));
+      const same = await POST(
+        requestFor(method, "v1/admin/tables", new Headers({ host: "ui.test", origin: "http://ui.test" })),
+        context
+      );
+      expect(same.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      fetchMock.mockClear();
+      const rejected: Record<string, string>[] = [
+        { origin: "http://other.test" },
+        { origin: "http://sub.ui.test", "sec-fetch-site": "same-site" },
+        { origin: "null" },
+        { "sec-fetch-site": "cross-site" }
+      ];
+      for (const headers of rejected) {
+        const response = await POST(
+          requestFor(method, "v1/admin/tables", new Headers({ host: "ui.test", ...headers })),
+          context
+        );
+        expect(response.status).toBe(403);
+        await expect(response.json()).resolves.toEqual({ error: "INVALID_ORIGIN" });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("앞단 프록시가 알려 준 공개 주소에서 온 상태 변경 요청은 통과한다", async () => {
+    fetchMock.mockResolvedValue(Response.json({ ok: true }));
+    const response = await POST(
+      requestFor(
+        "POST",
+        "v1/admin/tables",
+        new Headers({
+          host: "geo.example.test",
+          "x-forwarded-proto": "https",
+          origin: "https://geo.example.test",
+          "sec-fetch-site": "same-origin"
+        })
+      ),
+      context
+    );
+    expect(response.status).toBe(200);
+  });
+
+  it("조회 요청은 출처와 관계없이 세션만 확인한다", async () => {
+    fetchMock.mockResolvedValue(Response.json({ ok: true }));
+    const response = await GET(
+      requestFor("GET", "v1/admin/tables", new Headers({ host: "ui.test", origin: "http://other.test" })),
+      context
+    );
+    expect(response.status).toBe(200);
+  });
+
   it.each([
     "v1/admin/source-files/upload-sessions/session/preview-validate",
     "v1/admin/source-files/upload-sessions/session/register",
@@ -272,6 +331,8 @@ describe("BFF proxy route handler", () => {
       new Headers({
         "content-type": "application/json",
         "idempotency-key": "6f9619ff-8b86-4d01-b42d-00cf4fc964ff",
+        host: "geo-admin.example.com",
+        "x-forwarded-proto": "https",
         origin: "https://geo-admin.example.com",
         cookie: "ktg_ui_session=secret"
       })
@@ -288,7 +349,16 @@ describe("BFF proxy route handler", () => {
     const origin = "https://geo-admin.example.com";
     const send = async (method: string, path: string) => {
       fetchMock.mockResolvedValueOnce(Response.json({ data: {} }));
-      const request = requestFor(method, path, new Headers({ accept: "application/json", origin }));
+      const request = requestFor(
+        method,
+        path,
+        new Headers({
+          accept: "application/json",
+          host: "geo-admin.example.com",
+          "x-forwarded-proto": "https",
+          origin
+        })
+      );
       await (method === "POST" ? POST : GET)(request, { params: Promise.resolve({ path: path.split("/") }) });
       return fetchMock.mock.calls.at(-1)![1].headers as Headers;
     };

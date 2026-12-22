@@ -11,7 +11,8 @@
 - `CandidateV2.match_kind`의 published 값은 `road`·`parcel`·`keyword`·`region`·`sppn`·`poi`, `point_precision`은 `centroid`·`grid_cell`이다(emit되는 값만; `detail`/`exact`/`interpolated`/`approximate`는 예약 — ADR-060 §2). 국가지점번호 후보는 10m cell 좌표라 `grid_cell`이다. 값이 없는 선택 필드는 REST 응답에서 생략된다(`null` 아님).
 - `/v2/geocode`의 `include_geometry=true`는 기존 `CandidateV2.point`를 도형으로 대체하지 않는다. 응답은 `point + geometry` 구조이며, `geometry.kind`는 `building`, `region`, `road` 중 하나다.
 - `sig_cd`는 2자리 시도 또는 5자리 시군구, `bjd_cd`는 8자리 prefix 또는 10자리 법정동 코드다.
-- 외부 API fallback은 명시적으로 `fallback="api"`를 지정할 때만 동작한다.
+- `/v2/geocode`의 `fallback` 기본값은 `auto`다. 옛 시도 이름(강원도·전라북도·전라남도·광주광역시 등) 주소를 로컬에서 찾지 못했을 때만 VWorld에 묻는다. `external_lookup.status="unavailable"`이면 `NOT_FOUND`를 확정으로 저장하지 않는다. 외부 호출을 막으려면 `none`, 항상 쓰려면 `api`다.
+- `/v2/geocode`의 `ambiguous=true`는 지번의 법정동을 하나로 정하지 못했다는 뜻이다. 첫 후보를 정답으로 쓰지 않는다.
 - `/v2/dataset/version`·`/v2/dataset/history`의 소비자 데이터 비교는 `data_token` 동등성으로만 한다.
   지문이 없으면 판정 불가이며 `version_token`은 관측용이다. 불투명 토큰을 파싱·정렬하지 않는다.
   저장된 토큰이 없던 소비자가 처음 받은 `data_token`은 기준선으로 저장만 한다(재해석은 저장값과 새 값이 둘 다 있고 다를 때만, 2026-10-15).
@@ -34,7 +35,7 @@
 ## Source 출처
 
 - `local`: PostGIS 로컬 DB.
-- `vworld`: 기존 v1 `fallback="api"`가 vworld에서 온 경우.
+- `vworld`: `fallback="api"` 또는 `"auto"`의 답이 vworld에서 온 경우.
 - `juso`: 기존 v1 `fallback="api"`가 juso에서 온 경우.
 - v1 내부 캐시 결과는 v2에서 별도 source로 공개하지 않고 `local`로 접는다.
 

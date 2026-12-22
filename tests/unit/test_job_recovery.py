@@ -11,7 +11,6 @@ from kortravelgeo.core.job_recovery import (
     ReconcileOutcome,
     compute_lease_expiry,
     is_lease_valid,
-    lease_only_liveness_probe,
     reconcile_load_job,
 )
 
@@ -97,22 +96,3 @@ def test_compute_lease_expiry_adds_ttl() -> None:
 )
 def test_is_lease_valid(lease_expires_at: datetime | None, expected: bool) -> None:
     assert is_lease_valid(lease_expires_at=lease_expires_at, now=_NOW) is expected
-
-
-# --- default lease-only liveness probe (no Dagster client) ---
-@pytest.mark.asyncio
-async def test_lease_only_probe_missing_when_no_run_id() -> None:
-    state = await lease_only_liveness_probe(orchestrator_run_id=None, lease_valid=True)
-    assert state is OrchestratorRunState.MISSING
-
-
-@pytest.mark.asyncio
-async def test_lease_only_probe_running_when_lease_valid() -> None:
-    state = await lease_only_liveness_probe(orchestrator_run_id="run-1", lease_valid=True)
-    assert state is OrchestratorRunState.RUNNING
-
-
-@pytest.mark.asyncio
-async def test_lease_only_probe_missing_when_lease_expired() -> None:
-    state = await lease_only_liveness_probe(orchestrator_run_id="run-1", lease_valid=False)
-    assert state is OrchestratorRunState.MISSING

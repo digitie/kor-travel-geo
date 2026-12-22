@@ -16,7 +16,7 @@
 | `bjd_cd` | string | 없음 | 8자리 또는 10자리 법정동 hint |
 | `bbox` | object | 없음 | `min_lon`, `min_lat`, `max_lon`, `max_lat`로 표현하는 EPSG:4326 비교 범위. 1차 구현은 입력과 응답 schema를 보존하고, 엄격한 공간 필터는 후속으로 확장한다. |
 | `limit` | integer | `10` | 최대 후보 수 |
-| `fallback` | `none`, `api` | `none` | 외부 API fallback 사용 여부 |
+| `fallback` | `none`, `auto`, `api` | `auto` | 외부 조회 방법. 아래 「외부 조회」 참고 |
 | `include_geometry` | boolean | `false` | 기존 `point`를 유지하면서 후보 도형을 `geometry`/`bbox`로 함께 반환할지 여부 |
 
 `query`, `road_address`, `jibun_address`, `keyword` 중 하나는 반드시 필요하다.
@@ -63,7 +63,8 @@
 ## 후보 해석
 
 - `match_kind`: `road`, `parcel`, `keyword`, `region`, `sppn`, `poi` (published enum = emit되는 값만; `detail`은 예약값 — `conventions.md` §2).
-- `source`: `local`, `vworld`, `juso` (vworld/juso는 `fallback="api"` 경로에서만).
+- `source`: `local`, `vworld`, `juso`. `vworld`는 `fallback="auto"`(옛 시도 이름 주소)와 `"api"`, `juso`는 `"api"`에서만 나온다.
+- `metadata.region_match`: 지번 조회가 행정구역을 맞춘 방법. `exact`, `eup_myeon_changed`, `ambiguous` 가운데 하나다(아래 「지번의 읍·면」).
 - `point`: 후보 좌표 `{lon, lat}`(`PointV2`). v1 vworld의 `{x, y}`와 분리(ADR-060 §6).
 - 선택 필드(`distance_m`/`point_precision`/`bbox`/`geometry`)는 값이 없으면 **REST 응답에서 생략**된다(`response_model_exclude_none=True` — `null` 아님). `distance_m`은 거리 기준점이 있을 때만, geocode 단일 변환에선 보통 생략된다.
 - `point_precision`: 좌표 정밀도. published 값은 `centroid`·`grid_cell`(emit되는 값만; `exact`/`interpolated`/`approximate`는 예약 — §2). 현재 local geocode는 국가지점번호 10m cell 좌표에 `grid_cell`을 채운다.
@@ -75,6 +76,43 @@
 상세번호 없이 행정구역까지만 입력한 경우에도 같은 endpoint가 후보를 반환한다. 예를 들어 `road_address="수지구"`는 내부적으로 `district` 검색 후보로 승격되며, `match_kind="region"`인 `용인시 수지구` 후보와 대표점 좌표를 반환한다. 대표점은 행정구역 polygon의 `ST_PointOnSurface`를 사용한다.
 
 `include_geometry=true`를 주면 `point`가 도형으로 대체되지 않는다. 응답은 항상 `point + geometry` 구조다. 예를 들어 `성복동`은 행정구역 대표점과 행정구역 `MultiPolygon`, `성복1로`는 도로 대표점과 도로 `MultiLineString`, `성복1로 35`는 기존 주소 대표점 또는 출입구점과 건물 `MultiPolygon`을 함께 반환한다.
+
+## 지번의 읍·면
+
+한 시군구에 같은 이름의 리가 둘 이상일 수 있다(2026-12 운영 자료: 94개 시군구, 리 이름 286개, 같은 번지 2,260곳).
+
+- 입력에 읍·면이 있으면 그 읍·면의 번지만 준다. 그 읍·면에 번지가 없으면 다른 읍·면의 답으로 바꾸지 않고 `NOT_FOUND`다.
+- 읍·면이 없고 같은 이름의 법정동이 둘 이상이면 최상위 `ambiguous`가 `true`다. 찾은 후보를 모두 주고 `confidence`는 0.5를 넘지 않는다. 번지가 한쪽에만 있어도 어느 쪽인지 알 수 없으므로 모호하다고 본다. 첫 후보를 정답으로 쓰지 말고 읍·면을 더해 다시 묻거나 `bjd_cd`를 함께 준다.
+- 입력한 읍·면이 그 시군구에 없으면 맞는 법정동을 찾는다. 같은 시군구의 같은 이름 리, 리가 동으로 바뀐 `X동`, 같은 시도의 다른 시군구에 있는 같은 읍·면과 리를 본다.
+  - 한 곳뿐이면 읍·면 이름이 바뀐 것으로 추정한다(예: 충주시 가금면 → 중앙탑면). `metadata.region_match`는 `eup_myeon_changed`, `confidence`는 0.7 이하다. 이름만으로는 잘못 적은 것과 가를 수 없으므로 확정된 위치로 쓰지 않는다. 읍·면을 잘못 적었거나 시도까지 잘못 적은 주소는 다른 곳의 답이 0.7로 나올 수 있다.
+  - 둘 이상이면 모호하다고 알리고 모두 준다. 예: `양산시 웅상읍 용당리 208`은 원동면 용당리와 용당동, `충주시 삼성면 용대리 120`은 충주시 앙성면 용대리와 음성군 삼성면 용대리다. 이때는 입력과 다른 시군구의 후보가 섞일 수 있다.
+  - 입력한 시군구에 맞는 리나 동이 없으면 `NOT_FOUND`다.
+
+## 외부 조회
+
+| `fallback` | 외부에 묻는 때 |
+|---|---|
+| `none` | 묻지 않는다. |
+| `auto`(기본) | 지금은 없는 시도 이름이 적힌 번호 있는 주소를 로컬에서 찾지 못했을 때만 VWorld에 한 번 묻는다. |
+| `api` | 로컬에서 찾지 못하면 VWorld, Juso 순서로 묻는다. |
+
+`sig_cd`나 `bjd_cd`를 함께 주면 어느 값이든 외부에 묻지 않는다.
+
+옛 시도 이름은 강원도, 전라북도, 전라남도(전남), 광주광역시(광주)와 경상북도 군위군이다. 외부에 묻기 전에 로컬에서 새 이름으로 먼저 찾는다. 이 변환은 `fallback="none"`에도 적용한다. `경기도 광주시`와 `광주시 …`는 경기도의 시군구로 읽는다. `광주시` 뒤에 옛 광주광역시의 구(동·서·남·북·광산구)가 올 때만 광주광역시로 읽는다.
+
+`auto`가 VWorld에 물었으면 최상위 `external_lookup`이 있다.
+
+| `status` | 뜻 |
+|---|---|
+| `found` | VWorld 답을 후보로 썼다. 후보의 `source`는 `vworld`다. |
+| `not_found` | VWorld에도 없거나, 답이 입력한 시도·시군구 밖이라 버렸다. |
+| `unavailable` | 확인하지 못했다. `reason`은 `not_configured`, `busy`, `quota_exceeded`, `timeout`, `provider_error`다. |
+
+외부에는 입력 원문을 보내지 않는다. 파싱한 시도·시군구·읍면동·리, 도로명과 번호만으로 만든 주소를 보낸다. 동·호수, 주소 뒤에 붙은 이름과 전화번호, 괄호 안의 글은 빠진다. 주소 자리에 온 말은 동 이름과 가를 수 없어 나갈 수 있다. 도로명 주소에는 읍·면만 넣는다. 시군구, 읍·면·동, (읍·면이면) 리 가운데 하나라도 없는 지번과 장소 이름은 `auto`와 `api` 모두 외부에 묻지 않으며, 이때 `auto` 응답에는 `external_lookup`이 없다.
+
+VWorld 답의 번호(지번은 산 여부·본번·부번, 도로명은 도로명과 건물번호)가 입력과 다르거나 없으면 `auto`와 `api` 모두 버린다. `auto`는 시도·시군구·읍·면·법정동·리도 비교한다. 면이 같은 이름의 읍으로 바뀐 것만 같은 곳으로 보고, 이름이 달라진 읍·면(가금면 → 중앙탑면)의 답은 버린다. VWorld는 지하 건물번호를 다른 번호로 답하므로 지하 주소는 `auto`에서 `not_found`가 된다.
+
+`external_lookup.status="unavailable"`이면 `status="NOT_FOUND"`는 주소가 없다는 뜻이 아니다. 소비자는 이 결과를 저장하지 말고, `retryable`이 `true`이면 나중에 다시 묻는다. 서버도 외부에 물은 응답은 결과 cache에 두지 않는다. 같은 주소를 거듭 묻지 않도록 `found`와 `not_found`만 프로세스 메모리에 5분 기억한다.
 
 ## 예시
 
