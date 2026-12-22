@@ -59,6 +59,7 @@ _CROWDED_ROWS = [
     (*_SGG, "11680", "강남구", 100),
     (*_SGG, "12330", "광산구", 110),
     (*_SGG, "26110", "중구", 115),
+    (*_SGG, "26230", "부산진구", 118),
     (*_SGG, "26350", "해운대구", 120),
     (*_SGG, "28200", "남동구", 125),
     (*_SGG, "41111", "수원시 장안구", 130),
@@ -309,6 +310,11 @@ async def _names(repo, query, **options):
         ("경남 하동군", "경상남도 하동군", False),
         ("충북 영동", "충청북도 영동군", False),
         ("경기 수원시", "경기도 수원시 권선구", True),
+        ("충북 영동 군", "충청북도 영동군", False),
+        # 적힌 그대로 찾아지면 줄임말로 읽지 않는다.
+        ("서울 특별시 중구", "서울특별시 중구", False),
+        ("부산 진구", "부산광역시 부산진구", False),
+        ("부산 진", "부산광역시 부산진구", False),
         # 부분 일치. 평창군의 읍면이 첫 10건을 채워도 다른 시군구의 리를 본다.
         ("창군", "강원특별자치도 평창군", True),
         ("미탄31", "강원특별자치도 평창군 미탄310면", True),
@@ -320,6 +326,25 @@ async def test_district_ambiguity_does_not_depend_on_page_size(
 ):
     names, verdicts = await _names(crowded, query, size=size)
     assert (names[0], verdicts) == (first, {ambiguous})
+
+
+@pytest.mark.asyncio
+async def test_district_expands_short_sido_only_without_any_match(crowded):
+    """적힌 그대로 찾아지면 뒤 페이지가 비어도 줄임말을 편 답을 섞지 않는다."""
+    async with crowded.engine.begin() as conn:
+        for code, name in (("26350101", "대구동"), ("27110101", "동인동"), ("27110102", "동문동")):
+            await conn.execute(
+                text("INSERT INTO tl_scco_emd (emd_cd, emd_kor_nm) VALUES (:code, :name)"),
+                {"code": code, "name": name},
+            )
+    assert await _search(crowded, "대구 동") == ([("26350101", 0.98)], 1)
+    assert await _search(crowded, "대구 동", page=2, size=1) == ([], 0)
+    # 편 이름으로 찾을 때도 페이지와 전체 건수가 맞는다.
+    found = [("27110102", 0.85), ("27110101", 0.85)]
+    assert await _search(crowded, "대구 동", region_hint=RegionHint(sig_cd="27110")) == (found, 2)
+    assert await _search(
+        crowded, "대구 동", page=2, size=1, region_hint=RegionHint(sig_cd="27110")
+    ) == (found[1:], 2)
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Literal
 
 from sqlalchemy import text
@@ -438,11 +439,20 @@ class SearchRepository:
     ) -> tuple[list[SearchLookup], int]:
         if search_type not in {"address", "road", "district"}:
             return ([], 0)
-        # 경계 표와 MV에는 지금 시도 이름만 있다. 도로명·건물명 검색은 줄임말을 펴면 비슷한 정도가
-        # 낮아지므로 옛 이름만 바꾼다.
-        query = expand_sido(query) if search_type == "district" else modernize_sido(query)
         offset = (page - 1) * size
         hint_params = region_params(region_hint)
+        # 경계 표와 MV에는 지금 시도 이름만 있다.
+        expanded = expand_sido(query)
+        query = modernize_sido(query)
+        if search_type == "district":
+            found = await self._search_district(query, size, offset, hint_params)
+            # 줄임말을 펴면 띄어 쓴 이름("서울 특별시 중구", "부산 진구")이 달라진다. 적힌 그대로
+            # 하나도 없을 때만 펴서 찾는다. 뒤 페이지가 비었으면 첫 페이지에도 없는지 먼저 본다.
+            if found[1] or expanded == query:
+                return found
+            if offset and (await self._search_district(query, 1, 0, hint_params))[1]:
+                return found
+            return await self._search_district(expanded, size, offset, hint_params)
         query_nrm = _normalize_search_query(query)
         params = {
             "query": query,
@@ -451,19 +461,6 @@ class SearchRepository:
             "offset": offset,
             **hint_params,
         }
-        if search_type == "district":
-            params["whole_sido"] = whole_sido(query)
-            params["shared_sido_name"] = is_shared_sido_name(query)
-            async with self.engine.begin() as conn:
-                await conn.execute(text(PLAN_PER_CALL_SQL))
-                rows = (
-                    await conn.execute(
-                        _DISTRICT_SEARCH_SQL,
-                        params,
-                    )
-                ).mappings().all()
-            total = int(rows[0]["total"]) if rows else 0
-            return ([map_region_search(dict(row)) for row in rows], total)
         exact_params = {
             "query_nrm": query_nrm,
             "limit": size,
@@ -517,3 +514,20 @@ class SearchRepository:
             rows = (await conn.execute(_SEARCH_SQL, params)).mappings().all()
         total = int(rows[0]["total"]) if rows else 0
         return ([map_search(dict(row)) for row in rows], total)
+
+    async def _search_district(
+        self, query: str, limit: int, offset: int, hint_params: Mapping[str, str | None]
+    ) -> tuple[list[SearchLookup], int]:
+        params = {
+            "query": query,
+            "whole_sido": whole_sido(query),
+            "shared_sido_name": is_shared_sido_name(query),
+            "limit": limit,
+            "offset": offset,
+            **hint_params,
+        }
+        async with self.engine.begin() as conn:
+            await conn.execute(text(PLAN_PER_CALL_SQL))
+            rows = (await conn.execute(_DISTRICT_SEARCH_SQL, params)).mappings().all()
+        total = int(rows[0]["total"]) if rows else 0
+        return ([map_region_search(dict(row)) for row in rows], total)
