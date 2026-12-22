@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import type { NextRequest } from "next/server";
 
 const { requestHasValidSession } = vi.hoisted(() => ({
@@ -10,7 +11,7 @@ vi.mock("@/lib/auth", () => ({
   sanitizeLocalPath: (value: string | null) => value ?? "/admin"
 }));
 
-import { proxy } from "@/proxy";
+import { config, proxy } from "@/proxy";
 
 function makeRequest(pathname: string, search = ""): NextRequest {
   return {
@@ -19,6 +20,9 @@ function makeRequest(pathname: string, search = ""): NextRequest {
     headers: new Headers()
   } as unknown as NextRequest;
 }
+
+const matches = (path: string) =>
+  unstable_doesMiddlewareMatch({ config, url: `http://ui.test${path}` });
 
 describe("Next request auth gate", () => {
   it("Prometheus aggregate scrape path is public without opening Web Vitals ingestion", async () => {
@@ -47,5 +51,24 @@ describe("Next request auth gate", () => {
 
     expect(response.status).toBe(401);
     expect(requestHasValidSession).toHaveBeenCalledOnce();
+  });
+
+  it("gates API and page paths regardless of file extension", async () => {
+    const extensions = ["ico", "png", "jpg", "jpeg", "svg", "webp", "gif", "css", "js", "map"];
+    for (const extension of extensions) {
+      const api = `/api/proxy/v1/item.${extension}`;
+      expect(matches(api)).toBe(true);
+      expect((await proxy(makeRequest(api))).status).toBe(401);
+
+      const page = `/admin/consistency/item.${extension}`;
+      expect(matches(page)).toBe(true);
+      expect((await proxy(makeRequest(page))).status).toBe(307);
+    }
+  });
+
+  it("skips only the fixed public asset paths", () => {
+    expect(matches("/_next/static/chunks/app.js")).toBe(false);
+    expect(matches("/_next/image?url=%2Fa.png&w=64&q=75")).toBe(false);
+    expect(matches("/favicon.ico")).toBe(false);
   });
 });
