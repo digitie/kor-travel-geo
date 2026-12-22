@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createBffHandler, type BffRoute, type BffUpstreamEvent } from "@kor-travel/ui/admin-bff";
-import { adminUsernameFromEnv, requestHasValidSession } from "@/lib/auth";
+import { isStateChangingMethod } from "@kor-travel/ui/admin-request";
+import { adminUsernameFromEnv, requestHasSameOrigin, requestHasValidSession } from "@/lib/auth";
 import { uiMetrics } from "@/lib/metrics";
 import {
   ALLOWED_FORWARD_HEADERS,
@@ -39,6 +40,10 @@ function internalPathname(request: Request): string {
 }
 
 async function authorize(request: Request) {
+  // 상태를 바꾸는 요청은 로그인·로그아웃과 같은 기준으로 요청 출처부터 확인한다.
+  if (isStateChangingMethod(request.method) && !requestHasSameOrigin(request)) {
+    return Response.json({ error: "INVALID_ORIGIN" }, { status: 403 });
+  }
   if (!(await requestHasValidSession(request as NextRequest))) {
     return Response.json({ error: "AUTH_REQUIRED" }, { status: 401 });
   }
