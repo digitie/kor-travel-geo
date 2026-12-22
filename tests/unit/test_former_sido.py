@@ -241,11 +241,13 @@ class _Harness:
             engine=object(),  # type: ignore[arg-type]
             settings=settings,
         )
+        # ``auto``와 ``api``가 모두 가짜 응답을 받는다.
+        self.client._external = ExternalGeocodeClient(
+            settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(record))
+        )
         self.client._former_sido_lookup = FormerSidoLookup(
             settings,
-            ExternalGeocodeClient(
-                settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(record))
-            ),
+            self.client._external,
             **lookup_kwargs,
         )
 
@@ -666,6 +668,20 @@ async def test_vworld_answer_with_promoted_eup_is_accepted(
     harness = _Harness(monkeypatch, lambda _request: _vworld_ok(eup_myeon="낙안읍", lot="산 3-4"))
     response = await harness.client.geocode(query="전라남도 순천시 낙안면 평촌리 산 3-4")
     assert response.status == "OK"
+
+
+@pytest.mark.asyncio
+async def test_api_fallback_asks_for_complete_lots_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok())
+    response = await harness.client.geocode(query=_OLD_LOT, fallback="api")
+    assert (response.status, response.candidates[0].source) == ("OK", "vworld")
+    assert len(harness.requests) == 1
+
+    # 읍·면이나 리가 빠진 지번은 ``api``도 묻지 않는다.
+    for address in ("전라남도 순천시 평촌리 100", "전라남도 순천시 낙안면 100"):
+        response = await harness.client.geocode(query=address, fallback="api")
+        assert response.status == "NOT_FOUND"
+    assert len(harness.requests) == 1
 
 
 @pytest.mark.asyncio
