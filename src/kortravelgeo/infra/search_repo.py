@@ -176,6 +176,7 @@ SELECT *, count(*) OVER () AS total
 # ``ambiguous``는 가장 잘 맞은 구역이 둘 이상이고 하나가 나머지를 품지 않는다는 판정이다. 페이지로
 # 자르기 전에 하므로 limit이나 정렬 규칙에 따라 바뀌지 않는다. "안동"처럼 동 이름이면서 접미사만 뺀
 # 시군구 이름이면 어느 쪽인지 알 수 없어 함께 보고, 시군구를 먼저 준다. 점수는 그대로다.
+# 시 아래의 일반구("일산동구")는 구만 떼어 부르는 일이 드물어 동보다 뒤에 둔다.
 _DISTRICT_SEARCH_SQL = text(
     """
 WITH query_input AS MATERIALIZED (
@@ -367,9 +368,15 @@ verdict AS (
 ),
 ordered AS (
   SELECT r.*,
-         CASE WHEN b.match_rank = 2 AND r.match_rank = 5 THEN 0 ELSE r.match_rank END AS match_order
+         CASE
+           WHEN b.match_rank = 2
+            AND r.match_rank = 5
+            AND q.query_nrm <> left(split_part(r.sgg_nm, ' ', 2), -1) THEN 0
+           ELSE r.match_rank
+         END AS match_order
     FROM ranked r
     CROSS JOIN best b
+    CROSS JOIN query_input q
 ),
 page AS (
   SELECT r.*, count(*) OVER () AS total
