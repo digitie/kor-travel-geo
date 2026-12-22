@@ -25,6 +25,7 @@ from .core.source_validation import GroupValidation
 from .core.sppn import parse_national_point_number
 from .core.v2 import (
     geocode_v2_from_geometry_lookups,
+    geocode_v2_from_region_lookups,
     geocode_v2_from_search,
     geocode_v2_from_v1,
     merge_geocode_v2_responses,
@@ -174,7 +175,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
 # geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석.
-_GEOCODE_CACHE_RULES = 2
+_GEOCODE_CACHE_RULES = 3
 
 
 def _metadata_str(value: object | None) -> str | None:
@@ -617,15 +618,16 @@ class AsyncAddressClient:
         )
         if road_rows:
             return geocode_v2_from_geometry_lookups(inp, road_rows)
-        search_response = await self.search(
-            query=address,
-            type="district",
+        region_rows, _total = await SearchRepository(self._engine()).search(
+            address,
+            search_type="district",
+            page=1,
             size=inp.limit,
-            sig_cd=inp.sig_cd,
-            bjd_cd=inp.bjd_cd,
-            bbox=inp.bbox,
+            region_hint=self._region_hint(inp.sig_cd, inp.bjd_cd),
         )
-        return await self._with_geocode_geometries(geocode_v2_from_search(inp, search_response))
+        return await self._with_geocode_geometries(
+            geocode_v2_from_region_lookups(inp, region_rows)
+        )
 
     async def _with_geocode_geometries(
         self,

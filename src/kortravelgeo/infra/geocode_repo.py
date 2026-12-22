@@ -17,6 +17,7 @@ from kortravelgeo.dto.region import RegionHint, region_params
 
 from ._rows import map_address, map_sppn_area
 from .coordinates import project_point_5179_to_4326
+from .sql import PLAN_PER_CALL_SQL
 
 FUZZY_ROAD_SIMILARITY_THRESHOLD = 0.42
 _EUP_MYEON_SUFFIXES = ("읍", "면")
@@ -155,8 +156,11 @@ WHERE si_nm = CAST(:si AS text)
 # 이미 정한 법정동들의 지번 lookup. idx_mv_jibun(bjd_cd, mntn_yn, lnbr_mnnm, lnbr_slno)을 탄다.
 _LOOKUP_JIBUN_IN_LEGAL_DONGS = text(_jibun_sql("\nWHERE bjd_cd = ANY(CAST(:bjd_cds AS text[]))"))
 
-# 입력한 시도·시군구의 읍면동(경계 표).
-_NAMED_REGION_CTES = f"""
+# 아래 두 조회는 이름 색인(``idx_scco_li_name``·``idx_scco_emd_name``)에서 시작해 코드로 상위 구역을
+# 찾는다. 시군구를 적지 않은 입력도 같은 이름의 행만 읽고, 경계 도형이 든 표 전체를 읽지 않는다.
+#
+# 입력한 시도·시군구(경계 표).
+_NAMED_SIG_CTE = f"""
 WITH sig AS MATERIALIZED (
   SELECT s.sig_cd
     FROM tl_scco_sig s
@@ -164,49 +168,31 @@ WITH sig AS MATERIALIZED (
    WHERE (CAST(:si AS text) IS NULL OR c.ctp_kor_nm = CAST(:si AS text))
      AND (CAST(:sgg AS text) IS NULL OR s.sig_kor_nm = CAST(:sgg AS text))
 {_former_sido_filter("s.sig_kor_nm")}
-),
-emd AS MATERIALIZED (
-  SELECT e.emd_cd, e.emd_kor_nm AS emd_nm
-    FROM sig
-    JOIN tl_scco_emd e ON e.emd_cd BETWEEN sig.sig_cd || '000' AND sig.sig_cd || '999'
 )"""
 
-
-def _li_of(emd_table: str) -> str:
-    """``emd_table``의 읍면동마다 리를 읽는 FROM 절.
-
-    ``OFFSET 0``은 리 이름 조건이 안으로 들어가 경계 표 전체를 읽는 계획(운영 cold 0.6초)이 되지
-    않게 막고, 읍면동별 PK 범위로 읽게 한다(운영 4ms).
-    """
-    return f"""{emd_table} e
-   CROSS JOIN LATERAL (
-     SELECT li.li_cd, li.li_kor_nm
-       FROM tl_scco_li li
-      WHERE li.li_cd BETWEEN e.emd_cd || '00' AND e.emd_cd || '99'
-     OFFSET 0
-   ) l"""
-
-
 # 입력한 이름에 맞는 법정동 목록(경계 표). MV에는 건물이 있는 번지만 있어, 번지가 한쪽에만 있는
-# 같은 이름의 리는 여기서만 알 수 있다.
+# 같은 이름의 리는 여기서만 알 수 있다. 리가 없는 입력은 읍면동의 모든 리와, 리가 없는 동을 센다.
 _JIBUN_LEGAL_DONGS = text(
-    _NAMED_REGION_CTES
+    _NAMED_SIG_CTE
     + f""",
 legal_dong AS (
-  SELECT l.li_cd AS bjd_cd, e.emd_nm, l.li_kor_nm AS li_nm
-    FROM {_li_of("emd")}
+  SELECT li.li_cd AS bjd_cd
+    FROM tl_scco_li li
+    JOIN sig ON sig.sig_cd = left(li.li_cd, 5)
+    JOIN tl_scco_emd e ON e.emd_cd = left(li.li_cd, 8)
+   WHERE li.li_kor_nm = CAST(:li AS text)
+     AND (CAST(:emd AS text) IS NULL OR e.emd_kor_nm = CAST(:emd AS text))
   UNION ALL
-  SELECT emd.emd_cd || '00', emd.emd_nm, NULL
-    FROM emd
-   WHERE NOT EXISTS (
-     SELECT 1 FROM tl_scco_li l
-      WHERE l.li_cd BETWEEN emd.emd_cd || '00' AND emd.emd_cd || '99'
-   )
+  SELECT coalesce(li.li_cd, e.emd_cd || '00')
+    FROM tl_scco_emd e
+    JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
+    LEFT JOIN tl_scco_li li ON li.li_cd BETWEEN e.emd_cd || '00' AND e.emd_cd || '99'
+   WHERE CAST(:li AS text) IS NULL
+     AND (CAST(:emd AS text) IS NULL OR e.emd_kor_nm = CAST(:emd AS text))
 )
 SELECT DISTINCT bjd_cd
   FROM legal_dong
- WHERE (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text))
-   AND (CAST(:li AS text) IS NULL OR li_nm = CAST(:li AS text))
+ WHERE true
 {_REGION_FILTER}
  LIMIT 2
 """
@@ -217,32 +203,39 @@ SELECT DISTINCT bjd_cd
 #   dong: 같은 시군구의 "X동". 읍면이 동으로 바뀐 곳이다(웅상읍 용당리 → 용당동).
 #   elsewhere: 같은 시도 다른 시군구의 같은 읍면·리. 시군구를 잘못 적었을 수 있다.
 _JIBUN_MISSING_EUP_MYEON = text(
-    _NAMED_REGION_CTES
+    _NAMED_SIG_CTE
     + f""",
-sido_emd AS MATERIALIZED (
-  SELECT e.emd_cd
-    FROM tl_scco_emd e
-    JOIN tl_scco_sig s ON s.sig_cd = left(e.emd_cd, 5)
-   WHERE e.emd_kor_nm = CAST(:emd AS text)
-     AND left(e.emd_cd, 2) IN (SELECT left(sig_cd, 2) FROM sig)
-{_former_sido_filter("s.sig_kor_nm")}
+named_li AS MATERIALIZED (
+  SELECT li.li_cd, e.emd_kor_nm AS emd_nm
+    FROM tl_scco_li li
+    JOIN tl_scco_emd e ON e.emd_cd = left(li.li_cd, 8)
+   WHERE li.li_kor_nm = CAST(:li AS text)
 ),
 legal_dong AS (
-  SELECT 'li' AS kind, l.li_cd AS bjd_cd, e.emd_nm
-    FROM {_li_of("emd")}
-   WHERE l.li_kor_nm = CAST(:li AS text)
+  SELECT 'li' AS kind, n.li_cd AS bjd_cd, n.emd_nm
+    FROM named_li n
+    JOIN sig ON sig.sig_cd = left(n.li_cd, 5)
   UNION ALL
-  SELECT 'dong', emd_cd || '00', emd_nm
-    FROM emd
-   WHERE emd_nm = left(CAST(:li AS text), -1) || '동'
+  SELECT 'dong', e.emd_cd || '00', e.emd_kor_nm
+    FROM tl_scco_emd e
+    JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
+   WHERE e.emd_kor_nm = left(CAST(:li AS text), -1) || '동'
   UNION ALL
-  SELECT 'elsewhere', l.li_cd, CAST(:emd AS text)
-    FROM {_li_of("sido_emd")}
-   WHERE l.li_kor_nm = CAST(:li AS text)
+  SELECT 'elsewhere', n.li_cd, n.emd_nm
+    FROM named_li n
+    JOIN tl_scco_sig s ON s.sig_cd = left(n.li_cd, 5)
+   WHERE n.emd_nm = CAST(:emd AS text)
+     AND left(n.li_cd, 2) IN (SELECT left(sig_cd, 2) FROM sig)
+{_former_sido_filter("s.sig_kor_nm")}
 )
 SELECT kind, bjd_cd, emd_nm
   FROM legal_dong
- WHERE NOT EXISTS (SELECT 1 FROM emd WHERE emd_nm = CAST(:emd AS text))
+ WHERE NOT EXISTS (
+     SELECT 1
+       FROM tl_scco_emd e
+       JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
+      WHERE e.emd_kor_nm = CAST(:emd AS text)
+   )
 {_REGION_FILTER}
  ORDER BY bjd_cd
  LIMIT 50
@@ -339,18 +332,25 @@ def _is_one_legal_dong(
     return li is not None or not emd.endswith(_EUP_MYEON_SUFFIXES)
 
 
-def _missing_eup_myeon_choices(emd: str, rows: list[dict[str, Any]]) -> list[str]:
-    """``_JIBUN_MISSING_EUP_MYEON`` 결과에서 후보 법정동코드를 고른다.
+def _missing_eup_myeon_choices(
+    emd: str, rows: list[dict[str, Any]]
+) -> tuple[list[str], JibunRegionMatch]:
+    """``_JIBUN_MISSING_EUP_MYEON`` 결과에서 후보 법정동코드와 맞춘 방법을 고른다.
 
     면이 읍으로 바뀐 곳(이름 앞부분이 같음)이 있으면 같은 시군구의 다른 읍면에 있는 같은 이름의
-    리는 뺀다. 입력한 시군구에 맞는 곳이 하나도 없으면 다른 시군구의 답도 주지 않는다.
+    리는 뺀다. 후보가 그 읍 하나뿐이면 승격된 같은 곳이므로 추정이 아니라 ``exact``다. 입력한
+    시군구에 맞는 곳이 하나도 없으면 다른 시군구의 답도 주지 않는다.
     """
     by_kind: dict[str, list[dict[str, Any]]] = {"li": [], "dong": [], "elsewhere": []}
     for row in rows:
         by_kind[row["kind"]].append(row)
     promoted = [row for row in by_kind["li"] if row["emd_nm"][:-1] == emd[:-1]]
     here = (promoted or by_kind["li"]) + by_kind["dong"]
-    return [row["bjd_cd"] for row in here + by_kind["elsewhere"]] if here else []
+    choices = [row["bjd_cd"] for row in here + by_kind["elsewhere"]] if here else []
+    if len(choices) > 1:
+        return choices, "ambiguous"
+    became_eup = bool(promoted) and emd.endswith("면") and promoted[0]["emd_nm"].endswith("읍")
+    return choices, "exact" if became_eup else "eup_myeon_changed"
 
 
 def _with_region_match(
@@ -420,7 +420,8 @@ class GeocodeRepository:
 
         행정구역을 하나로 정할 수 없으면 ``region_match='ambiguous'``와 나머지 후보를 싣는다.
         입력한 읍면이 그 시군구에 없으면 맞는 법정동을 찾는다. 한 곳뿐이면 읍면 이름이 바뀐 것으로
-        추정하고(``eup_myeon_changed``, 예: 충주시 가금면 → 중앙탑면), 둘 이상이면 모호하다.
+        추정하고(``eup_myeon_changed``, 예: 충주시 가금면 → 중앙탑면), 둘 이상이면 모호하다. 면이
+        같은 이름의 읍으로 승격된 곳(달성군 유가면 → 유가읍)은 추정이 아니라 같은 곳이다.
         """
         if parts.mnnm is None:
             return None
@@ -446,8 +447,7 @@ class GeocodeRepository:
                 return [map_address(dict(row), address_type="parcel") for row in rows]
 
             async def legal_dongs(statement: TextClause) -> list[dict[str, Any]]:
-                # 추정 비용만 높고 실제로는 수 ms인 조회라 JIT 컴파일이 실행보다 비싸다.
-                await conn.execute(text("SET LOCAL jit = off"))
+                await conn.execute(text(PLAN_PER_CALL_SQL))
                 rows = (await conn.execute(statement, region)).mappings().all()
                 return [dict(row) for row in rows]
 
@@ -466,16 +466,16 @@ class GeocodeRepository:
             # 바꾸지 않는다(``_JIBUN_MISSING_EUP_MYEON``이 빈 목록을 준다).
             if emd is None or li is None or not emd.endswith(_EUP_MYEON_SUFFIXES):
                 return None
-            choices = _missing_eup_myeon_choices(emd, await legal_dongs(_JIBUN_MISSING_EUP_MYEON))
+            choices, region_match = _missing_eup_myeon_choices(
+                emd, await legal_dongs(_JIBUN_MISSING_EUP_MYEON)
+            )
             if not choices:
                 return None
             found = await lots(
                 _LOOKUP_JIBUN_IN_LEGAL_DONGS,
                 {**region, "emd": None, "li": None, "bjd_cds": choices},
             )
-            return _with_region_match(
-                found, "eup_myeon_changed" if len(choices) == 1 else "ambiguous"
-            )
+            return _with_region_match(found, region_match)
 
     async def fuzzy_roads(
         self,

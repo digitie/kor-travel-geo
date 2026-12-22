@@ -65,6 +65,8 @@ class SearchLookup:
     address: str | None = None
     lookup: AddressLookup | None = None
     score: float | None = None
+    # 행정구역 이름 검색에서 가장 잘 맞는 구역이 둘 이상이라 하나로 정할 수 없다(검색 전체의 판정).
+    ambiguous: bool = False
 
 
 @dataclass(frozen=True, slots=True)
