@@ -6,7 +6,8 @@
     run   --out F -- 명령...   save → 배포 명령 → check. 명령이 실패해도 check는 한다.
 
 표준 라이브러리만 쓴다. Dagster webserver 주소는 ``--url`` 또는 ``KTG_DAGSTER_URL``로 준다.
-종료 코드: 0 같음, 1 다름, 2 확인하지 못함. ``run``은 상태가 같으면 배포 명령의 종료 코드를 그대로 준다.
+종료 코드: 0 같음, 1 다름, 2 확인하지 못함.
+``run``은 상태가 같으면 배포 명령의 종료 코드를 그대로 준다.
 """
 
 from __future__ import annotations
@@ -77,7 +78,7 @@ def save(url: str, location: str, out: Path) -> dict[str, str]:
     states = fetch_states(url, location)
     try:
         with out.open("x", encoding="utf-8") as handle:
-            json.dump({"location": location, "states": states}, handle, ensure_ascii=False, indent=2)
+            json.dump({"location": location, "states": states}, handle, indent=2)
     except OSError as exc:
         raise StateError(f"상태 파일을 새로 만들지 못했다: {exc}") from None
     stopped = sorted(name for name, status in states.items() if status != "RUNNING")

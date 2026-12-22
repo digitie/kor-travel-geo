@@ -19,9 +19,8 @@ from kortravelgeo.core.source_reconcile import (
 from kortravelgeo.dto.admin import CacheMetrics, PgStatStatementSnapshot
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from collections.abc import Mapping
+    from datetime import datetime
 
     from kortravelgeo.dto.source import SourceCapacityUsage
 
