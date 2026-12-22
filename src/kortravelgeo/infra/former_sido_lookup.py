@@ -209,12 +209,17 @@ def _in_requested_region(response: GeocodeResponse, parts: AddrParts) -> bool:
     structure = response.refined.structure
     if structure is None or structure.level1 != parts.si:
         return False
+    # 지번 답의 level4L은 읍면이나 법정동, 도로명 답의 level3은 읍면이다. 행정동(level4A)은 같은
+    # 시군구의 다른 법정동과 이름이 겹칠 수 있어 보지 않는다. VWorld도 행정동 이름으로는 지번을
+    # 찾지 않는다.
+    emd = (structure.level3 if parts.is_road else structure.level4L) or ""
     if parts.emd is not None and parts.emd.endswith(("읍", "면")):
-        # 읍면은 지번 답의 level4L, 도로명 답의 level3에 온다. 면이 읍으로 바뀐 것(문막면 →
-        # 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과 가를 수 없어 받지 않는다.
-        eup_myeon = (structure.level3 if parts.is_road else structure.level4L) or ""
-        if not eup_myeon.endswith(("읍", "면")) or eup_myeon[:-1] != parts.emd[:-1]:
+        # 면이 읍으로 바뀐 것(문막면 → 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과
+        # 가를 수 없어 받지 않는다.
+        if not emd.endswith(("읍", "면")) or emd[:-1] != parts.emd[:-1]:
             return False
+    elif not parts.is_road and emd != parts.emd:
+        return False
     sgg = structure.level2
     if parts.sgg is None:
         return within_former_sido(parts.former_sido, sgg)

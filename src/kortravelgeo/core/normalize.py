@@ -346,7 +346,8 @@ def provider_address(parts: AddrParts) -> str | None:
 
     입력에는 동·호수, 사람 이름, 전화번호가 붙어 올 수 있어 원문을 보내지 않는다. 파싱한 행정구역과
     도로명·번호만으로 새로 만든다. 도로명 주소의 "…동"은 주소 요소가 아니고 이름("홍길동")일 수도
-    있어 읍·면만 넣는다. 지번은 시군구와 읍면동(리)이 모두 있어야 번지로 믿을 수 있다.
+    있어 읍·면만 넣는다. 지번은 시군구와 동, 또는 시군구와 읍·면·리가 모두 있어야 한다. 하나라도
+    없으면 같은 번지가 여러 곳일 수 있는데 외부 답은 그중 한 곳만 온다.
 
     옛 시도는 옛 공식 이름으로 보낸다. 시도를 옮긴 군위군만 옛 이름으로 찾지 못해 새 이름을 쓴다.
     """
@@ -364,7 +365,10 @@ def provider_address(parts: AddrParts) -> str | None:
     else:
         if parts.sgg is None and not parts.sido_without_sgg:
             return None
-        if (parts.emd is None and parts.li is None) or parts.mnnm > _MAX_LOT_MAIN:
+        if parts.emd is None or parts.mnnm > _MAX_LOT_MAIN:
+            return None
+        # 읍·면 없이 적은 리는 ``emd``에 온다.
+        if parts.li is None and parts.emd.endswith(("읍", "면", "리")):
             return None
         region += [parts.emd, parts.li]
         tail = ["산" if parts.mt else None, number]

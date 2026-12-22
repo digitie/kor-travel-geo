@@ -104,6 +104,7 @@ def _vworld_ok(
     level2: str = "순천시",
     *,
     eup_myeon: str = "낙안면",
+    admin_dong: str | None = None,
     li: str = "평촌리",
     lot: str = "100",
     code: str | None = None,
@@ -132,7 +133,7 @@ def _vworld_ok(
                             if code is None
                             else code
                         ),
-                        "level4A": eup_myeon,
+                        "level4A": admin_dong or eup_myeon,
                         "level4AC": "1215038000",
                         "level5": lot.removeprefix("산 "),
                         "detail": "",
@@ -500,6 +501,9 @@ async def test_external_api_error_does_not_carry_the_key() -> None:
         ("경북 군위군 군위읍 동부리 100 홍길동", "대구광역시 군위군 군위읍 동부리 100"),
         # 읍면동 없는 번호와 전화번호는 주소로 보지 않는다.
         ("전라남도 순천시 스타벅스 100", None),
+        # 읍·면이나 리가 빠지면 같은 번지가 여러 곳일 수 있다.
+        ("전라남도 순천시 평촌리 100", None),
+        ("전라남도 순천시 낙안면 100", None),
         ("전라남도 순천시 낙안면 010-1234-5678", None),
         ("전라남도 순천시 낙안면 01012345678", None),
         ("전라남도 순천시 중앙로 061-7491234", None),
@@ -618,6 +622,41 @@ async def test_vworld_road_answer_must_match_road_and_number(
     harness = _Harness(monkeypatch, lambda _request: answer)
     response = await harness.client.geocode(query="전라남도 순천시 낙안면 충민길 78-1")
     assert response.status == status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dong", "admin_dong", "status"),
+    [
+        ("풍향동", "풍향동", "OK"),
+        # 행정동 이름은 법정동과 달라도 된다.
+        ("풍향동", "중흥1동", "OK"),
+        ("두암동", "두암1동", "NOT_FOUND"),
+        # 다른 법정동의 행정동 이름이 입력과 같아도 다른 곳이다.
+        ("두암동", "풍향동", "NOT_FOUND"),
+    ],
+)
+async def test_vworld_lot_answer_must_match_the_legal_dong(
+    monkeypatch: pytest.MonkeyPatch, dong: str, admin_dong: str, status: str
+) -> None:
+    answer = _vworld_ok(
+        level2="북구", eup_myeon=dong, admin_dong=admin_dong, li="", lot="1"
+    )
+    harness = _Harness(monkeypatch, lambda _request: answer)
+    response = await harness.client.geocode(query="광주광역시 북구 풍향동 1")
+    assert response.status == status
+    assert len(harness.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("address", ["전라남도 순천시 평촌리 100", "전라남도 순천시 낙안면 100"])
+async def test_incomplete_lot_is_not_asked(
+    monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok(eup_myeon="별량면"))
+    response = await harness.client.geocode(query=address)
+    assert response.status == "NOT_FOUND"
+    assert harness.requests == []
 
 
 @pytest.mark.asyncio
