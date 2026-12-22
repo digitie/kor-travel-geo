@@ -1676,6 +1676,12 @@ class AsyncAddressClient:
             jobs=jobs,
         )
 
+    async def latest_available_backup_at(self) -> datetime | None:
+        """Start time of the newest usable backup, for the /metrics feed (T-337)."""
+        from .infra.backup_schedule import latest_available_backup_at
+
+        return await latest_available_backup_at(self._engine())
+
     async def scheduled_backup_status(
         self, *, now: datetime | None = None
     ) -> ScheduledBackupStatus:

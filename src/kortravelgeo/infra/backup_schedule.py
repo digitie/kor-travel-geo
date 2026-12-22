@@ -60,10 +60,13 @@ def decide_scheduled_backup(
     now: datetime,
     consecutive_failures: int = 0,
     last_failed_at: datetime | None = None,
+    pause_until: datetime | None = None,
+    pause_reason: str | None = None,
 ) -> ScheduledBackupStatus:
     """Pure policy: should a scheduled backup be enqueued at ``now``?
 
-    Order of precedence: disabled → in-progress → never-run (due) → interval elapsed, and
+    Order of precedence: disabled → in-progress → paused (until ``pause_until``, then it
+    resumes by itself — T-337) → never-run (due) → interval elapsed, and
     a due backup is held back (``backoff``) until ``scheduled_failure_backoff`` has passed
     since the latest of ``consecutive_failures`` failed attempts (T-328).
     ``next_due_at`` is ``last_scheduled_at + interval`` (``None`` if none has ever run), or
@@ -71,6 +74,7 @@ def decide_scheduled_backup(
     """
     interval = timedelta(hours=interval_hours)
     next_due_at = last_scheduled_at + interval if last_scheduled_at is not None else None
+    paused = pause_until is not None and now < pause_until
 
     def status(*, due: bool, reason: str) -> ScheduledBackupStatus:
         return ScheduledBackupStatus(
@@ -84,12 +88,17 @@ def decide_scheduled_backup(
             last_scheduled_at=last_scheduled_at,
             next_due_at=next_due_at,
             consecutive_failures=consecutive_failures,
+            paused_until=pause_until if paused else None,
+            pause_reason=pause_reason if paused else None,
         )
 
     if not enabled:
         return status(due=False, reason="disabled")
     if has_active_scheduled_job:
         return status(due=False, reason="in_progress")
+    if paused:
+        next_due_at = max(pause_until, next_due_at or pause_until)  # type: ignore[type-var]
+        return status(due=False, reason="paused")
     if last_scheduled_at is not None and now < next_due_at:  # type: ignore[operator]
         return status(due=False, reason="not_due")
     if consecutive_failures > 0 and last_failed_at is not None:
@@ -136,6 +145,28 @@ SELECT created_at
     if not isinstance(value, datetime):
         return None
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+async def latest_available_backup_at(engine: AsyncEngine) -> datetime | None:
+    """created_at of the newest backup whose archive can still be used (T-337).
+
+    Scheduled and manual backups both count. ``created_at`` is close to the ``pg_dump`` snapshot,
+    so its age is how much data a restore would lose. Expired/deleted archives are gone and do
+    not count.
+    """
+    async with engine.connect() as conn:
+        value = await conn.scalar(
+            text(
+                """
+SELECT max(created_at)
+  FROM ops.artifacts
+ WHERE artifact_type = :artifact_type
+   AND state = 'available'
+"""
+            ),
+            {"artifact_type": BACKUP_ARTIFACT_TYPE},
+        )
+    return value if isinstance(value, datetime) else None
 
 
 async def _scheduled_failures_since(
@@ -210,4 +241,6 @@ async def resolve_scheduled_backup_status(
         now=effective_now,
         consecutive_failures=failures,
         last_failed_at=last_failed_at,
+        pause_until=settings.backup_schedule_pause_until,
+        pause_reason=settings.backup_schedule_pause_reason,
     )

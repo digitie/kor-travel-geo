@@ -8,7 +8,14 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from kortravelcommon.origins import normalize_origin
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    AwareDatetime,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 LoadCodeAction = Literal["insert", "update", "delete"]
@@ -305,6 +312,10 @@ class Settings(BaseSettings):
     # a new backup is enqueued only once interval_hours has passed since the last scheduled run.
     backup_schedule_enabled: bool = False
     backup_schedule_interval_hours: float = Field(default=24.0, gt=0.0, le=8760.0)
+    # T-337: intended pause. Set both; run-due holds back until pause_until and then resumes by
+    # itself, and the stale-backup alert counts from pause_until. Leave the Dagster schedule on.
+    backup_schedule_pause_until: AwareDatetime | None = None
+    backup_schedule_pause_reason: str | None = Field(default=None, max_length=200)
     # T-234: restore hard-fails on PG major / PostGIS major.minor mismatch unless set.
     restore_allow_version_mismatch: bool = False
     # T-235: cleanup of a partially-filled new_database target on cancel/fail.
@@ -374,6 +385,14 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, value: object) -> str:
         return str(value).upper()
+
+    @field_validator(
+        "backup_schedule_pause_until", "backup_schedule_pause_reason", mode="before"
+    )
+    @classmethod
+    def blank_backup_pause_is_unset(cls, value: object) -> object:
+        # compose passes unset variables as "".
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("backup_allowed_dirs", "backup_copy_targets", mode="before")
     @classmethod
@@ -458,6 +477,17 @@ class Settings(BaseSettings):
         else:
             parts = [str(value)]
         return tuple(_canonical_origin(part.strip()) for part in parts if part.strip())
+
+    @model_validator(mode="after")
+    def require_backup_pause_reason_and_end(self) -> Settings:
+        if (self.backup_schedule_pause_until is None) != (
+            self.backup_schedule_pause_reason is None
+        ):
+            raise ValueError(
+                "KTG_BACKUP_SCHEDULE_PAUSE_UNTIL and KTG_BACKUP_SCHEDULE_PAUSE_REASON "
+                "must be set together"
+            )
+        return self
 
     @model_validator(mode="after")
     def require_ops_pool_room(self) -> Settings:

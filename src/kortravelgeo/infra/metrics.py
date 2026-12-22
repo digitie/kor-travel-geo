@@ -19,6 +19,8 @@ from kortravelgeo.core.source_reconcile import (
 from kortravelgeo.dto.admin import CacheMetrics, PgStatStatementSnapshot
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from collections.abc import Mapping
 
     from kortravelgeo.dto.source import SourceCapacityUsage
@@ -279,6 +281,19 @@ DB_METRICS_REFRESH_LAST_SUCCESS = _gauge(
     "ktg_metrics_db_refresh_last_success_timestamp_seconds",
     "Unix time of the last successful DB-backed /metrics gauge refresh by source.",
     ("source",),
+)
+# T-337: a stopped backup schedule produces no failed run, so nothing else reports the gap.
+BACKUP_LATEST_AVAILABLE = _gauge(
+    "ktg_backup_latest_available_timestamp_seconds",
+    "Unix start time of the newest usable database backup (0 if there is none).",
+)
+BACKUP_SCHEDULE_INTERVAL = _gauge(
+    "ktg_backup_schedule_interval_seconds",
+    "Expected interval between scheduled database backups (0 if scheduled backups are disabled).",
+)
+BACKUP_PAUSED_UNTIL = _gauge(
+    "ktg_backup_schedule_paused_until_timestamp_seconds",
+    "Unix time an intended pause of scheduled database backups ends (0 if none is configured).",
 )
 PG_STAT_STATEMENTS_TOTAL_EXEC_MS = _gauge(
     "ktg_pg_stat_statements_total_exec_time_ms",
@@ -558,6 +573,19 @@ def refresh_admin_metrics(
     CACHE_EXPIRED.set(cache.expired)
     for kind, state, count in load_jobs:
         LOAD_JOBS.labels(kind=kind, state=state).set(count)
+
+
+def refresh_backup_metrics(
+    *,
+    latest_available_at: datetime | None,
+    schedule_enabled: bool,
+    interval_hours: float,
+    paused_until: datetime | None = None,
+) -> None:
+    """Set the backup age inputs of the ``GeoBackupStale`` alert (T-337)."""
+    BACKUP_LATEST_AVAILABLE.set(latest_available_at.timestamp() if latest_available_at else 0.0)
+    BACKUP_SCHEDULE_INTERVAL.set(interval_hours * 3600 if schedule_enabled else 0.0)
+    BACKUP_PAUSED_UNTIL.set(paused_until.timestamp() if paused_until else 0.0)
 
 
 def refresh_pg_stat_statement_metrics(rows: list[PgStatStatementSnapshot]) -> None:

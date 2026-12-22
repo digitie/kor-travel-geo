@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 
 from kortravelgeo.infra.backup_schedule import (
     SCHEDULED_RETENTION_CLASS,
@@ -173,3 +174,54 @@ def test_not_due_wins_over_backoff_inside_the_interval() -> None:
         last_failed_at=_NOW - timedelta(minutes=1),
     )
     assert status.reason == "not_due"
+
+
+def test_intended_pause_holds_a_due_backup_and_ends_by_itself() -> None:
+    until = _NOW + timedelta(days=3)
+    overdue: dict[str, object] = {
+        "last_scheduled_at": _NOW - timedelta(days=5),
+        "pause_until": until,
+        "pause_reason": "disk replacement",
+    }
+    paused = _decide(**overdue)
+    assert (paused.due, paused.reason) == (False, "paused")
+    assert paused.next_due_at == until
+    assert (paused.paused_until, paused.pause_reason) == (until, "disk replacement")
+
+    resumed = _decide(**overdue, now=until)
+    assert (resumed.due, resumed.reason) == (True, "due")
+    assert (resumed.paused_until, resumed.pause_reason) == (None, None)
+
+
+def test_pause_does_not_pull_the_next_backup_forward() -> None:
+    status = _decide(
+        last_scheduled_at=_NOW - timedelta(hours=1), pause_until=_NOW + timedelta(hours=2)
+    )
+    assert status.reason == "paused"
+    assert status.next_due_at == _NOW + timedelta(hours=23)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"backup_schedule_pause_until": "2026-07-01T00:00:00+09:00"},
+        {"backup_schedule_pause_reason": "disk replacement"},
+        {
+            "backup_schedule_pause_until": "2026-07-01T00:00:00",
+            "backup_schedule_pause_reason": "no time zone",
+        },
+    ],
+)
+def test_pause_needs_a_reason_and_an_end_with_time_zone(given: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **given)  # type: ignore[arg-type]
+
+
+def test_blank_pause_settings_mean_no_pause() -> None:
+    settings = Settings(
+        _env_file=None,
+        backup_schedule_pause_until="",  # type: ignore[arg-type]
+        backup_schedule_pause_reason=" ",
+    )
+    assert settings.backup_schedule_pause_until is None
+    assert settings.backup_schedule_pause_reason is None

@@ -67,6 +67,7 @@ from kortravelgeo.infra.metrics import (
     record_db_metrics_refresh_error,
     record_db_metrics_refresh_success,
     refresh_admin_metrics,
+    refresh_backup_metrics,
     refresh_db_pool_metrics,
     refresh_ops_pool_metrics,
     refresh_pg_stat_statement_metrics,
@@ -835,9 +836,18 @@ async def _refresh_db_metrics_once(
         )
         refresh_pg_stat_statement_metrics(rows)
 
+    async def backup() -> None:
+        refresh_backup_metrics(
+            latest_available_at=await client.latest_available_backup_at(),
+            schedule_enabled=settings.backup_schedule_enabled,
+            interval_hours=settings.backup_schedule_interval_hours,
+            paused_until=settings.backup_schedule_pause_until,
+        )
+
     sources: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
         ("cache_load_jobs", cache_load_jobs),
         ("source_registry", source_registry),
+        ("backup", backup),
         ("pg_stat_statements", pg_stat_statements),
     )
     for source, refresh in sources:

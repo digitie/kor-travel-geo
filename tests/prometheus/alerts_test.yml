@@ -237,3 +237,113 @@ tests:
       - eval_time: 22m
         alertname: GeoApi5xxRatio
         exp_alerts: []
+
+  # 백업 나이: 간격(24시간)의 2배까지는 조용하고, 넘어서 15분이 지나면 운다. 새 백업이 생기면 풀린다(52시간 = 187200초).
+  - interval: 5m
+    input_series:
+      - series: 'ktg_backup_latest_available_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '3600x623 187200x100'
+      - series: 'ktg_backup_schedule_interval_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '86400x723'
+      - series: 'ktg_backup_schedule_paused_until_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '0x723'
+    alert_rule_test:
+      - eval_time: 48h
+        alertname: GeoBackupStale
+        exp_alerts: []
+      - eval_time: 49h5m
+        alertname: GeoBackupStale
+        exp_alerts: []
+      - eval_time: 50h
+        alertname: GeoBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kor-travel-geo-api
+              instance: geo-api
+              host: odroid
+            exp_annotations:
+              summary: "Geo DB 백업이 오래됨"
+              description: >-
+                사용할 수 있는 마지막 백업(또는 예정한 정지가 끝난 시각)이 정해 둔 간격의 2배보다 오래됐다. 백업이 하나도 없을 때도 운다.
+                확인: (1) Dagster `scheduled_backup` 일정이 켜져 있는지, (2) 최근 `db_backup` 실행 결과,
+                (3) `GET /v1/admin/backups/scheduled/status`의 `reason`.
+                절차는 docs/runbooks/backup-schedule.md.
+      - eval_time: 53h
+        alertname: GeoBackupStale
+        exp_alerts: []
+
+  # 쓸 수 있는 백업이 하나도 없으면(0) 운다.
+  - interval: 5m
+    input_series:
+      - series: 'ktg_backup_latest_available_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '0x700'
+      - series: 'ktg_backup_schedule_interval_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '86400x700'
+      - series: 'ktg_backup_schedule_paused_until_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '0x700'
+    alert_rule_test:
+      - eval_time: 47h
+        alertname: GeoBackupStale
+        exp_alerts: []
+      - eval_time: 49h
+        alertname: GeoBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kor-travel-geo-api
+              instance: geo-api
+              host: odroid
+            exp_annotations:
+              summary: "Geo DB 백업이 오래됨"
+              description: >-
+                사용할 수 있는 마지막 백업(또는 예정한 정지가 끝난 시각)이 정해 둔 간격의 2배보다 오래됐다. 백업이 하나도 없을 때도 운다.
+                확인: (1) Dagster `scheduled_backup` 일정이 켜져 있는지, (2) 최근 `db_backup` 실행 결과,
+                (3) `GET /v1/admin/backups/scheduled/status`의 `reason`.
+                절차는 docs/runbooks/backup-schedule.md.
+
+  # 정기 백업을 끈 환경은 울지 않는다.
+  - interval: 5m
+    input_series:
+      - series: 'ktg_backup_latest_available_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '0x700'
+      - series: 'ktg_backup_schedule_interval_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '0x700'
+      - series: 'ktg_backup_schedule_paused_until_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '0x700'
+    alert_rule_test:
+      - eval_time: 55h
+        alertname: GeoBackupStale
+        exp_alerts: []
+
+  # 의도한 정지(72시간 = 259200초까지): 정지 중에는 조용하고, 끝난 뒤 간격의 2배가 지나도 새 백업이 없으면 운다.
+  - interval: 5m
+    input_series:
+      - series: 'ktg_backup_latest_available_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '3600x1500'
+      - series: 'ktg_backup_schedule_interval_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '86400x1500'
+      - series: 'ktg_backup_schedule_paused_until_timestamp_seconds{job="kor-travel-geo-api",instance="geo-api",host="odroid"}'
+        values: '259200x1500'
+    alert_rule_test:
+      - eval_time: 71h
+        alertname: GeoBackupStale
+        exp_alerts: []
+      - eval_time: 119h
+        alertname: GeoBackupStale
+        exp_alerts: []
+      - eval_time: 121h
+        alertname: GeoBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kor-travel-geo-api
+              instance: geo-api
+              host: odroid
+            exp_annotations:
+              summary: "Geo DB 백업이 오래됨"
+              description: >-
+                사용할 수 있는 마지막 백업(또는 예정한 정지가 끝난 시각)이 정해 둔 간격의 2배보다 오래됐다. 백업이 하나도 없을 때도 운다.
+                확인: (1) Dagster `scheduled_backup` 일정이 켜져 있는지, (2) 최근 `db_backup` 실행 결과,
+                (3) `GET /v1/admin/backups/scheduled/status`의 `reason`.
+                절차는 docs/runbooks/backup-schedule.md.
