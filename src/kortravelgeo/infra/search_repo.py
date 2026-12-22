@@ -157,8 +157,9 @@ SELECT *, count(*) OVER () AS total
 #
 # - 대표점(ST_PointOnSurface + ST_Transform)은 페이지에 남은 행에만 계산한다(LIMIT 뒤 LATERAL).
 # - 행정구역 전체 이름의 공백 제거(regexp_replace)는 행마다 한 번만 한다(``normalized``).
-# - 길이 하한으로 regexp 전에 거른다. 네 점수 조건은 모두 ``query_nrm``이 공백 뺀 title의 부분
-#   문자열(또는 그 LIKE 패턴)일 때만 참이고, 공백 제거는 길이를 줄이기만 하므로
+# - 길이 하한으로 regexp 전에 거른다. 시도의 줄임말은 이름보다 길지 않고, 나머지 맞는 조건은 모두
+#   ``query_nrm``이 공백 뺀 title의 부분 문자열(또는 그 LIKE 패턴)일 때만 참이다. 공백 제거는 길이를
+#   줄이기만 하므로
 #   ``char_length(title) >= (query_nrm 길이 - '%' 수 - '\' 수)``는 일치의 필요조건이다.
 #   '%'는 빈 문자열과도, '\'는 escape로 다음 글자와 묶여 한 글자로 맞을 수 있어 둘 다 뺀다.
 #   전체 주소 입력(``... 올림픽로 123``)은 어떤 행정구역 이름보다 길어 여기서 거의 다 빠진다.
@@ -174,7 +175,7 @@ SELECT *, count(*) OVER () AS total
 #
 # ``ambiguous``는 가장 잘 맞은 구역이 둘 이상이고 하나가 나머지를 품지 않는다는 판정이다. 페이지로
 # 자르기 전에 하므로 limit이나 정렬 규칙에 따라 바뀌지 않는다. "안동"처럼 동 이름이면서 접미사만 뺀
-# 시군구 이름이면 어느 쪽인지 알 수 없어 함께 본다.
+# 시군구 이름이면 어느 쪽인지 알 수 없어 함께 보고, 시군구를 먼저 준다. 점수는 그대로다.
 _DISTRICT_SEARCH_SQL = text(
     """
 WITH query_input AS MATERIALIZED (
@@ -364,10 +365,16 @@ verdict AS (
     FROM peers p
     CROSS JOIN (SELECT code FROM peers ORDER BY char_length(code), code LIMIT 1) widest
 ),
+ordered AS (
+  SELECT r.*,
+         CASE WHEN b.match_rank = 2 AND r.match_rank = 5 THEN 0 ELSE r.match_rank END AS match_order
+    FROM ranked r
+    CROSS JOIN best b
+),
 page AS (
   SELECT r.*, count(*) OVER () AS total
-    FROM ranked r
-   ORDER BY r.match_rank, char_length(r.code), r.title, r.code
+    FROM ordered r
+   ORDER BY r.match_order, char_length(r.code), r.title, r.code
    LIMIT :limit OFFSET :offset
 )
 SELECT p.code, p.title, p.si_nm, p.sgg_nm, p.emd_nm, p.li_nm, p.region_code,
@@ -392,7 +399,7 @@ SELECT p.code, p.title, p.si_nm, p.sgg_nm, p.emd_nm, p.li_nm, p.region_code,
       ) g
      LIMIT 1
   ) pt ON true
- ORDER BY p.match_rank, char_length(p.code), p.title, p.code
+ ORDER BY p.match_order, char_length(p.code), p.title, p.code
 """
 )
 
