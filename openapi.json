@@ -4530,7 +4530,7 @@
       },
       "GeocodeAlternative": {
         "additionalProperties": false,
-        "description": "지번 조회가 하나로 정하지 못했을 때의 다른 후보.",
+        "description": "입력에 맞는 구역이 둘 이상일 때의 다른 후보.",
         "properties": {
           "bd_mgt_sn": {
             "anyOf": [
@@ -4695,7 +4695,7 @@
                 "type": "null"
               }
             ],
-            "description": "지번 조회에서 행정구역을 맞춘 방법. ambiguous이면 같은 이름의 법정동이 둘 이상이라 답을 하나로 정할 수 없다. 이때 나머지 후보는 alternatives에 있다.",
+            "description": "입력한 행정구역을 맞춘 방법. ambiguous이면 입력에 맞는 구역이 둘 이상이라 답을 하나로 정할 수 없다. 로컬에서 찾은 나머지 후보는 alternatives에 있다. 외부 답(api_vworld, api_juso)은 후보 하나만 오므로 alternatives가 없어도 ambiguous일 수 있다.",
             "title": "Region Match"
           },
           "rncode_full": {
@@ -5055,7 +5055,7 @@
         "properties": {
           "ambiguous": {
             "default": false,
-            "description": "지번이나 행정구역 이름만으로 위치를 하나로 정할 수 없으면 true. 첫 후보를 정답으로 쓰지 말고 상위 행정구역을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 confidence는 0.5를 넘지 않는다.",
+            "description": "입력한 주소나 행정구역 이름만으로 위치를 하나로 정할 수 없으면 true. 첫 후보를 정답으로 쓰지 말고 상위 행정구역을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 confidence는 0.5를 넘지 않는다. 시도나 시군구가 없는 주소의 외부 답은 후보가 하나여도 true일 수 있다.",
             "title": "Ambiguous",
             "type": "boolean"
           },

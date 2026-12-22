@@ -217,9 +217,10 @@ class GeocodeV2Response(FrozenModel):
     ambiguous: bool = Field(
         default=False,
         description=(
-            "지번이나 행정구역 이름만으로 위치를 하나로 정할 수 없으면 true. 첫 후보를 정답으로 "
-            "쓰지 말고 상위 행정구역을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 "
-            "confidence는 0.5를 넘지 않는다."
+            "입력한 주소나 행정구역 이름만으로 위치를 하나로 정할 수 없으면 true. 첫 후보를 "
+            "정답으로 쓰지 말고 상위 행정구역을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 "
+            "confidence는 0.5를 넘지 않는다. 시도나 시군구가 없는 주소의 외부 답은 후보가 하나여도 "
+            "true일 수 있다."
         ),
     )
     external_lookup: ExternalLookupV2 | None = None
