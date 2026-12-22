@@ -9,7 +9,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql.elements import TextClause
 
-from kortravelgeo.core.former_dongs import FormerDong, Region, former_dongs, former_sgg_areas
+from kortravelgeo.core.former_dongs import (
+    FormerDong,
+    Region,
+    former_dongs,
+    former_sgg_areas,
+    former_sgg_codes,
+)
 from kortravelgeo.core.normalize import AddrParts, former_sido_sgg
 from kortravelgeo.core.protocols import AddressLookup, SppnAreaLookup
 from kortravelgeo.dto.common import Point
@@ -641,21 +647,16 @@ class GeocodeRepository:
             emd, li = _jibun_region_names(parts)
         async with self.engine.connect() as conn:
             rows = await conn.execute(_NAMED_AREAS, _named_area_params(parts, emd=emd, li=li))
-            # 읍면동 코드(8자리)는 리가 없는 동의 법정동코드와 같은 모양으로 맞춘다.
-            areas = {code + "00" if len(code) == 8 else code for code in rows.scalars()}
-        if not areas or parts.si is None:
+            codes = list(rows.scalars())
+        if not codes or parts.si is None:
             asked = _asked_region(parts, emd=emd, li=li)
-            if not parts.is_road:
-                rows_former = former_dongs(asked, former_sido=parts.former_sido)
-                areas |= {row.code for row in rows_former}
-            elif emd is None:
-                areas |= {
-                    f"{area.si} {area.sgg}"
-                    for area in former_sgg_areas(asked, former_sido=parts.former_sido)
-                }
+            if parts.is_road and emd is None:
+                codes += former_sgg_codes(asked, former_sido=parts.former_sido)
             else:
-                rows_former = former_dongs(asked, former_sido=parts.former_sido)
-                areas |= {row.code[:5] for row in rows_former}
+                codes += [r.code for r in former_dongs(asked, former_sido=parts.former_sido)]
+        # 옛 이름과 지금 이름이 같은 구역을 가리킬 수 있다. 도로명은 시군구(5자리), 지번은 법정동
+        # (10자리)으로 맞춰 센다. 경계 표의 읍면동 코드(8자리)는 리가 없는 동이다.
+        areas = {code[:5] if parts.is_road else code.ljust(10, "0") for code in codes}
         if not areas:
             return "none"
         return "one" if len(areas) == 1 else "many"

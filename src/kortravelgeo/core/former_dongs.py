@@ -98,8 +98,18 @@ def former_sgg_areas(asked: Region, *, former_sido: str | None = None) -> tuple[
 
     옛 읍·면을 함께 적었으면 그 읍·면이 옮겨 간 곳만 준다.
     """
+    rows = _rows_of_former_sgg(asked, former_sido)
+    return tuple(dict.fromkeys(Region(row.now.si, row.now.sgg, None, None) for row in rows))
+
+
+def former_sgg_codes(asked: Region, *, former_sido: str | None = None) -> tuple[str, ...]:
+    """``former_sgg_areas``와 같은 곳의 시군구 코드(5자리)."""
+    return tuple(dict.fromkeys(row.code[:5] for row in _rows_of_former_sgg(asked, former_sido)))
+
+
+def _rows_of_former_sgg(asked: Region, former_sido: str | None) -> list[FormerDong]:
     if asked.sgg is None:
-        return ()
+        return []
     rows = [
         row
         for row in _index().by_sgg.get(asked.sgg, ())
@@ -109,7 +119,7 @@ def former_sgg_areas(asked: Region, *, former_sido: str | None = None) -> tuple[
     ]
     if asked.emd is not None and asked.emd.endswith(_EUP_MYEON):
         rows = [row for row in rows if asked.emd in (row.old.emd, row.now.emd)]
-    return tuple(dict.fromkeys(Region(row.now.si, row.now.sgg, None, None) for row in rows))
+    return rows
 
 
 def is_same_legal_dong(asked: Region, answered: Region) -> bool:
