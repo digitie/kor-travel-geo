@@ -113,7 +113,7 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
   DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
-- [ ] **T-337** — 시군구를 적지 않은 도로명 주소의 첫 답 (규모 S, #729 후속). `infra/geocode_repo.py::_LOOKUP_ROAD`는 `중앙로 1`이나
+- [ ] **T-339** — 시군구를 적지 않은 도로명 주소의 첫 답 (규모 S, #729 후속). `infra/geocode_repo.py::_LOOKUP_ROAD`는 `중앙로 1`이나
   `충청북도 중앙로 1`처럼 시군구가 없는 주소에 같은 주소 가운데 하나를 신뢰도 1.0으로 준다. 지번은 이미 모호하다고 알린다.
   - 수용 기준: 같은 주소가 다른 시군구에도 있으면 `ambiguous`로 알리고 후보를 준다. 한 곳뿐이면 지금과 같다.
 
