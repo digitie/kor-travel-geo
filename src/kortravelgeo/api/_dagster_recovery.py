@@ -17,13 +17,14 @@ split-brain the boundary doc forbids ("한쪽만 취소된 상태를 만들지 �
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 
 import httpx
 
 from kortravelgeo.api._dagster_client import (
     DagsterTerminateError,
     DagsterUrlConfigurationError,
-    fetch_run_state,
+    fetch_run_states,
     terminate_run,
 )
 from kortravelgeo.core.job_recovery import (
@@ -44,29 +45,23 @@ _CANCEL_BEST_EFFORT_ERRORS = (
 
 
 def dagster_liveness_probe(settings: Settings) -> RunLivenessProbe:
-    """Build the real :class:`RunLivenessProbe` bound to ``settings`` (GraphQL run status).
+    """Build the real :class:`RunLivenessProbe` bound to ``settings`` (GraphQL run statuses).
 
-    ``orchestrator_run_id is None`` → ``MISSING`` (never launched / lost id). A reachable
-    Dagster maps the run status onto :class:`OrchestratorRunState`. A Dagster *outage*
-    (transport/URL-config error) returns ``UNKNOWN`` so a monitoring blip never kills a
-    healthy job, including after lease expiration.
+    A reachable Dagster maps each run status onto :class:`OrchestratorRunState`. A Dagster
+    *outage* (transport/URL-config error) returns ``UNKNOWN`` for every run so a monitoring
+    blip never kills a healthy job, including after lease expiration.
     """
 
-    async def probe(
-        *,
-        orchestrator_run_id: str | None,
-        lease_valid: bool,
-    ) -> OrchestratorRunState:
-        if orchestrator_run_id is None:
-            return OrchestratorRunState.MISSING
+    async def probe(*, run_ids: Sequence[str]) -> Mapping[str, OrchestratorRunState]:
         try:
-            return await fetch_run_state(settings, run_id=orchestrator_run_id)
-        except _PROBE_DEGRADED_ERRORS:
+            return await fetch_run_states(settings, run_ids=run_ids)
+        except _PROBE_DEGRADED_ERRORS as exc:
             logger.warning(
-                "Dagster 실행 %s 상태 조회 실패; lease 만료와 무관하게 회수를 보류",
-                orchestrator_run_id,
+                "Dagster 실행 %d건 상태 조회 실패(%s); lease 만료와 무관하게 회수를 보류",
+                len(run_ids),
+                type(exc).__name__,
             )
-            return OrchestratorRunState.UNKNOWN
+            return dict.fromkeys(run_ids, OrchestratorRunState.UNKNOWN)
 
     return probe
 

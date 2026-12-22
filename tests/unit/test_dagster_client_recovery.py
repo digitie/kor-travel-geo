@@ -1,4 +1,4 @@
-"""T-290k §2g/§2h Dagster client recovery calls: terminate_run + fetch_run_state (mock httpx)."""
+"""T-290k §2g/§2h Dagster client recovery calls: terminate_run + fetch_run_states (mock httpx)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 from kortravelgeo.api._dagster_client import (
     DagsterTerminateError,
-    fetch_run_state,
+    fetch_run_states,
     terminate_run,
 )
 from kortravelgeo.core.job_recovery import OrchestratorRunState
@@ -54,20 +54,39 @@ def _settings() -> Settings:
         ("SOME_NEW_STATUS", OrchestratorRunState.UNKNOWN),
     ],
 )
-async def test_fetch_run_state_maps_status(
+async def test_fetch_run_states_maps_status(
     status: str, expected: OrchestratorRunState
 ) -> None:
-    client = _FakeClient({"data": {"runOrError": {"__typename": "Run", "status": status}}})
-    result = await fetch_run_state(_settings(), run_id="r1", http_client=client)  # type: ignore[arg-type]
-    assert result is expected
-    assert client.calls[0]["json"]["variables"] == {"runId": "r1"}
+    client = _FakeClient(
+        {
+            "data": {
+                "runsOrError": {
+                    "__typename": "Runs",
+                    "results": [{"runId": "r1", "status": status}],
+                }
+            }
+        }
+    )
+    result = await fetch_run_states(_settings(), run_ids=["r1"], http_client=client)  # type: ignore[arg-type]
+    assert result == {"r1": expected}
+    assert client.calls[0]["json"]["variables"] == {"filter": {"runIds": ["r1"]}, "limit": 1}
 
 
 @pytest.mark.asyncio
-async def test_fetch_run_state_missing_run_returns_missing() -> None:
-    payload = {"data": {"runOrError": {"__typename": "RunNotFoundError", "message": "gone"}}}
-    result = await fetch_run_state(_settings(), run_id="r1", http_client=_FakeClient(payload))  # type: ignore[arg-type]
-    assert result is OrchestratorRunState.MISSING
+async def test_fetch_run_states_asks_once_and_absent_run_is_missing() -> None:
+    client = _FakeClient(
+        {
+            "data": {
+                "runsOrError": {
+                    "__typename": "Runs",
+                    "results": [{"runId": "r2", "status": "FAILURE"}],
+                }
+            }
+        }
+    )
+    result = await fetch_run_states(_settings(), run_ids=["r1", "r2"], http_client=client)  # type: ignore[arg-type]
+    assert result == {"r1": OrchestratorRunState.MISSING, "r2": OrchestratorRunState.FAILED}
+    assert len(client.calls) == 1
 
 
 _RUN_ID = "0b5f6c1e-3c1d-4c62-9b1a-6f1f4f0e2a11"
