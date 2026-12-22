@@ -18,9 +18,17 @@ node -e 'require("node:http").createServer((_, res) => {
   res.end(JSON.stringify({detail:"offline shell test"}));
 }).listen(19506, "127.0.0.1")' &
 api=$!
-node_modules/.bin/next start -H 127.0.0.1 -p 19505 &
+# 배포 이미지와 같은 파일로 띄운다(Dockerfile의 runner 단계와 같은 배치).
+# 저장소 밖에서 띄운다. 안에서 띄우면 빠진 모듈을 위쪽 node_modules에서 찾아 시험이 통과한다.
+app=$(mktemp -d)
+cp -a .next/standalone/. "$app"
+cp -a .next/static "$app/.next/static"
+for name in typescript eslint vite vitest playwright-core react-doctor @playwright @img; do
+  if [ -e "$app/node_modules/$name" ]; then echo "이미지에 담지 않을 파일: $name" >&2; exit 1; fi
+done
+(cd "$app" && HOSTNAME=127.0.0.1 PORT=19505 exec node server.js) &
 server=$!
-trap 'kill "$server" "$api" 2>/dev/null || true' EXIT
+trap 'kill "$server" "$api" 2>/dev/null || true; rm -rf "$app"' EXIT
 curl --retry 10 --retry-connrefused --retry-delay 1 -sS -o /dev/null "$PLAYWRIGHT_BASE_URL/login"
 kill -0 "$server" "$api"
 node_modules/.bin/playwright test tests/e2e/admin-shell.spec.ts tests/e2e/ops-logs.spec.ts tests/e2e/ops-calls.spec.ts tests/e2e/settings-vworld.spec.ts --retries=0
