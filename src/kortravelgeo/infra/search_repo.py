@@ -7,12 +7,20 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from kortravelgeo.core.normalize import compact, modernize_sido, normalize_spaces, parse_address
+from kortravelgeo.core.normalize import (
+    compact,
+    is_shared_sido_name,
+    modernize_sido,
+    normalize_spaces,
+    parse_address,
+    whole_sido,
+)
 from kortravelgeo.core.protocols import SearchLookup
 from kortravelgeo.dto.region import RegionHint, region_params
 from kortravelgeo.exceptions import InvalidAddressError
 
 from ._rows import map_region_search, map_search
+from .sql import PLAN_PER_CALL_SQL
 
 _SEARCH_ROAD_ADDRESS_SQL = text(
     """
@@ -158,6 +166,15 @@ SELECT *, count(*) OVER () AS total
 #   상위 구역 이름에 검색어 전체가 들어 있거나(``whole_*``), 검색어의 마지막 글자가 그 행의 이름에
 #   있다. LIKE 특수문자(``%``·``_``·``\``)가 든 검색어는 거르지 않는다. 번지로 끝나는 주소는 여기서
 #   거의 다 빠진다.
+#
+# 맞은 정도(``match_rank``)는 이름이 통째로 맞는 것을 부분 일치보다 위에 둔다. 순서는 1 전체 이름,
+# 2 그 구역의 이름, 3 낱말 경계에서 시작하는 뒤끝, 4 시도의 줄임말, 5 접미사만 뺀 시군구("강남";
+# 일반구가 있는 시는 시 이름과 구 이름 각각), 6 접미사만 뺀 읍면동·리, 7 부분 일치다. 4~7의 점수는
+# 모두 0.85다. "광주"는 옛 광역시와 경기도 광주시가 모두 맞아 시도도 5로 둔다.
+#
+# ``ambiguous``는 가장 잘 맞은 구역이 둘 이상이고 하나가 나머지를 품지 않는다는 판정이다. 페이지로
+# 자르기 전에 하므로 limit이나 정렬 규칙에 따라 바뀌지 않는다. "안동"처럼 동 이름이면서 접미사만 뺀
+# 시군구 이름이면 어느 쪽인지 알 수 없어 함께 본다.
 _DISTRICT_SEARCH_SQL = text(
     """
 WITH query_input AS MATERIALIZED (
@@ -296,31 +313,67 @@ normalized AS MATERIALIZED (
     CROSS JOIN query_input q
    WHERE char_length(d.title) >= q.min_title_len
 ),
-ranked AS (
+matched AS MATERIALIZED (
   SELECT n.*,
          CASE
-           WHEN n.title_nrm = q.query_nrm THEN 1.0
+           WHEN n.title_nrm = q.query_nrm THEN 1
            WHEN regexp_replace(
              coalesce(n.li_nm, n.emd_nm, n.sgg_nm, n.si_nm),
              '\\s+', '', 'g'
-           ) = q.query_nrm THEN 0.98
-           WHEN right(n.title_nrm, char_length(q.query_nrm)) = q.query_nrm THEN 0.95
-           WHEN n.title_nrm LIKE '%' || q.query_nrm || '%' THEN 0.85
-           ELSE 0.0
-         END AS score
+           ) = q.query_nrm THEN 2
+           WHEN right(n.title_nrm, char_length(q.query_nrm)) = q.query_nrm
+            AND EXISTS (
+              SELECT 1
+                FROM generate_series(1, char_length(n.title)) AS i
+               WHERE substr(n.title, i, 1) = ' '
+                 AND regexp_replace(substr(n.title, i), '\\s+', '', 'g') = q.query_nrm
+            ) THEN 3
+           WHEN n.level = 1 AND n.title = CAST(:whole_sido AS text)
+             THEN CASE WHEN CAST(:shared_sido_name AS boolean) THEN 5 ELSE 4 END
+           WHEN n.level = 2 AND q.query_nrm IN (
+             left(split_part(n.sgg_nm, ' ', 1), -1),
+             split_part(n.sgg_nm, ' ', 1),
+             left(split_part(n.sgg_nm, ' ', 2), -1)
+           ) THEN 5
+           WHEN n.level >= 3
+            AND left(coalesce(n.li_nm, n.emd_nm), -1) = q.query_nrm
+            AND right(n.title_nrm, 1) IN ('읍', '면', '동', '가', '리') THEN 6
+           WHEN n.title_nrm LIKE '%' || q.query_nrm || '%' THEN 7
+         END AS match_rank
     FROM normalized n
     CROSS JOIN query_input q
+),
+ranked AS (
+  SELECT m.*,
+         CASE m.match_rank WHEN 1 THEN 1.0 WHEN 2 THEN 0.98 WHEN 3 THEN 0.95 ELSE 0.85 END AS score
+    FROM matched m
+   WHERE m.match_rank IS NOT NULL
+),
+best AS (
+  SELECT min(match_rank) AS match_rank FROM ranked
+),
+peers AS (
+  SELECT r.code
+    FROM ranked r
+    CROSS JOIN best b
+   WHERE r.match_rank = b.match_rank
+      OR (b.match_rank = 2 AND r.match_rank = 5)
+),
+verdict AS (
+  SELECT NOT bool_and(starts_with(p.code, widest.code)) AS ambiguous
+    FROM peers p
+    CROSS JOIN (SELECT code FROM peers ORDER BY char_length(code), code LIMIT 1) widest
 ),
 page AS (
   SELECT r.*, count(*) OVER () AS total
     FROM ranked r
-   WHERE r.score > 0
-   ORDER BY r.score DESC, char_length(r.code), r.title
+   ORDER BY r.match_rank, char_length(r.code), r.title, r.code
    LIMIT :limit OFFSET :offset
 )
 SELECT p.code, p.title, p.si_nm, p.sgg_nm, p.emd_nm, p.li_nm, p.region_code,
-       pt.lon, pt.lat, p.score, p.total
+       pt.lon, pt.lat, p.score, p.total, v.ambiguous
   FROM page p
+  CROSS JOIN verdict v
   LEFT JOIN LATERAL (
     SELECT CASE WHEN ST_IsEmpty(g.geom) THEN NULL
                 ELSE ST_X(ST_Transform(ST_PointOnSurface(g.geom), 4326))
@@ -339,7 +392,7 @@ SELECT p.code, p.title, p.si_nm, p.sgg_nm, p.emd_nm, p.li_nm, p.region_code,
       ) g
      LIMIT 1
   ) pt ON true
- ORDER BY p.score DESC, char_length(p.code), p.title
+ ORDER BY p.match_rank, char_length(p.code), p.title, p.code
 """
 )
 
@@ -376,10 +429,10 @@ class SearchRepository:
             **hint_params,
         }
         if search_type == "district":
+            params["whole_sido"] = whole_sido(query)
+            params["shared_sido_name"] = is_shared_sido_name(query)
             async with self.engine.begin() as conn:
-                # 행정구역 표를 모두 훑어 추정 비용이 jit_above_cost를 살짝 넘지만, JIT 컴파일이
-                # 실행보다 비싸다(운영 실측 warm 0.53초 중 0.29초, cold 2.7초). T-311.
-                await conn.execute(text("SET LOCAL jit = off"))
+                await conn.execute(text(PLAN_PER_CALL_SQL))
                 rows = (
                     await conn.execute(
                         _DISTRICT_SEARCH_SQL,

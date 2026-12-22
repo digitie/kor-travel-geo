@@ -6,6 +6,14 @@ import re
 
 from kortravelgeo.infra.serving_quality import ACTIVE_RUN_SQL, QUALITY_DDL
 
+# 트랜잭션 한정 설정. "(:hint IS NULL OR …)" 조건이 많은 조회에 쓴다. 같은 연결에서 되풀이하면
+# PostgreSQL이 값과 무관한 generic plan으로 바꾸는데, 그 계획은 행 수를 크게 틀려 몇 배 느리다. 매
+# 실행을 실제 값으로 계획하고, 실행보다 비싼 JIT 컴파일도 끈다.
+PLAN_PER_CALL_SQL = (
+    "SELECT set_config('plan_cache_mode', 'force_custom_plan', true),"
+    " set_config('jit', 'off', true)"
+)
+
 SCHEMA_SQL = """
 CREATE SCHEMA IF NOT EXISTS x_extension;
 CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA x_extension;

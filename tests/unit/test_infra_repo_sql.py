@@ -118,7 +118,7 @@ def test_search_repo_supports_district_candidates_from_admin_polygons() -> None:
     assert 'search_type == "district"' in source
     district_start = source.index('search_type == "district"')
     district_branch = source[district_start : source.index("exact_params")]
-    assert district_branch.index('SET LOCAL jit = off"') < district_branch.index(
+    assert district_branch.index("PLAN_PER_CALL_SQL") < district_branch.index(
         "_DISTRICT_SEARCH_SQL"
     )
 

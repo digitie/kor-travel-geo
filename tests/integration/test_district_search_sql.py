@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import pytest
@@ -21,8 +22,13 @@ from kortravelgeo.infra.search_repo import SearchRepository
 from kortravelgeo.infra.sql import INDEX_SQL
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
+from tests.integration._plans import region_plan_counts
 
 # (table, code column, name column, code, name, envelope origin x or None=EMPTY)
+_SIDO = ("tl_scco_ctprvn", "ctprvn_cd", "ctp_kor_nm")
+_SGG = ("tl_scco_sig", "sig_cd", "sig_kor_nm")
+_EMD = ("tl_scco_emd", "emd_cd", "emd_kor_nm")
+_LI = ("tl_scco_li", "li_cd", "li_kor_nm")
 _ROWS = [
     ("tl_scco_ctprvn", "ctprvn_cd", "ctp_kor_nm", "11", "서울특별시", 0),
     ("tl_scco_ctprvn", "ctprvn_cd", "ctp_kor_nm", "41", "경기도", 100),
@@ -36,10 +42,58 @@ _ROWS = [
     ("tl_scco_li", "li_cd", "li_kor_nm", "5176038024", "횡계리", 900),
     ("tl_scco_li", "li_cd", "li_kor_nm", "5176038023", "용산리", None),
 ]
+# 이름이 겹치는 구역. "창군"은 평창군과 그 읍면만으로 첫 10건이 차고 다른 시군구의 리가 뒤에 온다.
+_CROWDED_ROWS = [
+    (*_SIDO, "11", "서울특별시", 0),
+    (*_SIDO, "12", "전남광주통합특별시", 10),
+    (*_SIDO, "26", "부산광역시", 20),
+    (*_SIDO, "27", "대구광역시", 30),
+    (*_SIDO, "41", "경기도", 40),
+    (*_SIDO, "43", "충청북도", 50),
+    (*_SIDO, "47", "경상북도", 60),
+    (*_SIDO, "48", "경상남도", 70),
+    (*_SIDO, "51", "강원특별자치도", 80),
+    (*_SGG, "11680", "강남구", 100),
+    (*_SGG, "12330", "광산구", 110),
+    (*_SGG, "26350", "해운대구", 120),
+    (*_SGG, "41111", "수원시 장안구", 130),
+    (*_SGG, "41113", "수원시 권선구", 140),
+    (*_SGG, "41360", "남양주시", 150),
+    (*_SGG, "41610", "광주시", 160),
+    (*_SGG, "41630", "양주시", 170),
+    (*_SGG, "47170", "안동시", 180),
+    (*_SGG, "48170", "진주시", 190),
+    (*_SGG, "48250", "김해시", 200),
+    (*_SGG, "48820", "고성군", 210),
+    (*_SGG, "51760", "평창군", 220),
+    (*_SGG, "51820", "고성군", 230),
+    (*_EMD, "41113126", "수원동", 300),
+    (*_EMD, "47170101", "운흥동", 310),
+    (*_EMD, "48170101", "강남동", 320),
+    (*_EMD, "48250101", "안동", 330),
+    (*_EMD, "48250310", "대동면", 340),
+    *((*_EMD, f"11680{n}", f"역삼{n}동", 400 + n) for n in range(101, 113)),
+    *((*_EMD, f"51760{n}", f"미탄{n}면", 600 + n) for n in range(310, 322)),
+    (*_LI, "4825031021", "장창군리", 1000),
+    # 읍면동 표에 상위 읍면이 없는 리.
+    (*_LI, "5176099921", "외딴리", 1010),
+]
 
 
 @pytest_asyncio.fixture
 async def repository():
+    async with _repository(_ROWS) as repo:
+        yield repo
+
+
+@pytest_asyncio.fixture
+async def crowded():
+    async with _repository(_CROWDED_ROWS) as repo:
+        yield repo
+
+
+@asynccontextmanager
+async def _repository(rows):
     dsn = os.getenv("KTG_TEST_PG_DSN")
     if not dsn:
         pytest.skip("set KTG_TEST_PG_DSN to a disposable PostGIS database")
@@ -56,12 +110,12 @@ async def repository():
             Settings(pg_dsn=dsn, pg_search_path=f"{schema},x_extension,public")
         )
         async with engine.begin() as conn:
-            for table, code_col, name_col in {(r[0], r[1], r[2]) for r in _ROWS}:
+            for table, code_col, name_col in {(r[0], r[1], r[2]) for r in rows}:
                 await conn.execute(text(
                     f"CREATE TABLE {table} ({code_col} text PRIMARY KEY, {name_col} text, "
                     "geom geometry(Geometry,5179))"
                 ))
-            for table, _code_col, _name_col, code, name, origin in _ROWS:
+            for table, _code_col, _name_col, code, name, origin in rows:
                 geom = (
                     "ST_GeomFromText('POLYGON EMPTY', 5179)"
                     if origin is None
@@ -184,6 +238,105 @@ async def test_district_matches_through_upper_region_names(repository):
     assert await _search(repository, "대관령면 횡계리 9") == ([], 0)
 
 
+async def _names(repo, query, **options):
+    rows, _total = await repo.search(
+        query, search_type="district", page=1, **{"size": 10, **options}
+    )
+    return [row.title for row in rows], {row.ambiguous for row in rows}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [1, 10, 100])
+@pytest.mark.parametrize(
+    ("query", "first", "ambiguous"),
+    [
+        # 시도의 이름과 줄임말.
+        ("부산", "부산광역시", False),
+        ("부산시", "부산광역시", False),
+        ("충북", "충청북도", False),
+        ("강원특별자치도", "강원특별자치도", False),
+        ("대구", "대구광역시", False),
+        # 옛 광주광역시와 경기도 광주시가 모두 맞다.
+        ("광주", "전남광주통합특별시", True),
+        ("광주시", "경기도 광주시", False),
+        ("경기도 광주", "경기도 광주시", False),
+        # 접미사만 뺀 시군구가 읍면동과 부분 일치보다 먼저다.
+        ("강남", "서울특별시 강남구", False),
+        ("강남동", "경상남도 진주시 강남동", False),
+        ("고성", "강원특별자치도 고성군", True),
+        ("해운대", "부산광역시 해운대구", False),
+        # 일반구가 있는 시는 시만 적으면 언제나 구가 여럿이다. 이름이 같은 동으로 가지 않는다.
+        ("수원", "경기도 수원시 권선구", True),
+        ("수원시", "경기도 수원시 권선구", True),
+        ("장안", "경기도 수원시 장안구", False),
+        # 동 이름이면서 접미사만 뺀 시군구 이름이다.
+        ("안동", "경상남도 김해시 안동", True),
+        # 접미사만 뺀 읍면동·리.
+        ("장창군", "경상남도 김해시 대동면 장창군리", False),
+        # 부분 일치. 평창군의 읍면이 첫 10건을 채워도 다른 시군구의 리를 본다.
+        ("창군", "강원특별자치도 평창군", True),
+        ("미탄31", "강원특별자치도 평창군 미탄310면", True),
+        ("평창", "강원특별자치도 평창군", False),
+    ],
+)
+async def test_district_ambiguity_does_not_depend_on_page_size(
+    crowded, query, first, ambiguous, size
+):
+    names, verdicts = await _names(crowded, query, size=size)
+    assert (names[0], verdicts) == (first, {ambiguous})
+
+
+@pytest.mark.asyncio
+async def test_district_tail_match_starts_at_word_boundary(crowded):
+    """낱말 가운데의 끝 글자가 같다고 0.95를 주지 않는다."""
+    assert await _search(crowded, "양주시") == ([("41630", 0.98), ("41360", 0.85)], 2)
+    assert await _search(crowded, "운대구") == ([("26350", 0.85)], 1)
+    assert await _search(crowded, "장안구") == ([("41111", 0.95)], 1)
+    found = [("48250310", 0.95), ("4825031021", 0.85)]
+    assert await _search(crowded, "김해시 대동면") == (found, 2)
+
+
+@pytest.mark.asyncio
+async def test_district_hint_narrows_ambiguity(crowded):
+    hint = RegionHint(sig_cd="41610")
+    assert await _names(crowded, "광주", region_hint=hint) == (["경기도 광주시"], {False})
+
+
+@pytest.mark.asyncio
+async def test_district_keeps_li_without_eup_myeon_row(crowded):
+    names, _ambiguous = await _names(crowded, "평창", size=100)
+    assert "강원특별자치도 평창군 외딴리" in names
+
+
+@pytest.mark.asyncio
+async def test_district_ambiguity_does_not_depend_on_collation(crowded):
+    async with crowded.engine.begin() as conn:
+        for code, name in (("4825031022", "B가산리"), ("4825031023", "a가산리")):
+            await conn.execute(
+                text("INSERT INTO tl_scco_li (li_cd, li_kor_nm) VALUES (:code, :name)"),
+                {"code": code, "name": name},
+            )
+    found = {}
+    for collation in ("C", "und-x-icu"):
+        async with crowded.engine.begin() as conn:
+            for table, _code, name in (_SIDO, _SGG, _EMD, _LI):
+                await conn.execute(
+                    text(f'ALTER TABLE {table} ALTER {name} TYPE text COLLATE "{collation}"')
+                )
+            first = await conn.scalar(
+                text("SELECT li_kor_nm FROM tl_scco_li WHERE li_kor_nm LIKE '%가산리' "
+                     "ORDER BY li_kor_nm LIMIT 1")
+            )
+        verdicts = [
+            (await _names(crowded, query, size=size))[1]
+            for query in ("가산", "창군", "강남", "광주", "안동")
+            for size in (1, 100)
+        ]
+        found[collation] = (first, verdicts)
+    assert (found["C"][0], found["und-x-icu"][0]) == ("B가산리", "a가산리")
+    assert found["C"][1] == found["und-x-icu"][1]
+
+
 def _plan_nodes(plan):
     yield plan
     for child in plan.get("Plans", ()):
@@ -223,7 +376,8 @@ async def test_region_name_queries_read_name_index_not_boundary_table(
         # 시험 표가 작아 표 전체 읽기가 더 싸다. 색인을 쓸 수 있는지만 본다.
         await conn.execute(text("SET enable_seqscan = off"))
         names = statement.compile().params
-        values = {**_NO_REGION, "limit": 10, "offset": 0, **params}
+        paging = {"limit": 10, "offset": 0, "whole_sido": None, "shared_sido_name": False}
+        values = {**_NO_REGION, **paging, **params}
         plan = (
             await conn.execute(
                 text(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.text}"),
@@ -247,3 +401,11 @@ async def test_region_name_queries_read_name_index_not_boundary_table(
         # 번지로 끝나는 주소는 전체 이름을 만들기 전에 모두 빠진다.
         candidates = [n for n in nodes if n.get("Subplan Name") == "CTE candidate_lis"]
         assert [node["Actual Rows"] for node in candidates] == [0]
+
+
+@pytest.mark.asyncio
+async def test_repeated_district_search_keeps_planning_with_values(repository):
+    """같은 연결에서 되풀이해도 값과 무관한 generic plan으로 바뀌지 않는다."""
+    for _ in range(12):
+        await _search(repository, "대관령면")
+    assert await region_plan_counts(repository.engine) == [(0, True)]

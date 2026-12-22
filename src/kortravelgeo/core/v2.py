@@ -39,7 +39,8 @@ from .confidence import (
     search_confidence,
     sppn_reverse_confidence,
 )
-from .protocols import GeometryLookup
+from .protocols import GeometryLookup, SearchLookup
+from .searcher import search_result_item
 
 
 def geocode_v2_from_v1(inp: GeocodeV2Input, response: GeocodeResponse) -> GeocodeV2Response:
@@ -146,43 +147,31 @@ def geocode_v2_from_search(inp: GeocodeV2Input, response: SearchV2Response) -> G
     )
 
 
-def geocode_v2_from_region_search(
-    inp: GeocodeV2Input, response: SearchV2Response
+def geocode_v2_from_region_lookups(
+    inp: GeocodeV2Input, rows: Sequence[SearchLookup]
 ) -> GeocodeV2Response:
-    """행정구역 이름 검색 결과. 같은 점수의 다른 구역이 있으면 모호하다고 알린다.
+    """행정구역 이름으로 찾은 후보. 하나로 정할 수 없으면 모호하다고 알리고 신뢰도를 낮춘다.
 
-    ``response``에는 ``inp.limit``보다 많은 후보를 넣어도 된다. 잘려 나갈 동점 후보도 본다.
+    판정은 저장소가 잘리지 않은 결과 전체로 하고 행에 실어 준다. 여기 온 행만 보고 정하지 않는다.
     """
-    converted = geocode_v2_from_search(inp, response)
-    if not _regions_tie(response.candidates):
-        return converted
-    cap = REGION_AMBIGUOUS_CONFIDENCE_CAP
-    return converted.model_copy(
-        update={
-            "ambiguous": True,
-            "candidates": tuple(
-                c.model_copy(update={"confidence": min(c.confidence, cap)})
-                for c in converted.candidates
-            ),
-        }
+    ambiguous = any(row.ambiguous for row in rows)
+    candidates = dedupe_candidates(
+        (_candidate_from_search_item(search_result_item(row)) for row in rows), limit=inp.limit
     )
-
-
-def _regions_tie(candidates: Sequence[CandidateV2]) -> bool:
-    """가장 높은 점수의 구역이 둘 이상이고, 하나가 나머지를 모두 품지 않는가.
-
-    ``평창군 대관``은 대관령면과 그 안의 리가 같은 점수다. 이때는 대관령면 하나로 본다.
-    """
-    top = max((c.confidence for c in candidates), default=0.0)
-    codes = [
-        c.region.bjd_cd or c.region.sig_cd or ""
-        for c in candidates
-        if c.confidence == top and c.region is not None
-    ]
-    if len(codes) < 2:
-        return False
-    widest = min(codes, key=len)
-    return not all(code.startswith(widest) for code in codes)
+    if ambiguous:
+        candidates = tuple(
+            c.model_copy(
+                update={"confidence": min(c.confidence, REGION_AMBIGUOUS_CONFIDENCE_CAP)}
+            )
+            for c in candidates
+        )
+    return GeocodeV2Response(
+        status="OK" if candidates else "NOT_FOUND",
+        input=inp,
+        candidates=candidates,
+        region_hint_applied=inp.region_hint,
+        ambiguous=ambiguous,
+    )
 
 
 def geocode_v2_from_geometry_lookups(

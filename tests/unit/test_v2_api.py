@@ -44,7 +44,6 @@ from kortravelgeo.dto.v2 import (
     PointV2,
     RegionsWithinRadiusInput,
     RegionsWithinRadiusResponse,
-    RegionV2,
     RegionWithinRadiusItem,
     ReverseV2Input,
     SearchV2Input,
@@ -152,7 +151,9 @@ async def test_async_client_geocode_can_add_geometry_without_replacing_point(
 async def test_async_client_geocode_promotes_region_only_input_to_candidates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from kortravelgeo.core.protocols import AddressLookup, SearchLookup
     from kortravelgeo.infra.geometry_repo import GeometryRepository
+    from kortravelgeo.infra.search_repo import SearchRepository
 
     async def fake_geocode(self: AsyncAddressClient, address: str, **_: Any) -> GeocodeResponse:
         raise InvalidAddressError("address number could not be parsed")
@@ -160,25 +161,23 @@ async def test_async_client_geocode_promotes_region_only_input_to_candidates(
     async def fake_road_geometries(self: GeometryRepository, *_: Any, **__: Any) -> list[Any]:
         return []
 
-    async def fake_search(self: AsyncAddressClient, **kwargs: Any) -> SearchV2Response:
-        assert kwargs["query"] == "수지구"
-        assert kwargs["type"] == "district"
-        return SearchV2Response(
-            status="OK",
-            input=SearchV2Input(query="수지구", type="district"),
-            candidates=(
-                CandidateV2(
-                    confidence=0.95,
-                    match_kind="region",
-                    point=PointV2(lon=127.0887, lat=37.3328),
-                    region=RegionV2(sig_cd="41465", sido="경기도", sigungu="용인시 수지구"),
-                ),
-            ),
-            total=1,
+    async def fake_search(
+        self: SearchRepository, query: str, *, search_type: str, **_: Any
+    ) -> tuple[list[SearchLookup], int]:
+        assert (query, search_type) == ("수지구", "district")
+        lookup = AddressLookup(
+            bd_mgt_sn="region:41465",
+            text="경기도 용인시 수지구",
+            address_type="road",
+            point=Point(x=127.0887, y=37.3328),
+            si_nm="경기도",
+            sgg_nm="용인시 수지구",
+            bjd_cd="41465",
         )
+        return [SearchLookup(type="district", title=lookup.text, lookup=lookup, score=0.95)], 1
 
     monkeypatch.setattr(AsyncAddressClient, "_geocode_v1", fake_geocode)
-    monkeypatch.setattr(AsyncAddressClient, "search", fake_search)
+    monkeypatch.setattr(SearchRepository, "search", fake_search)
     monkeypatch.setattr(GeometryRepository, "road_geometries", fake_road_geometries)
     client = AsyncAddressClient(engine=object())  # type: ignore[arg-type]
 
@@ -1743,64 +1742,51 @@ def test_v2_reverse_search_inputs_publish_include_geometry() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("regions", "limit", "ambiguous"),
-    [
-        # 이름만 같은 여러 시군구의 리. 후보를 하나만 달라고 해도 모호함은 알린다.
-        ([("3611025032", 0.98), ("4313032022", 0.98)], 10, True),
-        ([("3611025032", 0.98), ("4313032022", 0.98)], 1, True),
-        ([("11140", 0.98), ("26110", 0.98)], 10, True),
-        # 한 구역과 그 안의 구역이 동점이면 넓은 구역 하나로 본다.
-        ([("51760380", 0.85), ("5176038023", 0.85), ("5176038024", 0.85)], 10, False),
-        ([("51760380", 0.85), ("5176038023", 0.85), ("4150031021", 0.85)], 10, True),
-        ([("41465", 0.98), ("4146510700", 0.85), ("4146510800", 0.85)], 10, False),
-        ([("4313031021", 0.98)], 10, False),
-    ],
-)
-async def test_geocode_marks_tied_region_names_ambiguous(
-    monkeypatch: pytest.MonkeyPatch,
-    regions: list[tuple[str, float]],
-    limit: int,
-    ambiguous: bool,
+@pytest.mark.parametrize("ambiguous", [True, False])
+@pytest.mark.parametrize("limit", [1, 10])
+async def test_geocode_passes_on_region_ambiguity_decided_by_the_search(
+    monkeypatch: pytest.MonkeyPatch, limit: int, ambiguous: bool
 ) -> None:
+    """판정은 검색이 결과 전체로 한다. 받은 행이 하나뿐이거나 점수가 달라도 다시 정하지 않는다."""
+    from kortravelgeo.core.protocols import AddressLookup, SearchLookup
     from kortravelgeo.infra.geometry_repo import GeometryRepository
+    from kortravelgeo.infra.search_repo import SearchRepository
+
+    regions = [("48250101", 0.98), ("47170", 0.85)]
 
     async def no_roads(self: GeometryRepository, *_: Any, **__: Any) -> list[Any]:
         return []
 
-    async def fake_search_v1(
-        self: AsyncAddressClient, query: str, *, size: int, **_: Any
-    ) -> SearchResponse:
-        items = tuple(
-            SearchResultItem(
+    async def fake_search(
+        self: SearchRepository, query: str, *, search_type: str, page: int, size: int, **_: Any
+    ) -> tuple[list[SearchLookup], int]:
+        assert (search_type, page, size) == ("district", 1, limit)
+        rows = [
+            SearchLookup(
                 type="district",
                 title=code,
-                structure=AddressStructure(level1="시도", level4LC=code),
-                point=Point(x=127.0, y=37.0),
+                address=code,
+                lookup=AddressLookup(
+                    bd_mgt_sn=f"region:{code}", text=code, address_type="road",
+                    point=Point(x=127.0, y=37.0), si_nm="시도", bjd_cd=code,
+                ),
                 score=score,
+                ambiguous=ambiguous,
             )
             for code, score in regions[:size]
-        )
-        return SearchResponse(
-            service=ServiceMeta(name="kor-travel-geo", operation="search"),
-            status="OK",
-            input=SearchInput(query=query),
-            result=items,
-            total=len(regions),
-        )
+        ]
+        return rows, len(regions)
 
     monkeypatch.setattr(GeometryRepository, "road_geometries", no_roads)
-    monkeypatch.setattr(AsyncAddressClient, "_search_v1", fake_search_v1)
+    monkeypatch.setattr(SearchRepository, "search", fake_search)
     client = AsyncAddressClient(
         engine=object(),  # type: ignore[arg-type]
         settings=Settings(_env_file=None, cache_enabled=False),
     )
 
-    response = await client.geocode(query="신흥리", limit=limit, fallback="none")
+    response = await client.geocode(query="안동", limit=limit, fallback="none")
 
     assert response.ambiguous is ambiguous
-    assert len(response.candidates) == min(limit, len(regions))
-    if ambiguous:
-        assert {c.confidence for c in response.candidates} == {0.5}
-    else:
-        assert response.candidates[0].confidence == regions[0][1]
+    assert [c.confidence for c in response.candidates] == (
+        [0.5, 0.5] if ambiguous else [0.98, 0.85]
+    )[:limit]

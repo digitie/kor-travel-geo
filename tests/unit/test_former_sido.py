@@ -13,7 +13,13 @@ import pytest
 from pydantic import SecretStr
 
 from kortravelgeo.client import AsyncAddressClient
-from kortravelgeo.core.normalize import modernize_sido, parse_address, provider_address
+from kortravelgeo.core.normalize import (
+    _SIDO_ALIASES,
+    modernize_sido,
+    parse_address,
+    provider_address,
+    whole_sido,
+)
 from kortravelgeo.core.protocols import AddressLookup
 from kortravelgeo.core.v2 import merge_geocode_v2_responses
 from kortravelgeo.dto.common import Point
@@ -22,7 +28,7 @@ from kortravelgeo.dto.v2 import CandidateV2, GeocodeV2Input, GeocodeV2Response
 from kortravelgeo.exceptions import ExternalApiError, InvalidAddressError
 from kortravelgeo.infra.external_api import ExternalGeocodeClient
 from kortravelgeo.infra.former_sido_lookup import FormerSidoLookup
-from kortravelgeo.infra.geocode_repo import GeocodeRepository
+from kortravelgeo.infra.geocode_repo import GeocodeRepository, _missing_eup_myeon_choices
 from kortravelgeo.infra.geometry_repo import GeometryRepository
 from kortravelgeo.infra.metrics import FORMER_SIDO_LOOKUPS
 from kortravelgeo.infra.result_cache import _cacheable
@@ -34,6 +40,25 @@ if TYPE_CHECKING:
 _NEW = "전남광주통합특별시"
 _KEY = "vworld-test-key"
 _OLD_LOT = "전라남도 순천시 낙안면 평촌리 100"
+
+
+def test_whole_sido_reads_only_a_query_that_is_a_sido_name() -> None:
+    assert whole_sido("부산") == "부산광역시"
+    assert whole_sido(" 충 북 ") == "충청북도"
+    assert whole_sido("부산 해운대구") is None
+    assert whole_sido("강남") is None
+    # 행정구역 검색은 검색어보다 짧은 이름을 먼저 거르므로 줄임말이 이름보다 길면 안 된다.
+    assert all(len(alias) <= len(name) for alias, name in _SIDO_ALIASES.items())
+
+
+@pytest.mark.parametrize(
+    ("asked", "found", "match"),
+    [("문막면", "문막읍", "exact"), ("문막읍", "문막면", "eup_myeon_changed")],
+)
+def test_only_myeon_promoted_to_eup_is_exact(asked: str, found: str, match: str) -> None:
+    """읍이 면으로 바뀐 일은 없으므로 반대 방향은 잘못 적은 것일 수 있다."""
+    rows = [{"kind": "li", "emd_nm": found, "bjd_cd": "5113025021"}]
+    assert _missing_eup_myeon_choices(asked, rows) == (["5113025021"], match)
 
 
 @pytest.mark.parametrize(

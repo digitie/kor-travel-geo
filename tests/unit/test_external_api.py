@@ -64,6 +64,10 @@ async def test_external_geocode_client_maps_juso_search_and_coord_response() -> 
                         "juso": [
                             {
                                 "roadAddr": "서울특별시 강남구 테헤란로 152",
+                                "siNm": "서울특별시",
+                                "sggNm": "강남구",
+                                "emdNm": "역삼동",
+                                "rn": "테헤란로",
                                 "admCd": "1168010100",
                                 "rnMgtSn": "116803122001",
                                 "udrtYn": "0",
@@ -392,15 +396,54 @@ async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.Monkey
         ("수지구 성복동 120", "경기도", "용인시 수지구", "성복동", "", True),
         ("경기도 용인시 성복동 120", "경기도", "용인시 수지구", "성복동", "", True),
         ("경기도 용인시 성복동 120", "경기도", "수원시 장안구", "성복동", "", False),
+        # 공급자 자료가 바뀌기 전 이름을 쓰면 같은 곳으로 본다.
+        ("강원특별자치도 평창군 봉평면 창동리 120", "강원도", "평창군", "봉평면", "창동리", True),
+        ("전남광주통합특별시 순천시 장천동 120", "전라남도", "순천시", "장천동", "", True),
+        ("전남광주통합특별시 순천시 장천동 120", "전라남도", "여수시", "장천동", "", False),
+        ("대구광역시 군위군 군위읍 동부리 120", "경상북도", "군위군", "군위읍", "동부리", True),
+        ("대구광역시 군위군 군위읍 동부리 120", "경상북도", "의성군", "군위읍", "동부리", False),
+        ("인천광역시 영종구 운서동 120", "인천광역시", "중구", "운서동", "", True),
+        ("인천광역시 중구 운서동 120", "인천광역시", "영종구", "운서동", "", True),
+        ("인천광역시 영종구 운서동 120", "인천광역시", "서구", "운서동", "", False),
+        ("부산광역시 영종구 운서동 120", "부산광역시", "중구", "운서동", "", False),
+        ("경기도 화성시 동탄구 반송동 120", "경기도", "화성시", "반송동", "", True),
+        ("경기도 화성시 동탄구 반송동 120", "경기도", "화성시 병점구", "반송동", "", False),
+        # 시군구와 읍면·리의 이름이 같아도 시도가 다르면 버린다.
+        ("강원특별자치도 고성군 간성읍 상리 120", "경상남도", "고성군", "간성읍", "상리", False),
+        # 붙여 적은 시군구.
+        ("경기도 수원시장안구 이목동 120", "경기도", "수원시 장안구", "이목동", "", True),
+        ("경기도 화성시동탄구 반송동 120", "경기도", "화성시", "반송동", "", True),
+        ("경기도 수원시장안구 이목동 120", "경기도", "수원시 권선구", "이목동", "", False),
     ],
 )
+@pytest.mark.parametrize("provider", ["vworld", "juso"])
 async def test_api_fallback_drops_answers_from_another_region(
-    address: str, level1: str, level2: str, level4l: str, li: str, accepted: bool
+    provider: str, address: str, level1: str, level2: str, level4l: str, li: str, accepted: bool
 ) -> None:
     """번지가 같아도 입력과 다른 지역의 답이면 좌표와 법정동코드를 주지 않는다."""
     text = " ".join(part for part in (level1, level2, level4l, li, "120") if part)
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "addrCoordApi" in str(request.url):
+            coord = {"entX": "127.0", "entY": "37.0"}
+            return httpx.Response(200, json={"results": {"juso": [coord]}})
+        if provider == "juso":
+            item = {
+                "roadAddr": text,
+                "siNm": level1,
+                "sggNm": level2,
+                "emdNm": level4l,
+                "liNm": li,
+                "mtYn": "0",
+                "lnbrMnnm": "120",
+                "lnbrSlno": "0",
+                "admCd": "4313032021",
+                "rnMgtSn": "431303220001",
+                "udrtYn": "0",
+                "buldMnnm": "1",
+                "buldSlno": "0",
+            }
+            return httpx.Response(200, json={"results": {"juso": [item]}})
         structure = {
             "level1": level1,
             "level2": level2,
@@ -417,9 +460,126 @@ async def test_api_fallback_drops_answers_from_another_region(
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
         client = ExternalGeocodeClient(
-            Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
+            Settings(_env_file=None, **{f"{provider}_api_key": SecretStr("test-key")}),
             http_client=http_client,
         )
         response = await client.geocode(GeocodeInput(address=address, type="parcel"))
 
     assert (response is not None) is accepted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "changed", "accepted"),
+    [
+        ("서울특별시 강남구 테헤란로 152", {}, True),
+        ("서울특별시 강남구 테헤란로 152", {"buldMnnm": "154"}, False),
+        ("서울특별시 강남구 테헤란로 152", {"buldSlno": "1"}, False),
+        ("서울특별시 강남구 테헤란로 152", {"rn": "테헤란로1길"}, False),
+        ("서울특별시 강남구 테헤란로 152", {"udrtYn": "1"}, False),
+        ("서울특별시 강남구 역삼동 737", {}, True),
+        ("서울특별시 강남구 역삼동 737", {"lnbrMnnm": "738"}, False),
+        ("서울특별시 강남구 역삼동 737", {"lnbrSlno": "2"}, False),
+        ("서울특별시 강남구 역삼동 737", {"mtYn": "1"}, False),
+    ],
+)
+async def test_juso_answer_must_have_the_requested_number(
+    address: str, changed: dict[str, str], accepted: bool
+) -> None:
+    item = {
+        "roadAddr": "서울특별시 강남구 테헤란로 152",
+        "siNm": "서울특별시",
+        "sggNm": "강남구",
+        "emdNm": "역삼동",
+        "rn": "테헤란로",
+        "admCd": "1168010100",
+        "rnMgtSn": "116803122001",
+        "udrtYn": "0",
+        "buldMnnm": "152",
+        "buldSlno": "0",
+        "mtYn": "0",
+        "lnbrMnnm": "737",
+        "lnbrSlno": "0",
+        **changed,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        coord = {"entX": "127.0", "entY": "37.0"}
+        found = coord if "addrCoordApi" in str(request.url) else item
+        return httpx.Response(200, json={"results": {"juso": [found]}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(_env_file=None, juso_api_key=SecretStr("test-key")), http_client=http_client
+        )
+        kind = "road" if "로 " in address else "parcel"
+        response = await client.geocode(GeocodeInput(address=address, type=kind))
+
+    assert (response is not None) is accepted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "level2", "accepted"),
+    [
+        ("광주광역시 중앙로 1", "동구", True),
+        # 통합된 시도에는 옛 전라남도의 같은 도로명도 있다.
+        ("광주광역시 중앙로 1", "순천시", False),
+        ("전라남도 중앙로 1", "순천시", True),
+        ("전라남도 중앙로 1", "동구", False),
+    ],
+)
+async def test_former_sido_without_sgg_accepts_only_its_own_land(
+    address: str, level2: str, accepted: bool
+) -> None:
+    structure = {
+        "level1": "전남광주통합특별시",
+        "level2": level2,
+        "level4L": "중앙로",
+        "level5": "1",
+    }
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "status": "OK",
+            "refined": {"text": f"전남광주통합특별시 {level2} 중앙로 1", "structure": structure},
+            "result": {"point": {"x": "127.0", "y": "35.0"}},
+        }
+        return httpx.Response(200, json={"response": response})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(_env_file=None, vworld_api_key=SecretStr("test-key")), http_client=http_client
+        )
+        response = await client.geocode(GeocodeInput(address=address, type="road"))
+
+    assert (response is not None) is accepted
+
+
+@pytest.mark.asyncio
+async def test_empty_refined_text_does_not_confirm_the_requested_li() -> None:
+    """정제 주소가 비면 입력한 주소로 비교하지 않는다. 그러면 언제나 맞다고 나온다."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        structure = {
+            "level1": "충청북도",
+            "level2": "충주시",
+            "level4L": "앙성면",
+            "level4LC": "4313032021101200000",
+            "level5": "120",
+        }
+        response = {
+            "status": "OK",
+            "refined": {"text": "", "structure": structure},
+            "result": {"point": {"x": "127.0", "y": "37.0"}},
+        }
+        return httpx.Response(200, json={"response": response})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(_env_file=None, vworld_api_key=SecretStr("test-key")), http_client=http_client
+        )
+        address = "충청북도 충주시 앙성면 용대리 120"
+        response = await client.geocode(GeocodeInput(address=address, type="parcel"))
+
+    assert response is None

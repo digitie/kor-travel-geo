@@ -19,6 +19,8 @@ from kortravelgeo.core.confidence import external_geocode_confidence
 from kortravelgeo.core.normalize import (
     AddrParts,
     compact,
+    current_sido,
+    is_same_sgg,
     joined_road_name,
     parse_address,
     provider_address,
@@ -115,7 +117,7 @@ class ExternalGeocodeClient:
             if response is not None:
                 return response
         if self.settings.juso_api_key is not None:
-            return await self._juso_coord_geocode(inp, address)
+            return await self._juso_coord_geocode(inp, parts, address)
         return None
 
     async def vworld_geocode(
@@ -150,7 +152,7 @@ class ExternalGeocodeClient:
         return _vworld_response(inp, parts, address, payload)
 
     async def _juso_coord_geocode(
-        self, inp: GeocodeInput, address: str
+        self, inp: GeocodeInput, parts: AddrParts, address: str
     ) -> GeocodeResponse | None:
         assert self.settings.juso_api_key is not None
         search_payload = await self._get_json(
@@ -165,7 +167,13 @@ class ExternalGeocodeClient:
         )
         _raise_for_juso_error(search_payload, provider="juso search")
         item = _first_juso_item(search_payload)
-        if item is None:
+        if item is None or not _is_requested_juso_number(parts, item) or not _is_requested_region(
+            parts,
+            si=_str_or_none(item.get("siNm")),
+            sgg=_str_or_none(item.get("sggNm")),
+            emd=_str_or_none(item.get("emdNm")),
+            li=_str_or_none(item.get("liNm")),
+        ):
             return None
         try:
             codes = address_code_set_from_mapping(item)
@@ -263,11 +271,19 @@ def _vworld_response(
         return None
     # 정제된 주소는 응답 바로 아래 ``refined``에 있다(result 안에는 좌표만 있다).
     refined = _mapping(response.get("refined")) or result_map
-    text = str(refined.get("text") or address)
+    answered = str(refined.get("text") or "")
     raw_structure = _mapping(refined.get("structure"))
     received = _structure(raw_structure)
     if not _is_requested_number(parts, received) or not _is_requested_region(
-        parts, received, text
+        parts,
+        si=received.level1,
+        sgg=received.level2,
+        # 지번 답의 level4L은 읍면이나 법정동, 도로명 답의 level3은 읍면이다. 행정동(level4A)은 같은
+        # 시군구의 다른 법정동과 이름이 겹칠 수 있어 보지 않는다. VWorld도 행정동 이름으로는 지번을
+        # 찾지 않는다.
+        emd=received.level3 if parts.is_road else received.level4L,
+        # 리 이름은 구조에 없고 정제 주소에만 있다. 정제 주소가 비면 리를 확인하지 못한 것이다.
+        li=parts.li if parts.li in answered.split() else None,
     ):
         return None
     structure = _vworld_structure(raw_structure)
@@ -275,7 +291,7 @@ def _vworld_response(
         service=_service(inp),
         status="OK",
         input=inp,
-        refined=RefinedAddress(text=text, structure=structure),
+        refined=RefinedAddress(text=answered or address, structure=structure),
         result=GeocodeResult(crs=inp.crs, point=point),
         x_extension=GeocodeExtension(
             source="api_vworld",
@@ -300,19 +316,33 @@ def _is_requested_number(parts: AddrParts, structure: AddressStructure) -> bool:
     return len(code) == 19 and code[10:] == lot
 
 
-def _is_requested_region(parts: AddrParts, structure: AddressStructure, text: str) -> bool:
+def _is_requested_juso_number(parts: AddrParts, item: Mapping[str, Any]) -> bool:
+    """Juso 답이 물어본 그 번지·건물번호인가. 검색어와 가장 비슷한 다른 주소가 올 수 있다."""
+    if parts.is_road:
+        names = ("udrtYn", "buldMnnm", "buldSlno")
+        flag = parts.buld_se_cd
+        if compact(_str_or_none(item.get("rn"))) != compact(joined_road_name(parts)):
+            return False
+    else:
+        names = ("mtYn", "lnbrMnnm", "lnbrSlno")
+        flag = parts.mntn_yn
+    received = [str(item.get(name) or "0") for name in names]
+    return received == [flag, str(parts.mnnm), str(parts.slno)]
+
+
+def _is_requested_region(
+    parts: AddrParts, *, si: str | None, sgg: str | None, emd: str | None, li: str | None
+) -> bool:
     """답이 입력한 시도·시군구·읍면·리 안에 있는가. 이름만 비슷한 다른 지역의 답을 버린다.
 
-    입력에 없는 단계는 비교하지 않는다.
+    입력에 없는 단계는 비교하지 않는다. 공급자 자료가 옛 시도·구 이름을 써도 같은 곳으로 본다.
     """
-    if not parts.is_road and parts.li is not None and parts.li not in text.split():
+    if not parts.is_road and parts.li is not None and li != parts.li:
         return False
-    if parts.si is not None and structure.level1 != parts.si:
+    si = current_sido(si, sgg)
+    if parts.si is not None and si != parts.si:
         return False
-    # 지번 답의 level4L은 읍면이나 법정동, 도로명 답의 level3은 읍면이다. 행정동(level4A)은 같은
-    # 시군구의 다른 법정동과 이름이 겹칠 수 있어 보지 않는다. VWorld도 행정동 이름으로는 지번을
-    # 찾지 않는다.
-    emd = (structure.level3 if parts.is_road else structure.level4L) or ""
+    emd = emd or ""
     if parts.emd is not None and parts.emd.endswith(("읍", "면")):
         # 면이 읍으로 바뀐 것(문막면 → 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과
         # 가를 수 없어 받지 않는다.
@@ -320,13 +350,9 @@ def _is_requested_region(parts: AddrParts, structure: AddressStructure, text: st
             return False
     elif not parts.is_road and emd != parts.emd:
         return False
-    sgg = structure.level2
     if parts.sgg is None:
         return within_former_sido(parts.former_sido, sgg)
-    # 구를 빼고 적은 시("용인시")와 시를 빼고 적은 구("수지구")는 그 시군구로 본다.
-    return sgg is not None and (
-        sgg == parts.sgg or sgg.endswith(f" {parts.sgg}") or sgg.startswith(f"{parts.sgg} ")
-    )
+    return is_same_sgg(si, parts.sgg, sgg)
 
 
 def _raise_for_vworld_error(payload: Mapping[str, Any]) -> None:

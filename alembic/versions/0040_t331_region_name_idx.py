@@ -6,8 +6,9 @@
 (``infra/search_repo.py``)은 도형 없이 색인만 읽는다.
 
 일반 ``CREATE INDEX``(CONCURRENTLY 아님)다. 두 표는 SHP 적재만 쓰므로 만드는 동안 쓰기만 막히고
-API 읽기는 막히지 않는다. 적재가 쓰는 중이면 그 transaction이 끝날 때까지 기다린다. fresh-init
-DDL(``src/kortravelgeo/infra/sql.py`` INDEX_SQL)과 ``sql/indexes.sql``에도 같은 정의가 있다.
+API 읽기는 막히지 않는다. 적재가 쓰는 중이면 5초만 기다리고 실패한다. 되돌릴 때의 ``DROP INDEX``는
+기다리는 동안 뒤에 온 읽기까지 막으므로 역시 5초로 제한한다. fresh-init DDL
+(``src/kortravelgeo/infra/sql.py`` INDEX_SQL)과 ``sql/indexes.sql``에도 같은 정의가 있다.
 
 Revision ID: 0040_t331_region_name_idx
 Revises: 0039_ops_action_resolution
@@ -25,6 +26,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute("SET LOCAL statement_timeout = 0")
     op.execute(
         "CREATE INDEX IF NOT EXISTS idx_scco_emd_name "
@@ -36,5 +38,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute("DROP INDEX IF EXISTS idx_scco_li_name")
     op.execute("DROP INDEX IF EXISTS idx_scco_emd_name")

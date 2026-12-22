@@ -43,7 +43,7 @@
 
 `distance_m`은 향후 nearby/category 검색에서 기준점이 있을 때 first-class 필드로 사용한다. 현재 local road/address 검색은 거리 기준점이 없으므로 보통 `null`이다. `confidence`는 search score이며 geocode/reverse의 confidence와 같은 척도로 비교하지 않는다.
 
-`type="district"`는 `tl_scco_ctprvn`, `tl_scco_sig`, `tl_scco_emd`, `tl_scco_li` 행정구역 polygon을 검색한다. 후보의 `match_kind`는 `region`이며, `point`는 polygon 내부 대표점(`ST_PointOnSurface`)이다. `수지구`처럼 복합 시군구명의 마지막 `구`만 입력해도 `용인시 수지구` 후보가 우선 반환된다. `type="place"` 또는 `type="category"`에서 장소 후보가 생기면 후보의 `match_kind`는 `poi`다.
+`type="district"`는 `tl_scco_ctprvn`, `tl_scco_sig`, `tl_scco_emd`, `tl_scco_li` 행정구역 polygon을 검색한다. 후보의 `match_kind`는 `region`이며, `point`는 polygon 내부 대표점(`ST_PointOnSurface`)이다. `수지구`처럼 복합 시군구명의 마지막 `구`만 입력해도 `용인시 수지구` 후보가 우선 반환된다. 순서는 이름이 통째로 맞는 것이 부분 일치보다 먼저다(표는 [geocode](geocode.md)의 「후보 해석」). `type="place"` 또는 `type="category"`에서 장소 후보가 생기면 후보의 `match_kind`는 `poi`다.
 
 ## 예시
 

@@ -17,6 +17,7 @@ from kortravelgeo.dto.region import RegionHint, region_params
 
 from ._rows import map_address, map_sppn_area
 from .coordinates import project_point_5179_to_4326
+from .sql import PLAN_PER_CALL_SQL
 
 FUZZY_ROAD_SIMILARITY_THRESHOLD = 0.42
 _EUP_MYEON_SUFFIXES = ("읍", "면")
@@ -446,8 +447,7 @@ class GeocodeRepository:
                 return [map_address(dict(row), address_type="parcel") for row in rows]
 
             async def legal_dongs(statement: TextClause) -> list[dict[str, Any]]:
-                # 추정 비용만 높고 실제로는 수 ms인 조회라 JIT 컴파일이 실행보다 비싸다.
-                await conn.execute(text("SET LOCAL jit = off"))
+                await conn.execute(text(PLAN_PER_CALL_SQL))
                 rows = (await conn.execute(statement, region)).mappings().all()
                 return [dict(row) for row in rows]
 
