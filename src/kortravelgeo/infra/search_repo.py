@@ -167,17 +167,19 @@ WITH query_input AS MATERIALIZED (
     FROM (SELECT regexp_replace(:query, '\\s+', '', 'g') AS query_nrm) q
 ),
 whole_regions AS MATERIALIZED (
-  SELECT r.code
-    FROM (
-      SELECT c.ctprvn_cd AS code, c.ctp_kor_nm AS title
-        FROM tl_scco_ctprvn c
-      UNION ALL
-      SELECT s.sig_cd, concat(c.ctp_kor_nm, s.sig_kor_nm)
-        FROM tl_scco_sig s
-        LEFT JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
-    ) r
+  SELECT c.ctprvn_cd AS code
+    FROM tl_scco_ctprvn c
     CROSS JOIN query_input q
-   WHERE strpos(regexp_replace(r.title, '\\s+', '', 'g'), q.query_nrm) > 0
+   WHERE strpos(regexp_replace(c.ctp_kor_nm, '\\s+', '', 'g'), q.query_nrm) > 0
+  UNION ALL
+  SELECT s.sig_cd
+    FROM tl_scco_sig s
+    CROSS JOIN query_input q
+    LEFT JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
+   WHERE strpos(
+           regexp_replace(concat(c.ctp_kor_nm, s.sig_kor_nm), '\\s+', '', 'g'),
+           q.query_nrm
+         ) > 0
 ),
 candidate_emds AS MATERIALIZED (
   SELECT e.emd_cd, e.emd_kor_nm
