@@ -159,6 +159,9 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"배포 명령을 시작하지 못했다: {exc}", file=sys.stderr)
             deploy_code = 127
+        except KeyboardInterrupt:  # the interrupted deploy is the case that leaves schedules off
+            print("배포 명령이 중단됐다.", file=sys.stderr)
+            deploy_code = 130
         print(f"배포 명령 종료 코드: {deploy_code}")
         return check(args.url, args.location, before, args.wait) or deploy_code
     except StateError as exc:

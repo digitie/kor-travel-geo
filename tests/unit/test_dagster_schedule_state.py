@@ -126,3 +126,17 @@ def test_deploy_does_not_start_when_the_state_cannot_be_saved(
     code = f"open({str(marker)!r}, 'w').close()"
     assert _run(tmp_path / "before.json", sys.executable, "-c", code) == 2
     assert not marker.exists()
+
+
+def test_interrupted_deploy_is_still_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _serve(
+        monkeypatch, _payload(scheduled_backup="RUNNING"), _payload(scheduled_backup="STOPPED")
+    )
+
+    def interrupted(*_args: object, **_kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(guard.subprocess, "run", interrupted)
+    assert _run(tmp_path / "before.json", "deploy") == 1
