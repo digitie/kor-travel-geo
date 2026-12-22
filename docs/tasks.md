@@ -113,14 +113,6 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   역할은 `emit_event` EXECUTE만"이 권한으로 강제되지 않는다 — 원장 직접 쓰기, `ops_action` 감사 행 삭제(소유자 예외)·TRUNCATE·
   DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
-- [ ] **T-331** — 전국 범위의 읍·면·리 조회에 색인 추가 (규모 S, #726 리뷰 후속). `infra/geocode_repo.py`의 `_JIBUN_LEGAL_DONGS`·
-  `_JIBUN_MISSING_EUP_MYEON`이 쓸 `tl_scco_li(li_kor_nm)` 색인을 별도 PR에서 migration으로 넣는다.
-  - 수용 기준: 운영과 같은 자료에서 전후 `EXPLAIN (ANALYZE)`를 비교하고, 새 조회가 색인을 쓰며, `init-db`와 migration 결과가 같다.
-
-- [ ] **T-334** — 지번을 찾지 못한 뒤의 행정구역 후보 검색 개선 (규모 M, #726 리뷰 후속, T-331과 함께 본다). 검색이 느려 바쁠 때 "못 찾음"
-  대신 DB 오류가 날 수 있다. #726 전부터 있던 경로다(`client.py`의 `_geocode_road_or_region_candidates`).
-  - 수용 기준: 원인을 운영 자료의 실행 계획으로 확인한다. 찾지 못한 지번은 바쁠 때도 `NOT_FOUND`로 답하고, PinVi의 제한 시간 안에 끝난다.
-
 - [ ] **T-333** — 외부에 보내기 전에 동 이름 확인 (규모 S, #726 리뷰 후속). `core/normalize.py::provider_address`는 주소 자리에 온 말을 동
   이름과 가르지 못해 그대로 보낸다. 보내기 전에 경계 표(`tl_scco_emd`)에서 그 시군구에 있는 동인지 확인한다.
   - 수용 기준: 경계 표에 없는 이름이 든 지번은 외부에 보내지 않는다. 옛 시도의 시군구에 실제로 있는 동은 지금처럼 묻는다.

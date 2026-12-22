@@ -10,6 +10,10 @@
 
 ## 완료
 
+- [x] **T-331·T-334 — 읍면동·리 이름 색인과 행정구역 후보 검색** (2026-12-23, #727, by claude). `tl_scco_emd`·`tl_scco_li`에 코드를
+  함께 담은 이름 색인을 넣고(Alembic `0040`), 지번의 법정동 조회가 색인에서 시작하게 했다. 지번을 찾지 못한 뒤의 행정구역 후보
+  검색은 맞을 수 없는 읍면동·리를 전체 이름을 만들기 전에 거른다. 응답은 그대로다. 운영 배포 뒤 시간은 아직 재지 않았다.
+
 - [x] **T-325a+b+c — 데이터셋 `data_token`(서빙 내용 지문) + v2 응답 `dataset` + 관리 UI** (2026-10-15 원장 정리; 머지
   2026-10-14, by claude/codex). 결정 [ADR-069](adr/069-dataset-data-token.md)(accepted 2026-10-13, 구현 기록 절이 정본).
   - **T-325a+b** — #573(`1c9187d`): `ops.dataset_snapshots.data_fingerprint`(Alembic `0029_t325a_data_fingerprint`), 9표 지문
