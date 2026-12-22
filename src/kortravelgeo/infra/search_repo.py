@@ -154,12 +154,60 @@ SELECT *, count(*) OVER () AS total
 #   ``char_length(title) >= (query_nrm 길이 - '%' 수 - '\' 수)``는 일치의 필요조건이다.
 #   '%'는 빈 문자열과도, '\'는 escape로 다음 글자와 묶여 한 글자로 맞을 수 있어 둘 다 뺀다.
 #   전체 주소 입력(``... 올림픽로 123``)은 어떤 행정구역 이름보다 길어 여기서 거의 다 빠진다.
+# - 전체 이름을 만들기 전에 읍면동·리를 이름 색인만 읽어 거른다(T-334, ``candidate_*``). 맞는 행은
+#   상위 구역 이름에 검색어 전체가 들어 있거나(``whole_*``), 검색어의 마지막 글자가 그 행의 이름에
+#   있다. LIKE 특수문자(``%``·``_``·``\``)가 든 검색어는 거르지 않는다. 번지로 끝나는 주소는 여기서
+#   거의 다 빠진다.
 _DISTRICT_SEARCH_SQL = text(
     """
 WITH query_input AS MATERIALIZED (
   SELECT q.query_nrm,
-         char_length(replace(replace(q.query_nrm, '%', ''), '\\', '')) AS min_title_len
+         char_length(replace(replace(q.query_nrm, '%', ''), '\\', '')) AS min_title_len,
+         CASE WHEN q.query_nrm ~ '[%_\\\\]' THEN NULL ELSE right(q.query_nrm, 1) END AS last_char
     FROM (SELECT regexp_replace(:query, '\\s+', '', 'g') AS query_nrm) q
+),
+whole_regions AS MATERIALIZED (
+  SELECT r.code
+    FROM (
+      SELECT c.ctprvn_cd AS code, c.ctp_kor_nm AS title
+        FROM tl_scco_ctprvn c
+      UNION ALL
+      SELECT s.sig_cd, concat(c.ctp_kor_nm, s.sig_kor_nm)
+        FROM tl_scco_sig s
+        LEFT JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
+    ) r
+    CROSS JOIN query_input q
+   WHERE strpos(regexp_replace(r.title, '\\s+', '', 'g'), q.query_nrm) > 0
+),
+candidate_emds AS MATERIALIZED (
+  SELECT e.emd_cd, e.emd_kor_nm
+    FROM tl_scco_emd e
+    CROSS JOIN query_input q
+   WHERE q.last_char IS NULL
+      OR strpos(e.emd_kor_nm, q.last_char) > 0
+      OR left(e.emd_cd, 2) IN (SELECT code FROM whole_regions)
+      OR left(e.emd_cd, 5) IN (SELECT code FROM whole_regions)
+),
+whole_emds AS MATERIALIZED (
+  SELECT e.emd_cd AS code
+    FROM candidate_emds e
+    CROSS JOIN query_input q
+    LEFT JOIN tl_scco_sig s ON s.sig_cd = left(e.emd_cd, 5)
+    LEFT JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(e.emd_cd, 2)
+   WHERE strpos(
+           regexp_replace(concat(c.ctp_kor_nm, s.sig_kor_nm, e.emd_kor_nm), '\\s+', '', 'g'),
+           q.query_nrm
+         ) > 0
+),
+candidate_lis AS MATERIALIZED (
+  SELECT l.li_cd, l.li_kor_nm
+    FROM tl_scco_li l
+    CROSS JOIN query_input q
+   WHERE q.last_char IS NULL
+      OR strpos(l.li_kor_nm, q.last_char) > 0
+      OR left(l.li_cd, 2) IN (SELECT code FROM whole_regions)
+      OR left(l.li_cd, 5) IN (SELECT code FROM whole_regions)
+      OR left(l.li_cd, 8) IN (SELECT code FROM whole_emds)
 ),
 districts AS (
   SELECT 1 AS level,
@@ -214,7 +262,7 @@ districts AS (
          e.emd_kor_nm AS emd_nm,
          NULL::text AS li_nm,
          e.emd_cd AS region_code
-    FROM tl_scco_emd e
+    FROM candidate_emds e
     LEFT JOIN tl_scco_sig s ON s.sig_cd = left(e.emd_cd, 5)
     LEFT JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(e.emd_cd, 2)
    WHERE (CAST(:sig_cd_filter AS text) IS NULL OR left(e.emd_cd, 5) = CAST(:sig_cd_filter AS text))
@@ -230,7 +278,7 @@ districts AS (
          e.emd_kor_nm AS emd_nm,
          l.li_kor_nm AS li_nm,
          l.li_cd AS region_code
-    FROM tl_scco_li l
+    FROM candidate_lis l
     LEFT JOIN tl_scco_emd e ON e.emd_cd = left(l.li_cd, 8)
     LEFT JOIN tl_scco_sig s ON s.sig_cd = left(l.li_cd, 5)
     LEFT JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(l.li_cd, 2)

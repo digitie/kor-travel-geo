@@ -6,6 +6,7 @@ total·대표점·지역 힌트를 바꾸지 않았는지 본다.
 
 from __future__ import annotations
 
+import json
 import os
 from uuid import uuid4
 
@@ -14,8 +15,10 @@ import pytest_asyncio
 from sqlalchemy import text
 
 from kortravelgeo.dto.region import RegionHint
+from kortravelgeo.infra import geocode_repo, search_repo
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.search_repo import SearchRepository
+from kortravelgeo.infra.sql import INDEX_SQL
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
 
@@ -163,3 +166,84 @@ async def test_district_region_hint_filters_before_ranking(repository):
         [("11110101", 0.98)],
         1,
     )
+
+
+@pytest.mark.asyncio
+async def test_district_matches_through_upper_region_names(repository):
+    # 읍면동·리를 미리 거를 때, 검색어가 상위 구역 이름에만 있는 행도 남아야 한다.
+    rows, total = await _search(repository, "강원특별자치도")
+    assert (rows[0], total) == (("51", 1.0), 5)
+    rows, total = await _search(repository, "창군")
+    assert ({code for code, _ in rows}, total) == (
+        {"51760", "51760380", "5176038023", "5176038024"},
+        4,
+    )
+    rows, total = await _search(repository, "평창군 대관")
+    assert ({code for code, _ in rows}, total) == ({"51760380", "5176038023", "5176038024"}, 3)
+    assert await _search(repository, "대관령면 횡") == ([("5176038024", 0.85)], 1)
+    assert await _search(repository, "대관령면 횡계리 9") == ([], 0)
+
+
+def _plan_nodes(plan):
+    yield plan
+    for child in plan.get("Plans", ()):
+        yield from _plan_nodes(child)
+
+
+_NO_REGION = dict.fromkeys(
+    (
+        *("sig_cd_filter", "sig_cd_prefix", "bjd_cd_filter", "bjd_cd_prefix"),
+        *("only_sgg", "excluded_sgg", "si", "sgg", "emd", "li"),
+    )
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("statement", "params"),
+    [
+        (search_repo._DISTRICT_SEARCH_SQL, {"query": "대관령면 횡계리 9998"}),
+        (geocode_repo._JIBUN_LEGAL_DONGS, {"li": "횡계리"}),
+        (geocode_repo._JIBUN_MISSING_EUP_MYEON, {"emd": "도암면", "li": "횡계리"}),
+    ],
+    ids=["district", "legal_dongs", "missing_eup_myeon"],
+)
+async def test_region_name_queries_read_name_index_not_boundary_table(
+    repository, statement, params
+):
+    """이름으로 찾는 조회가 도형이 든 리 표를 읽지 않는다(T-331·T-334)."""
+    ddl = [line for line in INDEX_SQL.splitlines() if "_name ON tl_scco_" in line]
+    assert len(ddl) == 2
+    async with repository.engine.connect() as conn:
+        await conn.execution_options(isolation_level="AUTOCOMMIT")
+        for line in ddl:
+            await conn.execute(text(line.removesuffix(";")))
+        for table in ("tl_scco_emd", "tl_scco_li"):
+            await conn.execute(text(f"VACUUM (ANALYZE) {table}"))
+        # 시험 표가 작아 표 전체 읽기가 더 싸다. 색인을 쓸 수 있는지만 본다.
+        await conn.execute(text("SET enable_seqscan = off"))
+        names = statement.compile().params
+        values = {**_NO_REGION, "limit": 10, "offset": 0, **params}
+        plan = (
+            await conn.execute(
+                text(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.text}"),
+                {name: values[name] for name in names},
+            )
+        ).scalar_one()
+        await conn.execute(text("RESET enable_seqscan"))
+    root = (json.loads(plan) if isinstance(plan, str) else plan)[0]["Plan"]
+    nodes = list(_plan_nodes(root))
+    # 대표점을 구하는 마지막 단계만 리 표의 도형을 PK로 읽는다. 맞는 행이 없으면 실행되지 않는다.
+    reads = [
+        node
+        for node in nodes
+        if node.get("Relation Name") == "tl_scco_li" and node["Actual Loops"] > 0
+    ]
+    assert reads
+    assert {(node["Node Type"], node.get("Index Name")) for node in reads} == {
+        ("Index Only Scan", "idx_scco_li_name")
+    }
+    if "query" in params:
+        # 번지로 끝나는 주소는 전체 이름을 만들기 전에 모두 빠진다.
+        candidates = [n for n in nodes if n.get("Subplan Name") == "CTE candidate_lis"]
+        assert [node["Actual Rows"] for node in candidates] == [0]

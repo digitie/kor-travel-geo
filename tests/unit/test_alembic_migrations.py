@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 
 def _migration_revision_lines() -> list[str]:
@@ -255,3 +257,25 @@ def test_t311_road_rn_trgm_migration_matches_fresh_init_index() -> None:
     assert ddl in index_mirror
     assert "ANALYZE tl_sprd_manage" in migration
     assert "DROP INDEX IF EXISTS idx_sprd_manage_rn_nrm_trgm" in migration
+
+
+def test_t331_region_name_index_migration_matches_fresh_init_index() -> None:
+    from kortravelgeo.infra.sql import INDEX_SQL
+
+    spec = importlib.util.spec_from_file_location(
+        "region_name_idx_0040", Path("alembic/versions/0040_t331_region_name_idx.py")
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    index_mirror = Path("sql/indexes.sql").read_text(encoding="utf-8")
+    executed: list[str] = []
+    migration.op = SimpleNamespace(execute=executed.append)
+    migration.upgrade()
+
+    # schema-drift: 마이그레이션, fresh-init INDEX_SQL, sql/indexes.sql이 같은 정의를 쓴다.
+    created = [statement for statement in executed if statement.startswith("CREATE INDEX")]
+    assert len(created) == 2
+    for ddl in created:
+        assert ddl in INDEX_SQL
+        assert ddl in index_mirror

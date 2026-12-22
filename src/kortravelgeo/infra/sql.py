@@ -1175,6 +1175,8 @@ CREATE INDEX IF NOT EXISTS idx_scco_ctprvn_geom ON tl_scco_ctprvn USING GIST (ge
 CREATE INDEX IF NOT EXISTS idx_scco_sig_geom ON tl_scco_sig USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_scco_emd_geom ON tl_scco_emd USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_scco_li_geom ON tl_scco_li USING GIST (geom);
+CREATE INDEX IF NOT EXISTS idx_scco_emd_name ON tl_scco_emd (emd_kor_nm) INCLUDE (emd_cd);
+CREATE INDEX IF NOT EXISTS idx_scco_li_name ON tl_scco_li (li_kor_nm) INCLUDE (li_cd);
 CREATE INDEX IF NOT EXISTS idx_region_radius_parts_geom
   ON region_radius_parts USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_region_radius_parts_level_parent_sido

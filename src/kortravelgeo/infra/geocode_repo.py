@@ -155,8 +155,11 @@ WHERE si_nm = CAST(:si AS text)
 # 이미 정한 법정동들의 지번 lookup. idx_mv_jibun(bjd_cd, mntn_yn, lnbr_mnnm, lnbr_slno)을 탄다.
 _LOOKUP_JIBUN_IN_LEGAL_DONGS = text(_jibun_sql("\nWHERE bjd_cd = ANY(CAST(:bjd_cds AS text[]))"))
 
-# 입력한 시도·시군구의 읍면동(경계 표).
-_NAMED_REGION_CTES = f"""
+# 아래 두 조회는 이름 색인(``idx_scco_li_name``·``idx_scco_emd_name``)에서 시작해 코드로 상위 구역을
+# 찾는다. 시군구를 적지 않은 입력도 같은 이름의 행만 읽고, 경계 도형이 든 표 전체를 읽지 않는다.
+#
+# 입력한 시도·시군구(경계 표).
+_NAMED_SIG_CTE = f"""
 WITH sig AS MATERIALIZED (
   SELECT s.sig_cd
     FROM tl_scco_sig s
@@ -164,49 +167,31 @@ WITH sig AS MATERIALIZED (
    WHERE (CAST(:si AS text) IS NULL OR c.ctp_kor_nm = CAST(:si AS text))
      AND (CAST(:sgg AS text) IS NULL OR s.sig_kor_nm = CAST(:sgg AS text))
 {_former_sido_filter("s.sig_kor_nm")}
-),
-emd AS MATERIALIZED (
-  SELECT e.emd_cd, e.emd_kor_nm AS emd_nm
-    FROM sig
-    JOIN tl_scco_emd e ON e.emd_cd BETWEEN sig.sig_cd || '000' AND sig.sig_cd || '999'
 )"""
 
-
-def _li_of(emd_table: str) -> str:
-    """``emd_table``의 읍면동마다 리를 읽는 FROM 절.
-
-    ``OFFSET 0``은 리 이름 조건이 안으로 들어가 경계 표 전체를 읽는 계획(운영 cold 0.6초)이 되지
-    않게 막고, 읍면동별 PK 범위로 읽게 한다(운영 4ms).
-    """
-    return f"""{emd_table} e
-   CROSS JOIN LATERAL (
-     SELECT li.li_cd, li.li_kor_nm
-       FROM tl_scco_li li
-      WHERE li.li_cd BETWEEN e.emd_cd || '00' AND e.emd_cd || '99'
-     OFFSET 0
-   ) l"""
-
-
 # 입력한 이름에 맞는 법정동 목록(경계 표). MV에는 건물이 있는 번지만 있어, 번지가 한쪽에만 있는
-# 같은 이름의 리는 여기서만 알 수 있다.
+# 같은 이름의 리는 여기서만 알 수 있다. 리가 없는 입력은 읍면동의 모든 리와, 리가 없는 동을 센다.
 _JIBUN_LEGAL_DONGS = text(
-    _NAMED_REGION_CTES
+    _NAMED_SIG_CTE
     + f""",
 legal_dong AS (
-  SELECT l.li_cd AS bjd_cd, e.emd_nm, l.li_kor_nm AS li_nm
-    FROM {_li_of("emd")}
+  SELECT li.li_cd AS bjd_cd
+    FROM tl_scco_li li
+    JOIN sig ON sig.sig_cd = left(li.li_cd, 5)
+    JOIN tl_scco_emd e ON e.emd_cd = left(li.li_cd, 8)
+   WHERE li.li_kor_nm = CAST(:li AS text)
+     AND (CAST(:emd AS text) IS NULL OR e.emd_kor_nm = CAST(:emd AS text))
   UNION ALL
-  SELECT emd.emd_cd || '00', emd.emd_nm, NULL
-    FROM emd
-   WHERE NOT EXISTS (
-     SELECT 1 FROM tl_scco_li l
-      WHERE l.li_cd BETWEEN emd.emd_cd || '00' AND emd.emd_cd || '99'
-   )
+  SELECT coalesce(li.li_cd, e.emd_cd || '00')
+    FROM tl_scco_emd e
+    JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
+    LEFT JOIN tl_scco_li li ON li.li_cd BETWEEN e.emd_cd || '00' AND e.emd_cd || '99'
+   WHERE CAST(:li AS text) IS NULL
+     AND (CAST(:emd AS text) IS NULL OR e.emd_kor_nm = CAST(:emd AS text))
 )
 SELECT DISTINCT bjd_cd
   FROM legal_dong
- WHERE (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text))
-   AND (CAST(:li AS text) IS NULL OR li_nm = CAST(:li AS text))
+ WHERE true
 {_REGION_FILTER}
  LIMIT 2
 """
@@ -217,32 +202,39 @@ SELECT DISTINCT bjd_cd
 #   dong: 같은 시군구의 "X동". 읍면이 동으로 바뀐 곳이다(웅상읍 용당리 → 용당동).
 #   elsewhere: 같은 시도 다른 시군구의 같은 읍면·리. 시군구를 잘못 적었을 수 있다.
 _JIBUN_MISSING_EUP_MYEON = text(
-    _NAMED_REGION_CTES
+    _NAMED_SIG_CTE
     + f""",
-sido_emd AS MATERIALIZED (
-  SELECT e.emd_cd
-    FROM tl_scco_emd e
-    JOIN tl_scco_sig s ON s.sig_cd = left(e.emd_cd, 5)
-   WHERE e.emd_kor_nm = CAST(:emd AS text)
-     AND left(e.emd_cd, 2) IN (SELECT left(sig_cd, 2) FROM sig)
-{_former_sido_filter("s.sig_kor_nm")}
+named_li AS MATERIALIZED (
+  SELECT li.li_cd, e.emd_kor_nm AS emd_nm
+    FROM tl_scco_li li
+    JOIN tl_scco_emd e ON e.emd_cd = left(li.li_cd, 8)
+   WHERE li.li_kor_nm = CAST(:li AS text)
 ),
 legal_dong AS (
-  SELECT 'li' AS kind, l.li_cd AS bjd_cd, e.emd_nm
-    FROM {_li_of("emd")}
-   WHERE l.li_kor_nm = CAST(:li AS text)
+  SELECT 'li' AS kind, n.li_cd AS bjd_cd, n.emd_nm
+    FROM named_li n
+    JOIN sig ON sig.sig_cd = left(n.li_cd, 5)
   UNION ALL
-  SELECT 'dong', emd_cd || '00', emd_nm
-    FROM emd
-   WHERE emd_nm = left(CAST(:li AS text), -1) || '동'
+  SELECT 'dong', e.emd_cd || '00', e.emd_kor_nm
+    FROM tl_scco_emd e
+    JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
+   WHERE e.emd_kor_nm = left(CAST(:li AS text), -1) || '동'
   UNION ALL
-  SELECT 'elsewhere', l.li_cd, CAST(:emd AS text)
-    FROM {_li_of("sido_emd")}
-   WHERE l.li_kor_nm = CAST(:li AS text)
+  SELECT 'elsewhere', n.li_cd, n.emd_nm
+    FROM named_li n
+    JOIN tl_scco_sig s ON s.sig_cd = left(n.li_cd, 5)
+   WHERE n.emd_nm = CAST(:emd AS text)
+     AND left(n.li_cd, 2) IN (SELECT left(sig_cd, 2) FROM sig)
+{_former_sido_filter("s.sig_kor_nm")}
 )
 SELECT kind, bjd_cd, emd_nm
   FROM legal_dong
- WHERE NOT EXISTS (SELECT 1 FROM emd WHERE emd_nm = CAST(:emd AS text))
+ WHERE NOT EXISTS (
+     SELECT 1
+       FROM tl_scco_emd e
+       JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
+      WHERE e.emd_kor_nm = CAST(:emd AS text)
+   )
 {_REGION_FILTER}
  ORDER BY bjd_cd
  LIMIT 50
