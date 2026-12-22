@@ -46,7 +46,7 @@ T-169(enum 정직화)가 `postal`/`category`/`cache`를 제거하고 `detail`(�
 | `V2PointPrecision` | `centroid`·`grid_cell` | **실 producer 있음** |
 | `V2PointPrecision` | `exact`·`interpolated`·`approximate` | **미emit — "정밀도 계층" 명목으로 보존(producer 없음)** |
 | `V2Source` | `local` | 기본·실 producer |
-| `V2Source` | `vworld`·`juso` | `fallback="api"` + local NOT_FOUND + region_hint 없음일 때만 emit(조건부 live) |
+| `V2Source` | `vworld`·`juso` | local NOT_FOUND + region_hint 없음일 때만 emit(조건부 live). `fallback="api"`는 둘 다, `"auto"`는 옛 시도 이름 주소에서 `vworld`만 |
 
 - **문제**: 미emit 값(`detail`, `exact`, `interpolated`, `approximate`)이 published enum에 섞여, 소비자가 "서버가 이 값을 보낼 수 있다"고 오해한다. "정직한 enum"과 "예약/확장 enum"이 한 Literal에 혼재한다.
 - **목표 컨벤션**: **published enum = 현재 emit되는 값.** 예약/확장 예정 값은 schema에 올리지 않고 본 문서·ADR에 "예약 목록"으로 명시한다(producer가 생기면 그때 enum에 추가 + typegen). 조건부 live(`vworld`/`juso`)는 schema description에 "fallback 경로에서만" 주석.

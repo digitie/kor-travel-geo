@@ -27,6 +27,14 @@ _RETRY_BASE_SECONDS = 0.2
 _RETRY_CAP_SECONDS = 2.0
 
 
+class VWorldResponseError(ExternalApiError):
+    """VWorld가 오류 상태로 답했다. ``provider_code``는 VWorld 오류 코드다."""
+
+    def __init__(self, message: str, *, provider_code: str, hint: str | None = None) -> None:
+        super().__init__(message, hint=hint)
+        self.provider_code = provider_code
+
+
 def _retryable(exc: httpx.HTTPError) -> bool:
     """시간 초과·전송 오류·5xx만 다시 시도한다. 4xx(키·입력 오류)는 즉시 실패한다."""
     if isinstance(exc, httpx.HTTPStatusError):
@@ -42,9 +50,11 @@ class ExternalGeocodeClient:
         settings: Settings,
         *,
         http_client: httpx.AsyncClient | None = None,
+        max_attempts: int = _MAX_ATTEMPTS,
     ) -> None:
         self.settings = settings
         self._http_client = http_client
+        self._max_attempts = max_attempts
 
     async def geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
         if self.settings.vworld_api_key is None and self.settings.juso_api_key is None:
@@ -57,14 +67,15 @@ class ExternalGeocodeClient:
                 ),
             )
         if self.settings.vworld_api_key is not None:
-            response = await self._vworld_geocode(inp)
+            response = await self.vworld_geocode(inp)
             if response is not None:
                 return response
         if self.settings.juso_api_key is not None:
             return await self._juso_coord_geocode(inp)
         return None
 
-    async def _vworld_geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
+    async def vworld_geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
+        """VWorld 주소 좌표 조회 한 건. 찾지 못하면 None이다. VWorld 키가 있어야 한다."""
         assert self.settings.vworld_api_key is not None
         payload = await self._get_json(
             self.settings.vworld_url,
@@ -129,12 +140,12 @@ class ExternalGeocodeClient:
         provider = _provider_from_url(url)
 
         async def fetch(client: httpx.AsyncClient) -> dict[str, Any]:
-            for attempt in range(1, _MAX_ATTEMPTS + 1):
+            for attempt in range(1, self._max_attempts + 1):
                 try:
                     response = await client.get(url, params=params)
                     response.raise_for_status()
                 except httpx.HTTPError as exc:
-                    if attempt == _MAX_ATTEMPTS or not _retryable(exc):
+                    if attempt == self._max_attempts or not _retryable(exc):
                         raise
                     await asyncio.sleep(
                         backoff_seconds(
@@ -162,8 +173,14 @@ class ExternalGeocodeClient:
                 return await fetch(client)
         except httpx.HTTPError as exc:
             record_external_api_call(provider, "failure")
-            msg = f"external API request failed: {url}"
-            raise ExternalApiError(msg) from exc
+            # httpx 예외 문구에는 키가 든 요청 URL이 들어 있어 원인 예외를 잇지 않는다.
+            reason = (
+                f"HTTP {exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else type(exc).__name__
+            )
+            msg = f"external API request failed ({reason}): {url}"
+            raise ExternalApiError(msg) from None
 
 
 def _provider_from_url(url: str) -> str:
@@ -188,13 +205,15 @@ def _vworld_response(inp: GeocodeInput, payload: Mapping[str, Any]) -> GeocodeRe
     point = _point(_mapping(result_map.get("point")))
     if point is None:
         return None
-    text = str(result_map.get("text") or inp.address)
-    structure = _mapping(result_map.get("structure"))
+    # 정제된 주소는 응답 바로 아래 ``refined``에 있다(result 안에는 좌표만 있다).
+    refined = _mapping(response.get("refined")) or result_map
+    text = str(refined.get("text") or inp.address)
+    structure = _vworld_structure(_mapping(refined.get("structure")))
     return GeocodeResponse(
         service=_service(inp),
         status="OK",
         input=inp,
-        refined=RefinedAddress(text=text, structure=_structure(structure)),
+        refined=RefinedAddress(text=text, structure=structure),
         result=GeocodeResult(crs=inp.crs, point=point),
         x_extension=GeocodeExtension(
             source="api_vworld",
@@ -212,9 +231,9 @@ def _raise_for_vworld_error(payload: Mapping[str, Any]) -> None:
     text = str(error.get("text") or "VWorld API request failed")
     if code.upper() in {"INVALID_KEY", "INVALIDKEY", "AUTH_ERROR"}:
         msg = "VWorld API authentication failed"
-        raise ExternalApiError(msg, hint=f"{code}: {text}")
+        raise VWorldResponseError(msg, provider_code=code.upper(), hint=f"{code}: {text}")
     msg = "VWorld API returned an error"
-    raise ExternalApiError(msg, hint=f"{code}: {text}")
+    raise VWorldResponseError(msg, provider_code=code.upper(), hint=f"{code}: {text}")
 
 
 def _raise_for_juso_error(payload: Mapping[str, Any], *, provider: str) -> None:
@@ -309,6 +328,15 @@ def _structure(raw: Mapping[str, Any]) -> AddressStructure:
         level5=_str_or_none(raw.get("level5")),
         detail=_str_or_none(raw.get("detail")),
     )
+
+
+def _vworld_structure(raw: Mapping[str, Any]) -> AddressStructure:
+    structure = _structure(raw)
+    # 지번 답의 level4LC는 필지 고유번호 19자리다. 앞 10자리가 법정동코드다.
+    code = structure.level4LC
+    if code is None or len(code) <= 10:
+        return structure
+    return structure.model_copy(update={"level4LC": code[:10]})
 
 
 def _mapping(value: object) -> Mapping[str, Any]:

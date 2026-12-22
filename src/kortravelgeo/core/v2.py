@@ -7,7 +7,12 @@ from typing import Any
 
 from kortravelgeo.dto.address import AddressStructure
 from kortravelgeo.dto.common import AddressType, Point, ResultSource, Status
-from kortravelgeo.dto.geocode import GeocodeResponse, SppnMakareaContext
+from kortravelgeo.dto.geocode import (
+    GeocodeAlternative,
+    GeocodeExtension,
+    GeocodeResponse,
+    SppnMakareaContext,
+)
 from kortravelgeo.dto.reverse import ReverseResponse, ReverseResultItem
 from kortravelgeo.dto.search import SearchResponse, SearchResultItem
 from kortravelgeo.dto.v2 import (
@@ -37,29 +42,68 @@ from .protocols import GeometryLookup
 
 
 def geocode_v2_from_v1(inp: GeocodeV2Input, response: GeocodeResponse) -> GeocodeV2Response:
-    candidate: CandidateV2 | None = None
+    candidates: list[CandidateV2] = []
+    extension = response.x_extension
     if response.refined is not None:
-        source = response.x_extension.source if response.x_extension else "local"
-        candidate = CandidateV2(
-            confidence=response.x_extension.confidence if response.x_extension else 0.0,
-            match_kind=_geocode_match_kind(inp, response),
-            address=_address_from_v1(
-                full=response.refined.text,
-                address_type=response.input.type,
-                structure=response.refined.structure,
+        source = extension.source if extension else "local"
+        candidates.append(
+            CandidateV2(
+                confidence=extension.confidence if extension else 0.0,
+                match_kind=_geocode_match_kind(inp, response),
+                address=_address_from_v1(
+                    full=response.refined.text,
+                    address_type=response.input.type,
+                    structure=response.refined.structure,
+                    metadata=_geocode_metadata(response),
+                ),
+                point=_to_point_v2(response.result.point if response.result else None),
+                point_precision=_geocode_point_precision(response),
+                region=_region_from_structure(response.refined.structure),
+                source=_source_from_v1(source),
                 metadata=_geocode_metadata(response),
-            ),
-            point=_to_point_v2(response.result.point if response.result else None),
-            point_precision=_geocode_point_precision(response),
-            region=_region_from_structure(response.refined.structure),
-            source=_source_from_v1(source),
-            metadata=_geocode_metadata(response),
+            )
         )
+        if extension is not None:
+            candidates.extend(
+                _candidate_from_alternative(inp, response, extension, alternative)
+                for alternative in extension.alternatives or ()
+            )
     return GeocodeV2Response(
         status=response.status,
         input=inp,
-        candidates=(candidate,) if candidate is not None else (),
+        candidates=tuple(candidates[: inp.limit]),
         region_hint_applied=inp.region_hint,
+        ambiguous=extension is not None and extension.region_match == "ambiguous",
+    )
+
+
+def _candidate_from_alternative(
+    inp: GeocodeV2Input,
+    response: GeocodeResponse,
+    extension: GeocodeExtension,
+    alternative: GeocodeAlternative,
+) -> CandidateV2:
+    metadata = {
+        "bd_mgt_sn": alternative.bd_mgt_sn,
+        "rncode_full": alternative.rncode_full,
+        "bjd_cd": alternative.bjd_cd,
+        "zip_no": alternative.zip_no,
+        "buld_nm": alternative.buld_nm,
+        "region_match": extension.region_match,
+    }
+    return CandidateV2(
+        confidence=alternative.confidence,
+        match_kind=_geocode_match_kind(inp, response),
+        address=_address_from_v1(
+            full=alternative.refined.text,
+            address_type=response.input.type,
+            structure=alternative.refined.structure,
+            metadata=metadata,
+        ),
+        point=_to_point_v2(alternative.point),
+        region=_region_from_structure(alternative.refined.structure),
+        source=_source_from_v1(extension.source),
+        metadata=metadata,
     )
 
 
@@ -132,6 +176,7 @@ def merge_geocode_v2_responses(
         input=inp,
         candidates=candidates,
         region_hint_applied=inp.region_hint,
+        ambiguous=any(response.ambiguous for response in responses),
     )
 
 
@@ -474,6 +519,7 @@ def _geocode_metadata(response: GeocodeResponse) -> dict[str, Any]:
         "buld_nm": response.x_extension.buld_nm,
         "detail": response.refined.structure.detail if response.refined else None,
         "national_point_number": response.x_extension.national_point_number,
+        "region_match": response.x_extension.region_match,
     }
 
 

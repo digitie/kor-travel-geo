@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kortravelgeo.core.normalize import AddrParts
 from kortravelgeo.core.protocols import AddressLookup, SppnAreaLookup
 from kortravelgeo.dto.common import Point
+from kortravelgeo.dto.geocode import JibunRegionMatch
 from kortravelgeo.dto.region import RegionHint, region_params
 
 from ._rows import map_address, map_sppn_area
 from .coordinates import project_point_5179_to_4326
 
 FUZZY_ROAD_SIMILARITY_THRESHOLD = 0.42
+_EUP_MYEON_SUFFIXES = ("읍", "면")
 
 _BASE_SELECT = """
 SELECT bd_mgt_sn, rncode_full, rn AS road_nm, buld_mnnm, buld_slno, buld_se_cd,
@@ -76,44 +81,103 @@ _LOOKUP_ROAD_SGG_SUFFIX = text(
 """
 )
 
-_LOOKUP_JIBUN = text(
-    _BASE_SELECT
-    + """
-WHERE (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
-   AND (CAST(:sgg AS text) IS NULL OR sgg_nm = CAST(:sgg AS text))
-   AND (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text) OR li_nm = CAST(:emd AS text))
+def _jibun_sql(region_where: str) -> str:
+    """법정동마다 한 건씩 고르는 지번 lookup SQL.
+
+    같은 번지에 건물이 여럿이면 법정동 안에서 출입구 좌표를 우선해 하나만 남긴다. 결과가 둘
+    이상이면 서로 다른 법정동의 같은 번지라는 뜻이다.
+    """
+    return (
+        "\nSELECT u.* FROM ("
+        + _BASE_SELECT.replace("SELECT bd_mgt_sn", "SELECT DISTINCT ON (bjd_cd) bd_mgt_sn", 1)
+        + region_where
+        + """
+   AND (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text))
+   AND (CAST(:li AS text) IS NULL OR li_nm = CAST(:li AS text))
 """
-    + _REGION_FILTER
-    + """
+        + _REGION_FILTER
+        + """
    AND mntn_yn = :mntn_yn
    AND lnbr_mnnm = :mnnm
    AND lnbr_slno = :slno
- ORDER BY CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
- LIMIT 1
+ ORDER BY bjd_cd, CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
+) u
+ ORDER BY CASE WHEN u.pt_source = 'entrance' THEN 0 ELSE 1 END, u.bd_mgt_sn
+ LIMIT :limit
 """
+    )
+
+
+_LOOKUP_JIBUN = text(
+    _jibun_sql(
+        """
+WHERE (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
+   AND (CAST(:sgg AS text) IS NULL OR sgg_nm = CAST(:sgg AS text))"""
+    )
 )
 
 # 세종특별자치시처럼 시군구가 없는 시도(MV sgg_nm NULL)의 지번 lookup(T-320). ``sgg_nm IS NULL``을
 # 명시해야 idx_mv_jibun_name_exact(si_nm, sgg_nm, mntn_yn, lnbr_mnnm, lnbr_slno, emd_nm,
 # li_nm, ...)가 시도 전체 범위(운영 세종 27,879행)가 아니라 번지·리까지 index 조건으로 탄다.
-# 시군구가 가르던 같은 이름의 리(조치원읍·전의면 신흥리)는 읍면동으로 가른다.
 _LOOKUP_JIBUN_SIDO_WITHOUT_SGG = text(
-    _BASE_SELECT
-    + """
- WHERE si_nm = CAST(:si AS text)
-   AND sgg_nm IS NULL
-   AND (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text) OR li_nm = CAST(:emd AS text))
+    _jibun_sql(
+        """
+WHERE si_nm = CAST(:si AS text)
+   AND sgg_nm IS NULL"""
+    )
+)
+
+# 입력한 이름에 맞는 법정동 목록(경계 표). MV에는 건물이 있는 번지만 있어, 번지가 한쪽에만 있는
+# 같은 이름의 리는 여기서만 알 수 있다. ``named_emd_exists``는 입력한 읍면동이 지금도 있는가다.
+# ``OFFSET 0``은 리 이름 조건이 안으로 들어가 경계 표 전체를 읽는 계획(운영 cold 0.6초)이 되지
+# 않게 막고, 읍면동별 PK 범위로 읽게 한다(운영 4ms).
+_JIBUN_LEGAL_DONGS = text(
+    """
+WITH sig AS MATERIALIZED (
+  SELECT s.sig_cd
+    FROM tl_scco_sig s
+    JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
+   WHERE (CAST(:si AS text) IS NULL OR c.ctp_kor_nm = CAST(:si AS text))
+     AND (CAST(:sgg AS text) IS NULL OR s.sig_kor_nm = CAST(:sgg AS text))
+),
+emd AS MATERIALIZED (
+  SELECT e.emd_cd, e.emd_kor_nm AS emd_nm
+    FROM sig
+    JOIN tl_scco_emd e ON e.emd_cd BETWEEN sig.sig_cd || '000' AND sig.sig_cd || '999'
+),
+legal_dong AS (
+  SELECT l.li_cd AS bjd_cd, emd.emd_nm, l.li_kor_nm AS li_nm
+    FROM emd
+   CROSS JOIN LATERAL (
+     SELECT li.li_cd, li.li_kor_nm
+       FROM tl_scco_li li
+      WHERE li.li_cd BETWEEN emd.emd_cd || '00' AND emd.emd_cd || '99'
+     OFFSET 0
+   ) l
+  UNION ALL
+  SELECT emd.emd_cd || '00', emd.emd_nm, NULL
+    FROM emd
+   WHERE NOT EXISTS (
+     SELECT 1 FROM tl_scco_li l
+      WHERE l.li_cd BETWEEN emd.emd_cd || '00' AND emd.emd_cd || '99'
+   )
+)
+SELECT DISTINCT emd_nm, li_nm, bjd_cd,
+       EXISTS (SELECT 1 FROM emd WHERE emd.emd_nm = CAST(:named_emd AS text)) AS named_emd_exists
+  FROM legal_dong
+ WHERE (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text))
    AND (CAST(:li AS text) IS NULL OR li_nm = CAST(:li AS text))
 """
     + _REGION_FILTER
     + """
-   AND mntn_yn = :mntn_yn
-   AND lnbr_mnnm = :mnnm
-   AND lnbr_slno = :slno
- ORDER BY CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
- LIMIT 1
+ ORDER BY bjd_cd
+ LIMIT :limit
 """
 )
+
+# 응답에 싣는 같은 이름·같은 번지 후보 수의 상한. 운영 자료에서 한 시군구의 최대는 3이다.
+_JIBUN_CANDIDATE_LIMIT = 10
+_LEGAL_DONG_LIMIT = 50
 
 _FUZZY_ROADS = text(
     """
@@ -179,6 +243,37 @@ def _sgg_suffix(parts: AddrParts) -> str | None:
     return parts.sgg
 
 
+def _jibun_region_names(parts: AddrParts) -> tuple[str | None, str | None]:
+    """(읍면동, 리). 읍면 없이 리만 적은 입력은 파서가 리를 읍면동 자리에 둔다."""
+    if parts.li is None and parts.emd is not None and parts.emd.endswith("리"):
+        return None, parts.emd
+    return parts.emd, parts.li
+
+
+def _is_one_legal_dong(
+    parts: AddrParts,
+    *,
+    emd: str | None,
+    li: str | None,
+    region_hint: RegionHint | None,
+) -> bool:
+    """입력만으로 법정동 하나가 정해지는가. 아니면 경계 표에서 몇 곳인지 센다."""
+    if region_hint is not None and region_hint.bjd_cd and len(region_hint.bjd_cd) == 10:
+        return True
+    if parts.si is None or (parts.sgg is None and not parts.sido_without_sgg) or emd is None:
+        return False
+    return li is not None or not emd.endswith(_EUP_MYEON_SUFFIXES)
+
+
+def _with_region_match(
+    found: list[AddressLookup], region_match: JibunRegionMatch
+) -> AddressLookup | None:
+    if not found:
+        return None
+    first, *others = (replace(row, region_match=region_match) for row in found)
+    return replace(first, alternatives=tuple(others))
+
+
 class GeocodeRepository:
     """Geocode lookups against ``mv_geocode_target``."""
 
@@ -231,28 +326,78 @@ class GeocodeRepository:
         *,
         region_hint: RegionHint | None = None,
     ) -> AddressLookup | None:
+        """지번을 찾는다. 입력에 읍면이 있으면 리 이름이 같아도 다른 읍면의 답을 주지 않는다.
+
+        행정구역을 하나로 정할 수 없으면 ``region_match='ambiguous'``와 나머지 후보를 싣는다.
+        입력한 읍면이 지금은 없는 이름이고 그 리가 한 곳뿐이면 이름이 바뀐 것으로 보고 찾는다
+        (``eup_myeon_changed``, 예: 충주시 가금면 → 중앙탑면).
+        """
         if parts.mnnm is None:
             return None
-        statement = _LOOKUP_JIBUN
-        region_names: dict[str, str | None] = {"sgg": parts.sgg, "emd": parts.li or parts.emd}
-        if parts.sido_without_sgg:
-            statement = _LOOKUP_JIBUN_SIDO_WITHOUT_SGG
-            region_names = {"emd": parts.emd, "li": parts.li}
+        emd, li = _jibun_region_names(parts)
         async with self.engine.connect() as conn:
-            row = (
-                await conn.execute(
-                    statement,
-                    {
-                        **region_params(region_hint),
-                        **region_names,
-                        "si": parts.si,
-                        "mntn_yn": parts.mntn_yn,
-                        "mnnm": parts.mnnm,
-                        "slno": parts.slno,
-                    },
+
+            async def lots(emd_nm: str | None) -> list[AddressLookup]:
+                rows = (
+                    await conn.execute(
+                        _LOOKUP_JIBUN_SIDO_WITHOUT_SGG
+                        if parts.sido_without_sgg
+                        else _LOOKUP_JIBUN,
+                        {
+                            **region_params(region_hint),
+                            "si": parts.si,
+                            "sgg": parts.sgg,
+                            "emd": emd_nm,
+                            "li": li,
+                            "mntn_yn": parts.mntn_yn,
+                            "mnnm": parts.mnnm,
+                            "slno": parts.slno,
+                            "limit": _JIBUN_CANDIDATE_LIMIT,
+                        },
+                    )
+                ).mappings().all()
+                return [map_address(dict(row), address_type="parcel") for row in rows]
+
+            async def legal_dongs(emd_nm: str | None) -> list[dict[str, Any]]:
+                # 추정 비용만 높고 실제로는 수 ms인 조회라 JIT 컴파일이 실행보다 비싸다.
+                await conn.execute(text("SET LOCAL jit = off"))
+                rows = (
+                    await conn.execute(
+                        _JIBUN_LEGAL_DONGS,
+                        {
+                            **region_params(region_hint),
+                            "si": parts.si,
+                            "sgg": parts.sgg,
+                            "emd": emd_nm,
+                            "li": li,
+                            "named_emd": emd,
+                            "limit": _LEGAL_DONG_LIMIT,
+                        },
+                    )
+                ).mappings().all()
+                return [dict(row) for row in rows]
+
+            found = await lots(emd)
+            if found:
+                ambiguous = len(found) > 1 or (
+                    not _is_one_legal_dong(parts, emd=emd, li=li, region_hint=region_hint)
+                    and len(await legal_dongs(emd)) > 1
                 )
-            ).mappings().first()
-        return map_address(dict(row), address_type="parcel") if row else None
+                return _with_region_match(found, "ambiguous" if ambiguous else "exact")
+
+            # 읍면 이름이 바뀐 곳만 다시 찾는다. 입력한 읍면이 지금도 있으면 그 읍면에 이 번지가
+            # 없는 것이므로 다른 읍면의 답으로 바꾸지 않는다.
+            if emd is None or li is None or not emd.endswith(_EUP_MYEON_SUFFIXES):
+                return None
+            dongs = await legal_dongs(None)
+            if not dongs or dongs[0]["named_emd_exists"]:
+                return None
+            # 면이 읍으로 바뀐 곳(이름 앞부분이 같음)은 같은 이름의 리가 더 있어도 하나로 정해진다.
+            promoted = [row for row in dongs if row["emd_nm"][:-1] == emd[:-1]]
+            choices = promoted if len(promoted) == 1 else dongs
+            if len(choices) > 1:
+                return _with_region_match(await lots(None), "ambiguous")
+            return _with_region_match(await lots(choices[0]["emd_nm"]), "eup_myeon_changed")
 
     async def fuzzy_roads(
         self,

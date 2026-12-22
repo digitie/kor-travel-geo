@@ -3067,7 +3067,7 @@ export interface components {
             region?: components["schemas"]["RegionV2"] | null;
             /**
              * Source
-             * @description 후보 출처. vworld/juso는 fallback='api'에서만 발신(ADR-060 §2).
+             * @description 후보 출처. vworld는 fallback='auto'(옛 시도 이름 주소)와 'api', juso는 'api'에서만 발신한다(ADR-060 §2).
              * @default local
              * @enum {string}
              */
@@ -3833,6 +3833,31 @@ export interface components {
             plan: unknown;
         };
         /**
+         * ExternalLookupV2
+         * @description ``fallback='auto'``가 외부에 물어본 결과. 묻지 않았으면 응답에 없다.
+         */
+        ExternalLookupV2: {
+            /**
+             * Provider
+             * @default vworld
+             * @constant
+             */
+            provider: "vworld";
+            /** Reason */
+            reason?: ("not_configured" | "busy" | "quota_exceeded" | "timeout" | "provider_error") | null;
+            /**
+             * Retryable
+             * @default false
+             */
+            retryable: boolean;
+            /**
+             * Status
+             * @description found: 외부 답을 후보로 썼다. not_found: 외부에도 없다. unavailable: 확인하지 못했다. 이때 status=NOT_FOUND는 주소가 없다는 뜻이 아니다.
+             * @enum {string}
+             */
+            status: "found" | "not_found" | "unavailable";
+        };
+        /**
          * FileInventoryFileInfo
          * @description 그룹 상세의 개별 파일 (``ops.source_files``).
          */
@@ -4113,8 +4138,30 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /**
+         * GeocodeAlternative
+         * @description 지번 조회가 하나로 정하지 못했을 때의 다른 후보.
+         */
+        GeocodeAlternative: {
+            /** Bd Mgt Sn */
+            bd_mgt_sn?: string | null;
+            /** Bjd Cd */
+            bjd_cd?: string | null;
+            /** Buld Nm */
+            buld_nm?: string | null;
+            /** Confidence */
+            confidence: number;
+            point?: components["schemas"]["Point"] | null;
+            refined: components["schemas"]["RefinedAddress"];
+            /** Rncode Full */
+            rncode_full?: string | null;
+            /** Zip No */
+            zip_no?: string | null;
+        };
         /** GeocodeExtension */
         GeocodeExtension: {
+            /** Alternatives */
+            alternatives?: components["schemas"]["GeocodeAlternative"][] | null;
             /** Bd Mgt Sn */
             bd_mgt_sn?: string | null;
             /** Bjd Cd */
@@ -4125,6 +4172,11 @@ export interface components {
             confidence: number;
             /** National Point Number */
             national_point_number?: string | null;
+            /**
+             * Region Match
+             * @description 지번 조회에서 행정구역을 맞춘 방법. ambiguous이면 같은 이름의 법정동이 둘 이상이라 답을 하나로 정할 수 없다. 이때 나머지 후보는 alternatives에 있다.
+             */
+            region_match?: ("exact" | "eup_myeon_changed" | "ambiguous") | null;
             /** Rncode Full */
             rncode_full?: string | null;
             /** @default local */
@@ -4172,10 +4224,11 @@ export interface components {
             bjd_cd?: string | null;
             /**
              * Fallback
-             * @default none
+             * @description none: 외부에 묻지 않는다. auto: 지금은 없는 시도 이름(강원도·전라북도·전라남도·광주광역시 등)이 적힌 주소를 로컬에서 찾지 못했을 때만 VWorld에 묻는다. api: 로컬에서 찾지 못하면 항상 VWorld·Juso에 묻는다. sig_cd·bjd_cd를 함께 주면 외부에 묻지 않는다.
+             * @default auto
              * @enum {string}
              */
-            fallback: "none" | "api";
+            fallback: "none" | "auto" | "api";
             /**
              * Include Geometry
              * @default false
@@ -4206,10 +4259,11 @@ export interface components {
             bjd_cd?: string | null;
             /**
              * Fallback
-             * @default none
+             * @description none: 외부에 묻지 않는다. auto: 지금은 없는 시도 이름(강원도·전라북도·전라남도·광주광역시 등)이 적힌 주소를 로컬에서 찾지 못했을 때만 VWorld에 묻는다. api: 로컬에서 찾지 못하면 항상 VWorld·Juso에 묻는다. sig_cd·bjd_cd를 함께 주면 외부에 묻지 않는다.
+             * @default auto
              * @enum {string}
              */
-            fallback: "none" | "api";
+            fallback: "none" | "auto" | "api";
             /**
              * Include Geometry
              * @default false
@@ -4234,11 +4288,18 @@ export interface components {
         /** GeocodeV2Response */
         GeocodeV2Response: {
             /**
+             * Ambiguous
+             * @description 지번 입력으로 법정동을 하나로 정할 수 없으면 true. 첫 후보를 정답으로 쓰지 말고 읍·면을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 confidence는 0.5를 넘지 않는다.
+             * @default false
+             */
+            ambiguous: boolean;
+            /**
              * Candidates
              * @default []
              */
             candidates: components["schemas"]["CandidateV2"][];
             dataset?: components["schemas"]["DatasetRef"] | null;
+            external_lookup?: components["schemas"]["ExternalLookupV2"] | null;
             input: components["schemas"]["GeocodeV2Input-Output"];
             /** Query Id */
             query_id?: string;

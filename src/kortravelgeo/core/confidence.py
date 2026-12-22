@@ -6,11 +6,17 @@ import math
 from typing import Literal
 
 from kortravelgeo.dto.common import ResultSource
+from kortravelgeo.dto.geocode import JibunRegionMatch
 
 PointSource = Literal["entrance", "centroid"]
 
 LOCAL_EXACT_CONFIDENCE = 1.0
 CENTROID_CONFIDENCE_CAP = 0.82
+# 지번 조회가 행정구역을 하나로 정하지 못했거나(ambiguous), 바뀐 읍면 이름을 추정했을 때의 상한.
+JIBUN_REGION_CONFIDENCE_CAPS: dict[JibunRegionMatch, float] = {
+    "ambiguous": 0.5,
+    "eup_myeon_changed": 0.9,
+}
 SPPN_GRID_CONFIDENCE = 0.72
 VWORLD_FALLBACK_CONFIDENCE = 0.70
 JUSO_FALLBACK_CONFIDENCE = 0.65
@@ -29,10 +35,13 @@ def geocode_lookup_confidence(
     value: float | int | None,
     *,
     pt_source: PointSource | None,
+    region_match: JibunRegionMatch | None = None,
 ) -> float:
     confidence = clamp_confidence(value, default=LOCAL_EXACT_CONFIDENCE)
     if pt_source == "centroid":
         confidence = min(confidence, CENTROID_CONFIDENCE_CAP)
+    if region_match is not None:
+        confidence = min(confidence, JIBUN_REGION_CONFIDENCE_CAPS.get(region_match, 1.0))
     return confidence
 
 

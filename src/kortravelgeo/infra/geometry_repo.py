@@ -16,6 +16,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql.elements import TextClause
 
+from kortravelgeo.core.normalize import modernize_sido
 from kortravelgeo.core.protocols import GeometryLookup
 from kortravelgeo.dto.common import Point
 from kortravelgeo.dto.region import RegionHint, region_params
@@ -483,6 +484,8 @@ class GeometryRepository:
         limit: int = 10,
         region_hint: RegionHint | None = None,
     ) -> list[GeometryLookup]:
+        # 경계 표에는 지금 시도 이름만 있다.
+        query = modernize_sido(query)
         params = {
             "query": query,
             "limit": limit,

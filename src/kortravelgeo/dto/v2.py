@@ -30,7 +30,10 @@ V2Source = Literal["local", "vworld", "juso"]
 #   match_kind: "detail" (typed 상세주소) — reserved, no producer.
 #   point_precision: "exact"/"interpolated"/"approximate" — reserved, no producer.
 V2MatchKind = Literal["road", "parcel", "keyword", "region", "sppn", "poi"]
-V2FallbackMode = Literal["none", "api"]
+V2FallbackMode = Literal["none", "auto", "api"]
+ExternalUnavailableReason = Literal[
+    "not_configured", "busy", "quota_exceeded", "timeout", "provider_error"
+]
 V2PointPrecision = Literal["centroid", "grid_cell"]
 V2GeometryKind = Literal["building", "region", "road"]
 RegionWithinRadiusLevel = Literal["sido", "sigungu", "emd"]
@@ -142,7 +145,10 @@ class CandidateV2(FrozenModel):
     place: PlaceV2 | None = None
     source: V2Source = Field(
         default="local",
-        description="후보 출처. vworld/juso는 fallback='api'에서만 발신(ADR-060 §2).",
+        description=(
+            "후보 출처. vworld는 fallback='auto'(옛 시도 이름 주소)와 'api', juso는 'api'에서만 "
+            "발신한다(ADR-060 §2)."
+        ),
     )
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -157,7 +163,15 @@ class GeocodeV2Input(FrozenModel):
     bjd_cd: str | None = Field(default=None, pattern=r"^(\d{8}|\d{10})$")
     bbox: BBoxV2 | None = None
     limit: int = Field(default=10, ge=1, le=100)
-    fallback: V2FallbackMode = "none"
+    fallback: V2FallbackMode = Field(
+        default="auto",
+        description=(
+            "none: 외부에 묻지 않는다. auto: 지금은 없는 시도 이름(강원도·전라북도·전라남도·"
+            "광주광역시 등)이 적힌 주소를 로컬에서 찾지 못했을 때만 VWorld에 묻는다. "
+            "api: 로컬에서 찾지 못하면 항상 VWorld·Juso에 묻는다. "
+            "sig_cd·bjd_cd를 함께 주면 외부에 묻지 않는다."
+        ),
+    )
     include_geometry: bool = False
 
     @field_validator("query", "road_address", "jibun_address", "keyword")
@@ -180,12 +194,34 @@ class GeocodeV2Input(FrozenModel):
         return RegionHint(sig_cd=self.sig_cd, bjd_cd=self.bjd_cd)
 
 
+class ExternalLookupV2(FrozenModel):
+    """``fallback='auto'``가 외부에 물어본 결과. 묻지 않았으면 응답에 없다."""
+
+    provider: Literal["vworld"] = "vworld"
+    status: Literal["found", "not_found", "unavailable"] = Field(
+        description=(
+            "found: 외부 답을 후보로 썼다. not_found: 외부에도 없다. unavailable: 확인하지 "
+            "못했다. 이때 status=NOT_FOUND는 주소가 없다는 뜻이 아니다."
+        )
+    )
+    reason: ExternalUnavailableReason | None = None
+    retryable: bool = False
+
+
 class GeocodeV2Response(FrozenModel):
     status: Status
     query_id: str = Field(default_factory=lambda: uuid4().hex)
     input: GeocodeV2Input
     candidates: tuple[CandidateV2, ...] = ()
     region_hint_applied: RegionHint | None = None
+    ambiguous: bool = Field(
+        default=False,
+        description=(
+            "지번 입력으로 법정동을 하나로 정할 수 없으면 true. 첫 후보를 정답으로 쓰지 말고 "
+            "읍·면을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 confidence는 0.5를 넘지 않는다."
+        ),
+    )
+    external_lookup: ExternalLookupV2 | None = None
     # ADR-069 D7: the local dataset behind this answer; omitted when no release is active.
     dataset: DatasetRef | None = None
 

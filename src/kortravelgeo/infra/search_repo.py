@@ -7,7 +7,7 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from kortravelgeo.core.normalize import compact, normalize_spaces, parse_address
+from kortravelgeo.core.normalize import compact, modernize_sido, normalize_spaces, parse_address
 from kortravelgeo.core.protocols import SearchLookup
 from kortravelgeo.dto.region import RegionHint, region_params
 from kortravelgeo.exceptions import InvalidAddressError
@@ -313,6 +313,8 @@ class SearchRepository:
     ) -> tuple[list[SearchLookup], int]:
         if search_type not in {"address", "road", "district"}:
             return ([], 0)
+        # 경계 표와 MV에는 지금 시도 이름만 있다.
+        query = modernize_sido(query)
         offset = (page - 1) * size
         hint_params = region_params(region_hint)
         query_nrm = _normalize_search_query(query)

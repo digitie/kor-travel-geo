@@ -309,7 +309,7 @@ await client.geocode(query="왕산로 189-4", sig_cd="11230", bjd_cd="1123010700
 4. 결과 없으면 `GeocodeResponse(status="NOT_FOUND")`.
 5. `RefinedAddress(text, structure)` 빌드. `GeocodeExtension(source="local", confidence, bd_mgt_sn, rncode_full, bjd_cd, zip_no, zip_source, buld_nm)`.
 
-Confidence 산정은 T-172 이후 `kortravelgeo.core.confidence`가 담당한다. Local exact 기본값은 `1.0`이고, `pt_source="centroid"`는 `0.82` cap을 적용한다. 국가지점번호 10m grid cell 후보는 geocode/reverse 모두 `0.72`, VWorld fallback은 `0.70`, Juso fallback은 `0.65`다. Reverse v2 주소 후보는 `1 - distance_m / radius_m` 선형식으로 거리 증가에 따라 단조 감소한다.
+Confidence 산정은 T-172 이후 `kortravelgeo.core.confidence`가 담당한다. Local exact 기본값은 `1.0`이고, `pt_source="centroid"`는 `0.82` cap을 적용한다. 국가지점번호 10m grid cell 후보는 geocode/reverse 모두 `0.72`, VWorld fallback은 `0.70`, Juso fallback은 `0.65`다. 지번 조회가 법정동을 정하지 못한 답(`ambiguous`)은 `0.5`, 없어진 읍·면 이름을 새 이름으로 찾은 답은 `0.9`를 넘지 않는다. Reverse v2 주소 후보는 `1 - distance_m / radius_m` 선형식으로 거리 증가에 따라 단조 감소한다.
 
 `fallback="api"`는 core가 직접 HTTP를 호출하지 않는다. `AsyncAddressClient.geocode()`가 내부 v1 호환 geocode 경로를 실행하다가 로컬 core 결과가 `NOT_FOUND`일 때만 `infra/external_api.py::ExternalGeocodeClient`를 호출하고, 결과를 후보 schema로 투영한다. 호출 순서는 vworld 주소 좌표 API → juso 검색 + 좌표 API다. Juso 좌표 API의 `admCd`/`rnMgtSn`/`udrtYn`/`buldMnnm`/`buldSlno`는 `core.address.AddressCodeSet`으로 정규화한 뒤 전달한다(T-056). 외부 응답은 내부적으로 `GeocodeResponse` DTO로 변환한 뒤 공개 응답에서는 `CandidateV2.source = "vworld" | "juso"`로 노출한다. 단, T-057 region hint가 명시된 요청에서는 외부 provider가 hint를 보존하지 못하므로 로컬 `NOT_FOUND` 뒤에도 외부 fallback을 호출하지 않는다.
 

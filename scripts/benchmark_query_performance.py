@@ -491,6 +491,7 @@ async def build_corpus(engine: AsyncEngine, *, cases_per_group: int) -> tuple[Be
         parcel_wide_params["si"] = None
         parcel_wide_params["sgg"] = None
         parcel_wide_params["emd"] = None
+        parcel_wide_params["li"] = None
         cases.append(
             BenchmarkCase(
                 case_id=f"Q2-parcel-bjd-{idx:03d}",
@@ -499,7 +500,7 @@ async def build_corpus(engine: AsyncEngine, *, cases_per_group: int) -> tuple[Be
                 params=_with_region_params(parcel_wide_params, bjd_cd=str(row["bjd_cd"])),
                 label=_row_label(row),
                 source="mv_geocode_target",
-                note="si/sgg/emd removed and bjd_cd filter applied",
+                note="si/sgg/emd/li removed and bjd_cd filter applied",
             )
         )
 
@@ -1312,7 +1313,9 @@ def _parcel_params(row: Mapping[str, Any]) -> Params:
         **EMPTY_REGION_PARAMS,
         "si": row["si_nm"],
         "sgg": row["sgg_nm"],
-        "emd": row["li_nm"] or row["emd_nm"],
+        "emd": row["emd_nm"],
+        "li": row["li_nm"],
+        "limit": 10,
         "mntn_yn": row["mntn_yn"],
         "mnnm": row["lnbr_mnnm"],
         "slno": row["lnbr_slno"],

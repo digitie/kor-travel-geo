@@ -35,6 +35,10 @@ _SERVICE: ContextVar[CacheService | None] = ContextVar("ktg_result_cache_service
 def _cacheable(payload: dict[str, Any]) -> bool:
     if payload.get("status") != "OK":
         return False
+    # 외부에 물어본 답은 저장하지 않는다. 확인하지 못한 결과가 굳어지면 안 되고, 외부 답은
+    # fallback='api'와 같이 cache에 두지 않는다.
+    if payload.get("external_lookup") is not None:
+        return False
     # A transient optional-geometry timeout must not become a cached degraded answer.
     return not any(
         isinstance(candidate, dict) and candidate.get("geometry_error") is not None

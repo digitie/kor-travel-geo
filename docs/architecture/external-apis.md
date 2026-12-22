@@ -219,7 +219,8 @@ NEXT_PUBLIC_VWORLD_API_KEY=your_vworld_api_key
 - **호출 순서**: vworld 주소 좌표 API를 먼저 시도하고, 키가 없거나 결과가 없으면 juso 검색 API + juso 좌표 API를 시도한다. 두 공급자 모두 실패하거나 키가 없으면 로컬 `NOT_FOUND` 응답을 그대로 반환한다.
 - **응답 매핑**: 외부 응답은 내부적으로 `GeocodeResponse`로 변환한 뒤 Python 공개 API에서는 `CandidateV2.source`에 `vworld` 또는 `juso`로 남긴다. REST v1에서는 기존처럼 `x_extension.source`에 `api_vworld` 또는 `api_juso`를 보존한다.
 - **재시도**: 5xx·timeout·전송 오류만 최대 3회 시도한다. 4xx(429 포함)는 즉시 실패(키 오류, 입력 오류 — 대기 상한 2초로는 쿼터 회복을 기다릴 수 없다). 대기는 Common `kortravelcommon.backoff.backoff_seconds`(0.2초부터 두 배, 상한 2초, equal jitter)로 계산한다.
-- **회로차단**: 같은 외부 서비스에 1분 내 5회 연속 실패하면 60초 동안 폴백 호출 차단(로컬만 응답). `httpx` + 자체 카운터 또는 `purgatory`.
+- **옛 시도 이름 주소(`fallback="auto"`)**: `src/kortravelgeo/infra/former_sido_lookup.py`가 VWorld에만 한 번 묻는다. 순서는 로컬(새 시도 이름으로 변환) → VWorld → 비슷한 도로명·행정구역 후보다. 이름만 바꾸면 되는 주소는 외부 호출 없이 로컬에서 끝나고, 로컬에 없는 번지·건물만 VWorld로 간다. 재시도하지 않고 전체 2초(`KTG_VWORLD_AUTO_TIMEOUT_SECONDS`)에서 끊는다. 프로세스마다 동시 4건, 분당 120건, 하루 5,000건(`KTG_VWORLD_AUTO_DAILY_LIMIT`, 0이면 끔, 한국 시각 자정 기준)까지 부른다. 연속 3회 실패하면 60초, 키 오류나 한도 초과 답을 받으면 10분 동안 부르지 않는다. 답의 시도·시군구가 입력과 다르면 버린다. 실패는 오류로 올리지 않고 `external_lookup.status="unavailable"`로 알리며 cache에 두지 않는다. 하루 상한은 키를 함께 쓰는 지도·다른 앱 몫을 남긴 값이다. 실제 한도는 VWorld 콘솔에서 확인한다.
+- **회로차단(`fallback="api"`, 미구현 설계)**: 같은 외부 서비스에 1분 내 5회 연속 실패하면 60초 동안 폴백 호출 차단(로컬만 응답). `httpx` + 자체 카운터 또는 `purgatory`.
 - **쿼터 보호**: 일 한도의 80%에 도달하면 Prometheus 알람. 90% 초과 시 자동으로 polling 인터벌 늘리거나 폴백 비활성화.
 - **로그**: 호출 1건당 한 줄 structlog — 서비스명·응답 시간·상태·응답 크기. 키 자체는 절대 로그에 남기지 않음(`SecretStr`은 repr이 `**********`).
 

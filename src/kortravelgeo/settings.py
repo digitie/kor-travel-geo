@@ -107,6 +107,10 @@ class Settings(BaseSettings):
     juso_coord_api_key: SecretStr | None = None
     vworld_api_key: SecretStr | None = None
     vworld_url: str = "https://api.vworld.kr/req/address"
+    #: ``fallback='auto'``가 옛 시도 이름 주소로 VWorld를 부르는 프로세스별 하루 상한. 0이면 끈다.
+    vworld_auto_daily_limit: int = Field(default=5_000, ge=0)
+    #: 그 호출 한 번의 전체 시간 상한(초). 넘기면 로컬 답만 돌려준다.
+    vworld_auto_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
     epost_api_key: SecretStr | None = None
     epost_download_url: str = (
         "http://openapi.epost.go.kr/postal/downloadAreaCodeService/"

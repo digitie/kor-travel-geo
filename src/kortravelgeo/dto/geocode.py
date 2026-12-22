@@ -20,6 +20,11 @@ from .common import (
 )
 
 FallbackMode = Literal["off", "local_only", "api"]
+# 지번 조회가 행정구역을 어떻게 맞췄는가.
+# exact: 입력으로 법정동 하나가 정해졌다.
+# eup_myeon_changed: 입력한 읍면이 지금은 없는 이름이고, 그 리가 한 곳뿐이라 그곳으로 찾았다.
+# ambiguous: 같은 이름의 법정동이 둘 이상이라 하나로 정할 수 없다.
+JibunRegionMatch = Literal["exact", "eup_myeon_changed", "ambiguous"]
 VWorldAddressType = Literal["ROAD", "PARCEL"]
 
 
@@ -58,6 +63,19 @@ class SppnMakareaContext(FrozenModel):
     area_m2: float | None = Field(default=None, ge=0.0)
 
 
+class GeocodeAlternative(FrozenModel):
+    """지번 조회가 하나로 정하지 못했을 때의 다른 후보."""
+
+    refined: RefinedAddress
+    point: Point | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    bd_mgt_sn: str | None = None
+    rncode_full: str | None = None
+    bjd_cd: str | None = None
+    zip_no: str | None = None
+    buld_nm: str | None = None
+
+
 class GeocodeExtension(FrozenModel):
     source: ResultSource = "local"
     confidence: float = Field(ge=0.0, le=1.0)
@@ -69,6 +87,14 @@ class GeocodeExtension(FrozenModel):
     buld_nm: str | None = None
     national_point_number: str | None = None
     sppn_makarea: SppnMakareaContext | None = None
+    region_match: JibunRegionMatch | None = Field(
+        default=None,
+        description=(
+            "지번 조회에서 행정구역을 맞춘 방법. ambiguous이면 같은 이름의 법정동이 둘 이상이라 "
+            "답을 하나로 정할 수 없다. 이때 나머지 후보는 alternatives에 있다."
+        ),
+    )
+    alternatives: tuple[GeocodeAlternative, ...] | None = None
 
 
 class GeocodeResponse(FrozenModel):
