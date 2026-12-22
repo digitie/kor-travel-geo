@@ -159,6 +159,7 @@ def map_region_search(row: Mapping[str, Any]) -> SearchLookup:
         address=title,
         lookup=lookup,
         score=score,
+        ambiguous=bool(row["ambiguous"]),
     )
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from kortravelgeo.dto.address import AddressStructure
@@ -33,12 +33,14 @@ from kortravelgeo.dto.v2 import (
 )
 
 from .confidence import (
+    REGION_AMBIGUOUS_CONFIDENCE_CAP,
     geometry_confidence,
     reverse_distance_confidence,
     search_confidence,
     sppn_reverse_confidence,
 )
-from .protocols import GeometryLookup
+from .protocols import GeometryLookup, SearchLookup
+from .searcher import search_result_item
 
 
 def geocode_v2_from_v1(inp: GeocodeV2Input, response: GeocodeResponse) -> GeocodeV2Response:
@@ -142,6 +144,33 @@ def geocode_v2_from_search(inp: GeocodeV2Input, response: SearchV2Response) -> G
         input=inp,
         candidates=candidates,
         region_hint_applied=inp.region_hint,
+    )
+
+
+def geocode_v2_from_region_lookups(
+    inp: GeocodeV2Input, rows: Sequence[SearchLookup]
+) -> GeocodeV2Response:
+    """행정구역 이름으로 찾은 후보. 하나로 정할 수 없으면 모호하다고 알리고 신뢰도를 낮춘다.
+
+    판정은 저장소가 잘리지 않은 결과 전체로 하고 행에 실어 준다. 여기 온 행만 보고 정하지 않는다.
+    """
+    ambiguous = any(row.ambiguous for row in rows)
+    candidates = dedupe_candidates(
+        (_candidate_from_search_item(search_result_item(row)) for row in rows), limit=inp.limit
+    )
+    if ambiguous:
+        candidates = tuple(
+            c.model_copy(
+                update={"confidence": min(c.confidence, REGION_AMBIGUOUS_CONFIDENCE_CAP)}
+            )
+            for c in candidates
+        )
+    return GeocodeV2Response(
+        status="OK" if candidates else "NOT_FOUND",
+        input=inp,
+        candidates=candidates,
+        region_hint_applied=inp.region_hint,
+        ambiguous=ambiguous,
     )
 
 

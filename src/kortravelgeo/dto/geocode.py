@@ -21,7 +21,7 @@ from .common import (
 
 FallbackMode = Literal["off", "local_only", "api"]
 # 지번 조회가 행정구역을 어떻게 맞췄는가.
-# exact: 입력으로 법정동 하나가 정해졌다.
+# exact: 입력으로 법정동 하나가 정해졌다. 면이 같은 이름의 읍으로 승격된 곳을 포함한다.
 # eup_myeon_changed: 입력한 읍면이 그 시군구에 없고 맞는 법정동이 한 곳뿐이라 그곳으로 찾았다(추정).
 # ambiguous: 같은 이름의 법정동이 둘 이상이라 하나로 정할 수 없다.
 JibunRegionMatch = Literal["exact", "eup_myeon_changed", "ambiguous"]

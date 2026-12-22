@@ -109,18 +109,13 @@ def test_search_repo_uses_exact_preflight_before_broad_trgm_search() -> None:
 
 def test_search_repo_supports_district_candidates_from_admin_polygons() -> None:
     sql = str(search_repo._DISTRICT_SEARCH_SQL)
-    source = inspect.getsource(search_repo.SearchRepository.search)
+    source = inspect.getsource(search_repo.SearchRepository._search_district)
 
     assert "tl_scco_sig" in sql
     assert "tl_scco_emd" in sql
     assert "ST_PointOnSurface" in sql
     assert "map_region_search" in source
-    assert 'search_type == "district"' in source
-    district_start = source.index('search_type == "district"')
-    district_branch = source[district_start : source.index("exact_params")]
-    assert district_branch.index('SET LOCAL jit = off"') < district_branch.index(
-        "_DISTRICT_SEARCH_SQL"
-    )
+    assert source.index("PLAN_PER_CALL_SQL") < source.index("_DISTRICT_SEARCH_SQL")
 
 
 def test_district_search_defers_points_and_normalizes_titles_once() -> None:
@@ -290,6 +285,49 @@ async def test_road_geometries_uses_full_scan_only_for_like_metachars_or_one_cha
     assert "set_config('jit', 'off', true)" in settings_sql
     assert engine.conn.params[1]["query"] == query
     assert engine.conn.params[1]["limit"] == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("search_type", "searched"),
+    [
+        # 도로명·건물명 검색은 비슷한 정도로 찾으므로 시도 줄임말을 펴지 않는다.
+        ("address", {"서울 중앙"}),
+        ("road", {"서울 중앙"}),
+        ("district", {"서울 중앙", "서울특별시 중앙"}),
+    ],
+)
+async def test_only_district_search_expands_short_sido(
+    search_type: Any, searched: set[str]
+) -> None:
+    class Result:
+        def mappings(self) -> Result:
+            return self
+
+        def all(self) -> list[dict[str, Any]]:
+            return []
+
+    class Conn:
+        async def execute(self, _statement: object, params: dict[str, Any] | None = None) -> Result:
+            seen.update(v for k, v in (params or {}).items() if k in {"query", "query_nrm"})
+            return Result()
+
+        async def __aenter__(self) -> Conn:
+            return self
+
+        async def __aexit__(self, *_args: object) -> bool:
+            return False
+
+    class Engine:
+        def begin(self) -> Conn:
+            return Conn()
+
+    seen: set[str] = set()
+    repository = search_repo.SearchRepository(Engine())  # type: ignore[arg-type]
+    assert await repository.search("서울 중앙", search_type=search_type, page=1, size=5) == ([], 0)
+    assert {q.replace(" ", "") for q in seen} == {
+        q.replace(" ", "") for q in searched
+    }
 
 
 def test_text_search_queries_use_slim_mv_before_target_join() -> None:

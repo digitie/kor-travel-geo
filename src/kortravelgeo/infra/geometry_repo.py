@@ -31,6 +31,7 @@ from kortravelgeo.dto.v2 import (
 from kortravelgeo.exceptions import GeometryTimeoutError
 
 from .metrics import record_geometry_lookup
+from .sql import PLAN_PER_CALL_SQL
 
 _BUILDING_DETAIL_RE = re.compile(r"^(?P<underground>지하\s*)?(?P<main>\d+)(?:-(?P<sub>\d+))?$")
 
@@ -220,14 +221,9 @@ _ROAD_GEOMETRY_SCAN_SQL = text(
     "\nWITH" + _ROAD_QUERY_INPUT_CTE + "," + _ROAD_ROWS_CTE + _ROAD_RANKED_SQL
 )
 
-# 트랜잭션 한정 설정. prepared statement의 generic plan은 "(:hint IS NULL OR ...)" 지역 필터를
-# 행 1개로 추정해, 후보가 많은 질의(지역명·한 글자 등)에서 tl_scco_sig를 행마다 순차 스캔하는
-# 중첩 루프를 고른다(로컬 실측 3초 → 11초). 매 실행을 실제 값으로 계획하고, 이 질의에선 이득 없이
-# 수백 ms(cold 수 초)를 쓰는 JIT도 끈다.
-_ROAD_GEOMETRY_PLAN_SETTINGS_SQL = text(
-    "SELECT set_config('plan_cache_mode', 'force_custom_plan', true),"
-    " set_config('jit', 'off', true)"
-)
+# generic plan은 지역 필터를 행 1개로 추정해, 후보가 많은 질의(지역명·한 글자 등)에서 tl_scco_sig를
+# 행마다 순차 스캔하는 중첩 루프를 고른다(로컬 실측 3초 → 11초).
+_ROAD_GEOMETRY_PLAN_SETTINGS_SQL = text(PLAN_PER_CALL_SQL)
 
 _REGION_CTPRVN_SQL = text(
     """

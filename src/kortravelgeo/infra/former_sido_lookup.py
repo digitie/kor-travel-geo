@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from kortravelcommon.circuit import TransportCircuit
 from kortravelcommon.outbound_rate import RateLimits, RateWindow, admit
 
-from kortravelgeo.core.normalize import AddrParts, within_former_sido
+from kortravelgeo.core.normalize import AddrParts
 from kortravelgeo.dto.geocode import GeocodeInput, GeocodeResponse
 from kortravelgeo.dto.v2 import ExternalLookupV2, ExternalUnavailableReason
 from kortravelgeo.exceptions import ExternalApiError
@@ -167,7 +167,7 @@ class FormerSidoLookup:
             self._active -= 1
         self._circuit.success(permit)
         answer = _NOT_FOUND
-        if response is not None and _in_requested_region(response, parts):
+        if response is not None:
             answer = FormerSidoAnswer(ExternalLookupV2(status="found"), response)
         self._remember(key, answer)
         record_former_sido_lookup(answer.lookup.status, "asked")
@@ -196,31 +196,3 @@ class FormerSidoLookup:
             reason,
             f": {_CIRCUIT_OPEN_SECONDS:.0f}초 동안 부르지 않습니다." if opened else "",
         )
-
-
-def _in_requested_region(response: GeocodeResponse, parts: AddrParts) -> bool:
-    """답이 입력한 시도·시군구·읍면·리 안에 있는가. 이름만 비슷한 다른 지역의 답을 버린다."""
-    if response.refined is None:
-        return False
-    if not parts.is_road and parts.li is not None and (
-        parts.li not in response.refined.text.split()
-    ):
-        return False
-    structure = response.refined.structure
-    if structure is None or structure.level1 != parts.si:
-        return False
-    # 지번 답의 level4L은 읍면이나 법정동, 도로명 답의 level3은 읍면이다. 행정동(level4A)은 같은
-    # 시군구의 다른 법정동과 이름이 겹칠 수 있어 보지 않는다. VWorld도 행정동 이름으로는 지번을
-    # 찾지 않는다.
-    emd = (structure.level3 if parts.is_road else structure.level4L) or ""
-    if parts.emd is not None and parts.emd.endswith(("읍", "면")):
-        # 면이 읍으로 바뀐 것(문막면 → 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과
-        # 가를 수 없어 받지 않는다.
-        if not emd.endswith(("읍", "면")) or emd[:-1] != parts.emd[:-1]:
-            return False
-    elif not parts.is_road and emd != parts.emd:
-        return False
-    sgg = structure.level2
-    if parts.sgg is None:
-        return within_former_sido(parts.former_sido, sgg)
-    return sgg is not None and (sgg == parts.sgg or sgg.endswith(f" {parts.sgg}"))

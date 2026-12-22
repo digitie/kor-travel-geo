@@ -12,7 +12,7 @@
 - `/v2/geocode`의 `include_geometry=true`는 기존 `CandidateV2.point`를 도형으로 대체하지 않는다. 응답은 `point + geometry` 구조이며, `geometry.kind`는 `building`, `region`, `road` 중 하나다.
 - `sig_cd`는 2자리 시도 또는 5자리 시군구, `bjd_cd`는 8자리 prefix 또는 10자리 법정동 코드다.
 - `/v2/geocode`의 `fallback` 기본값은 `auto`다. 옛 시도 이름(강원도·전라북도·전라남도·광주광역시 등) 주소를 로컬에서 찾지 못했을 때만 VWorld에 묻는다. `external_lookup.status="unavailable"`이면 `NOT_FOUND`를 확정으로 저장하지 않는다. 외부 호출을 막으려면 `none`, 항상 쓰려면 `api`다.
-- `/v2/geocode`의 `ambiguous=true`는 지번의 법정동을 하나로 정하지 못했다는 뜻이다. 첫 후보를 정답으로 쓰지 않는다.
+- `/v2/geocode`의 `ambiguous=true`는 지번의 법정동이나 행정구역 이름의 위치를 하나로 정하지 못했다는 뜻이다. 첫 후보를 정답으로 쓰지 않는다.
 - `/v2/dataset/version`·`/v2/dataset/history`의 소비자 데이터 비교는 `data_token` 동등성으로만 한다.
   지문이 없으면 판정 불가이며 `version_token`은 관측용이다. 불투명 토큰을 파싱·정렬하지 않는다.
   저장된 토큰이 없던 소비자가 처음 받은 `data_token`은 기준선으로 저장만 한다(재해석은 저장값과 새 값이 둘 다 있고 다를 때만, 2026-10-15).
