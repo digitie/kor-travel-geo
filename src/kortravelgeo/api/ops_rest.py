@@ -556,8 +556,13 @@ def _run_list_item(node: Mapping[str, Any], location: str, signature: str | None
 
 
 def _status(value: Any) -> Any:
-    """계약 run 상태 8종 밖(`MANAGED` 등)은 `NOT_STARTED`로 — 한 행이 목록 전체를 깨지 않게."""
+    """계약 run 상태 8종 밖(`MANAGED` 등)은 `NOT_STARTED`로 — 한 행이 목록 전체를 깨지 않게.
+
+    `SUSPENDED`(Dagster 1.13.35)는 시작한 뒤 끝나지 않은 run이라 `STARTED`로 보인다.
+    """
     text_value = str(value or "")
+    if text_value == "SUSPENDED":
+        return "STARTED"
     return text_value if text_value in _RUN_STATUSES else "NOT_STARTED"
 
 

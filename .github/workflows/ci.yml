@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -38,7 +38,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: promtool check rules + test rules
@@ -54,9 +54,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
     with:
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
       frontends: >-
         [{"package":"kor-travel-geo-ui/package.json","lock":"kor-travel-geo-ui/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
@@ -68,8 +68,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           # pip cache keeps the GDAL binding wheel built from sdist (~30s per job) and downloads.
@@ -86,7 +86,7 @@ jobs:
           sudo apt-get -o Dpkg::Lock::Timeout=120 install -y --no-install-recommends gdal-bin libgdal-dev
       - name: Install backend
         run: |
-          python -m pip install --upgrade pip==26.3
+          python -m pip install --upgrade pip==26.3.1
           python -m pip install "gdal==$(gdal-config --version)"
           python -m pip install -e ".[api,loaders,dev]" -c docker/constraints-shared-python.txt
       - name: Lint and type-check
@@ -127,8 +127,8 @@ jobs:
       KTG_TEST_PG_DSN: postgresql+psycopg://postgres:postgres@localhost:5432/kor_travel_geo_ci_test
       TMPDIR: /tmp
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -153,7 +153,7 @@ jobs:
           pg_dump --version
       - name: Install backend
         run: |
-          python -m pip install --upgrade pip==26.3
+          python -m pip install --upgrade pip==26.3.1
           python -m pip install "gdal==$(gdal-config --version)"
           python -m pip install -e ".[api,loaders,dev]" -c docker/constraints-shared-python.txt
       - name: Bootstrap the scratch database (init-db + alembic stamp head)
@@ -377,8 +377,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -404,7 +404,7 @@ jobs:
       # tests run on the versions the image ships; test_image_constraints.py checks it.
       - name: Install main lib + Dagster package in one resolve (like dagster.Dockerfile)
         run: |
-          python -m pip install --upgrade pip==26.3
+          python -m pip install --upgrade pip==26.3.1
           python -m pip install -c kor-travel-geo-dagster/docker/constraints-dagster.txt \
             "gdal==$(gdal-config --version)" \
             -e ".[api,loaders,dev]" -e "./kor-travel-geo-dagster[dev]"
@@ -458,15 +458,15 @@ jobs:
       run:
         working-directory: kor-travel-geo-ui
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
           cache: npm
           cache-dependency-path: kor-travel-geo-ui/package-lock.json
       - name: Install frontend
         run: |
-          npm install --global npm@12.0.1
+          npm install --global npm@12.2.3
           node --version
           npm --version
           npm ci --engine-strict
@@ -496,17 +496,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: consumer
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: digitie/kor-travel-common
-          ref: 8e98114307f909668340200973a3b80cead90969
+          ref: f3b9e53da14be41145b34eaf7c8bf2f93b0ea8e1
           path: common-policy
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Check exact used Python application versions and Dagster constraints

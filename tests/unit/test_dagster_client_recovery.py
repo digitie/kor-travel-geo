@@ -51,6 +51,7 @@ def _settings() -> Settings:
         ("STARTED", OrchestratorRunState.RUNNING),
         ("QUEUED", OrchestratorRunState.RUNNING),
         ("CANCELING", OrchestratorRunState.RUNNING),
+        ("SUSPENDED", OrchestratorRunState.RUNNING),
         ("SOME_NEW_STATUS", OrchestratorRunState.UNKNOWN),
     ],
 )

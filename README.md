@@ -110,7 +110,7 @@ ktgctl refresh mv --swap
 cd ~/dev/kor-travel-geo-codex-test/kor-travel-geo-ui
 cp .env.local.example .env.local
 nvm use
-npm install --global npm@12.0.1
+npm install --global npm@12.2.3
 npm ci --engine-strict
 npm run gen:types
 npm run dev -- --port 12505

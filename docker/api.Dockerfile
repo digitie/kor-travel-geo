@@ -13,7 +13,7 @@ RUN apt-get update \
 # GDAL의 host CPU 기반 병렬 C++ 컴파일이 CPU2·2GiB에서 OOM을 일으켜
 # 이 pip 빌드에만 setuptools parallel=1을 적용하고 임시 설정을 같은 layer에서 제거한다.
 RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
-    python -m pip install --upgrade pip==26.3 \
+    python -m pip install --upgrade pip==26.3.1 \
     && GDAL_VERSION="$(gdal-config --version)" \
     && mkdir /tmp/ktg-gdal-build-home \
     && printf '[build_ext]\nparallel=1\n' > /tmp/ktg-gdal-build-home/.pydistutils.cfg \
@@ -34,7 +34,7 @@ RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root
     && WHEEL_CACHE_ABI="$(python -I -c 'import os, sysconfig; abi=sysconfig.get_config_var("SOABI"); libc=os.confstr("CS_GNU_LIBC_VERSION"); assert abi and libc; print(abi+"-"+libc.replace(" ", "-"))')" \
     && env -u PIP_NO_CACHE_DIR \
          PIP_CACHE_DIR="/root/.cache/pip/${WHEEL_CACHE_ABI}-gdal-${GDAL_VERSION}" \
-         python -m pip install ".[api,loaders]" -c ./docker/constraints-shared-python.txt pip==26.3 \
+         python -m pip install ".[api,loaders]" -c ./docker/constraints-shared-python.txt pip==26.3.1 \
     && python -m pip check \
     && python - <<'PY'
 import subprocess

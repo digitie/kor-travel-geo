@@ -21,15 +21,15 @@ classifiers = [
 ]
 dependencies = [
   "pydantic==2.14.4",
-  "pydantic-settings==2.16.3",
+  "pydantic-settings==2.16.4",
   # 앱의 선택 patch는 Dagster image constraints와 함께 맞춘다.
   # 호스트 daemon-pool의 SQLAlchemy 2.0 계열은 별도 extra/설치 범위다.
-  "sqlalchemy[asyncio]==2.1.9",
+  "sqlalchemy[asyncio]==2.1.10",
   "geoalchemy2>=0.15",
-  "psycopg[binary,pool]==3.3.9",
+  "psycopg[binary,pool]==3.3.10",
   "anyio>=4.5",
   "typer>=0.12",
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "rapidfuzz>=3.10",
   "structlog>=24.4",
   "orjson>=3.10",
@@ -38,9 +38,9 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common[ops,web,geoip] @ git+https://github.com/digitie/kor-travel-common.git@dae61aeb842829ba0107a42c097574122fa2cfeb#subdirectory=packages/py/kor-travel-common",
-  "fastapi==0.165.0",
-  "uvicorn[standard]==0.54.0",
+  "kor-travel-common[ops,web,geoip] @ git+https://github.com/digitie/kor-travel-common.git@38e00854b93ba5364a1252a1c17eb8f506c4094c#subdirectory=packages/py/kor-travel-common",
+  "fastapi==0.168.4",
+  "uvicorn[standard]==0.58.0",
   "prometheus-client>=0.21",
 ]
 # loaders extra는 시스템 GDAL(libgdal-dev)에 의존한다.
@@ -53,6 +53,8 @@ loaders = [
   "gdal>=3.8",
 ]
 dev = [
+  # Starlette 1.x의 TestClient가 쓴다. 앱 코드는 httpx를 쓴다.
+  "httpx2==2.18.1",
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
   "pytest-postgresql>=6.1",
