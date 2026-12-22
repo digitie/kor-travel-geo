@@ -21,6 +21,8 @@ T-145는 T-141 고부하 matrix 이후 API가 포화 상태에서 오래 대기�
 | `KTG_API_REGIONS_MAX_CONCURRENCY` | `regions` | `/v2/regions/within-radius` |
 | `KTG_API_DATASET_MAX_CONCURRENCY` | `dataset` | `/v2/dataset/version`, `/v2/dataset/history` |
 
+`KTG_API_GEOCODE_MAX_CONCURRENCY`는 호출하는 앱(Map, PinVi)이 429를 처리하도록 배포한 뒤에 켠다. 대기 상한 `KTG_API_ADMISSION_TIMEOUT_MS`의 기본 30초는 호출자의 제한 시간보다 길어, 그대로 두면 호출자는 429가 아니라 시간 초과를 본다. 두 값은 측정해 함께 정한다.
+
 모든 값은 unset이면 비활성이다. 전역 cap과 endpoint cap을 함께 설정하면 요청은 endpoint scope를 먼저 얻고, 이어서 전역 `address` scope를 얻는다. 이 순서는 특정 endpoint가 포화됐을 때 전역 slot을 오래 잡지 않게 하기 위한 것이다.
 
 **`dataset` scope는 이 규칙의 예외다**(ADR-067 D3, T-291c) — `/v2/dataset/*`는 endpoint scope만

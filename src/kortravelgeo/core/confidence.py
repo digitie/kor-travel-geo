@@ -18,6 +18,8 @@ JIBUN_REGION_CONFIDENCE_CAPS: dict[JibunRegionMatch, float] = {
     "ambiguous": 0.5,
     "eup_myeon_changed": 0.7,
 }
+# 행정구역 이름만으로 찾은 후보가 여러 구역에서 동점일 때의 상한. 지번의 ambiguous와 같다.
+REGION_AMBIGUOUS_CONFIDENCE_CAP = JIBUN_REGION_CONFIDENCE_CAPS["ambiguous"]
 SPPN_GRID_CONFIDENCE = 0.72
 VWORLD_FALLBACK_CONFIDENCE = 0.70
 JUSO_FALLBACK_CONFIDENCE = 0.65

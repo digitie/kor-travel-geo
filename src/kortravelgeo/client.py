@@ -25,6 +25,7 @@ from .core.source_validation import GroupValidation
 from .core.sppn import parse_national_point_number
 from .core.v2 import (
     geocode_v2_from_geometry_lookups,
+    geocode_v2_from_region_search,
     geocode_v2_from_search,
     geocode_v2_from_v1,
     merge_geocode_v2_responses,
@@ -171,6 +172,8 @@ from .infra.zip_repo import ZipRepository
 from .settings import Settings, get_settings
 
 _LOGGER = logging.getLogger(__name__)
+# 행정구역 이름 후보에서 동점인 다른 구역을 찾으려고 적어도 이만큼 읽는다.
+_REGION_TIE_LOOKAHEAD = 10
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
 # geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석.
@@ -620,12 +623,15 @@ class AsyncAddressClient:
         search_response = await self.search(
             query=address,
             type="district",
-            size=inp.limit,
+            # 후보를 하나만 달라고 해도 동점인 다른 구역이 있는지 본다.
+            size=max(inp.limit, _REGION_TIE_LOOKAHEAD),
             sig_cd=inp.sig_cd,
             bjd_cd=inp.bjd_cd,
             bbox=inp.bbox,
         )
-        return await self._with_geocode_geometries(geocode_v2_from_search(inp, search_response))
+        return await self._with_geocode_geometries(
+            geocode_v2_from_region_search(inp, search_response)
+        )
 
     async def _with_geocode_geometries(
         self,

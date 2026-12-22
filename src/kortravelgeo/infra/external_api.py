@@ -22,6 +22,7 @@ from kortravelgeo.core.normalize import (
     joined_road_name,
     parse_address,
     provider_address,
+    within_former_sido,
 )
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point, ServiceMeta
@@ -264,7 +265,10 @@ def _vworld_response(
     refined = _mapping(response.get("refined")) or result_map
     text = str(refined.get("text") or address)
     raw_structure = _mapping(refined.get("structure"))
-    if not _is_requested_number(parts, _structure(raw_structure)):
+    received = _structure(raw_structure)
+    if not _is_requested_number(parts, received) or not _is_requested_region(
+        parts, received, text
+    ):
         return None
     structure = _vworld_structure(raw_structure)
     return GeocodeResponse(
@@ -294,6 +298,35 @@ def _is_requested_number(parts: AddrParts, structure: AddressStructure) -> bool:
     lot = f"{'2' if parts.mt else '1'}{parts.mnnm:04d}{parts.slno:04d}"
     code = structure.level4LC or ""
     return len(code) == 19 and code[10:] == lot
+
+
+def _is_requested_region(parts: AddrParts, structure: AddressStructure, text: str) -> bool:
+    """답이 입력한 시도·시군구·읍면·리 안에 있는가. 이름만 비슷한 다른 지역의 답을 버린다.
+
+    입력에 없는 단계는 비교하지 않는다.
+    """
+    if not parts.is_road and parts.li is not None and parts.li not in text.split():
+        return False
+    if parts.si is not None and structure.level1 != parts.si:
+        return False
+    # 지번 답의 level4L은 읍면이나 법정동, 도로명 답의 level3은 읍면이다. 행정동(level4A)은 같은
+    # 시군구의 다른 법정동과 이름이 겹칠 수 있어 보지 않는다. VWorld도 행정동 이름으로는 지번을
+    # 찾지 않는다.
+    emd = (structure.level3 if parts.is_road else structure.level4L) or ""
+    if parts.emd is not None and parts.emd.endswith(("읍", "면")):
+        # 면이 읍으로 바뀐 것(문막면 → 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과
+        # 가를 수 없어 받지 않는다.
+        if not emd.endswith(("읍", "면")) or emd[:-1] != parts.emd[:-1]:
+            return False
+    elif not parts.is_road and emd != parts.emd:
+        return False
+    sgg = structure.level2
+    if parts.sgg is None:
+        return within_former_sido(parts.former_sido, sgg)
+    # 구를 빼고 적은 시("용인시")와 시를 빼고 적은 구("수지구")는 그 시군구로 본다.
+    return sgg is not None and (
+        sgg == parts.sgg or sgg.endswith(f" {parts.sgg}") or sgg.startswith(f"{parts.sgg} ")
+    )
 
 
 def _raise_for_vworld_error(payload: Mapping[str, Any]) -> None:

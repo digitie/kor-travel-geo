@@ -224,7 +224,12 @@ def _vworld_ok() -> httpx.Response:
                 "status": "OK",
                 "refined": {
                     "text": "서울특별시 중구 세종대로 110",
-                    "structure": {"level4L": "세종대로", "level5": "110"},
+                    "structure": {
+                        "level1": "서울특별시",
+                        "level2": "중구",
+                        "level4L": "세종대로",
+                        "level5": "110",
+                    },
                 },
                 "result": {"point": {"x": "127.0", "y": "37.5"}},
             }
@@ -371,3 +376,50 @@ async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.Monkey
 
     await address_client.close()
     assert created[0].is_closed is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "level1", "level2", "level4l", "li", "accepted"),
+    [
+        ("충청북도 충주시 앙성면 용대리 120", "충청북도", "충주시", "앙성면", "용대리", True),
+        ("충청북도 충주시 앙성면 용대리 120", "충청북도", "음성군", "삼성면", "용대리", False),
+        ("충청북도 충주시 앙성면 용대리 120", "충청북도", "충주시", "앙성면", "본평리", False),
+        ("충청북도 충주시 앙성면 용대리 120", "충청북도", "충주시", "삼성면", "용대리", False),
+        ("경기도 광주시 역동 120", "경기도", "광주시", "역동", "", True),
+        ("경기도 광주시 역동 120", "전남광주통합특별시", "동구", "역동", "", False),
+        # 입력에 시도가 없거나 시·구 가운데 하나만 적었으면 적은 것만 비교한다.
+        ("수지구 성복동 120", "경기도", "용인시 수지구", "성복동", "", True),
+        ("경기도 용인시 성복동 120", "경기도", "용인시 수지구", "성복동", "", True),
+        ("경기도 용인시 성복동 120", "경기도", "수원시 장안구", "성복동", "", False),
+    ],
+)
+async def test_api_fallback_drops_answers_from_another_region(
+    address: str, level1: str, level2: str, level4l: str, li: str, accepted: bool
+) -> None:
+    """번지가 같아도 입력과 다른 지역의 답이면 좌표와 법정동코드를 주지 않는다."""
+    text = " ".join(part for part in (level1, level2, level4l, li, "120") if part)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        structure = {
+            "level1": level1,
+            "level2": level2,
+            "level4L": level4l,
+            "level4LC": "4313032021101200000",
+            "level5": "120",
+        }
+        response = {
+            "status": "OK",
+            "refined": {"text": text, "structure": structure},
+            "result": {"point": {"x": "127.0", "y": "37.0"}},
+        }
+        return httpx.Response(200, json={"response": response})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
+            http_client=http_client,
+        )
+        response = await client.geocode(GeocodeInput(address=address, type="parcel"))
+
+    assert (response is not None) is accepted

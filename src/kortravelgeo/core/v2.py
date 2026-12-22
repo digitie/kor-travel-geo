@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from kortravelgeo.dto.address import AddressStructure
@@ -33,6 +33,7 @@ from kortravelgeo.dto.v2 import (
 )
 
 from .confidence import (
+    REGION_AMBIGUOUS_CONFIDENCE_CAP,
     geometry_confidence,
     reverse_distance_confidence,
     search_confidence,
@@ -143,6 +144,45 @@ def geocode_v2_from_search(inp: GeocodeV2Input, response: SearchV2Response) -> G
         candidates=candidates,
         region_hint_applied=inp.region_hint,
     )
+
+
+def geocode_v2_from_region_search(
+    inp: GeocodeV2Input, response: SearchV2Response
+) -> GeocodeV2Response:
+    """행정구역 이름 검색 결과. 같은 점수의 다른 구역이 있으면 모호하다고 알린다.
+
+    ``response``에는 ``inp.limit``보다 많은 후보를 넣어도 된다. 잘려 나갈 동점 후보도 본다.
+    """
+    converted = geocode_v2_from_search(inp, response)
+    if not _regions_tie(response.candidates):
+        return converted
+    cap = REGION_AMBIGUOUS_CONFIDENCE_CAP
+    return converted.model_copy(
+        update={
+            "ambiguous": True,
+            "candidates": tuple(
+                c.model_copy(update={"confidence": min(c.confidence, cap)})
+                for c in converted.candidates
+            ),
+        }
+    )
+
+
+def _regions_tie(candidates: Sequence[CandidateV2]) -> bool:
+    """가장 높은 점수의 구역이 둘 이상이고, 하나가 나머지를 모두 품지 않는가.
+
+    ``평창군 대관``은 대관령면과 그 안의 리가 같은 점수다. 이때는 대관령면 하나로 본다.
+    """
+    top = max((c.confidence for c in candidates), default=0.0)
+    codes = [
+        c.region.bjd_cd or c.region.sig_cd or ""
+        for c in candidates
+        if c.confidence == top and c.region is not None
+    ]
+    if len(codes) < 2:
+        return False
+    widest = min(codes, key=len)
+    return not all(code.startswith(widest) for code in codes)
 
 
 def geocode_v2_from_geometry_lookups(

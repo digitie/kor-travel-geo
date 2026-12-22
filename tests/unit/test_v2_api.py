@@ -1740,3 +1740,67 @@ def test_v2_reverse_search_inputs_publish_include_geometry() -> None:
         assert "include_geometry" in components[name]["properties"], name
         # additive optional field -> not required.
         assert "include_geometry" not in components[name].get("required", [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("regions", "limit", "ambiguous"),
+    [
+        # 이름만 같은 여러 시군구의 리. 후보를 하나만 달라고 해도 모호함은 알린다.
+        ([("3611025032", 0.98), ("4313032022", 0.98)], 10, True),
+        ([("3611025032", 0.98), ("4313032022", 0.98)], 1, True),
+        ([("11140", 0.98), ("26110", 0.98)], 10, True),
+        # 한 구역과 그 안의 구역이 동점이면 넓은 구역 하나로 본다.
+        ([("51760380", 0.85), ("5176038023", 0.85), ("5176038024", 0.85)], 10, False),
+        ([("51760380", 0.85), ("5176038023", 0.85), ("4150031021", 0.85)], 10, True),
+        ([("41465", 0.98), ("4146510700", 0.85), ("4146510800", 0.85)], 10, False),
+        ([("4313031021", 0.98)], 10, False),
+    ],
+)
+async def test_geocode_marks_tied_region_names_ambiguous(
+    monkeypatch: pytest.MonkeyPatch,
+    regions: list[tuple[str, float]],
+    limit: int,
+    ambiguous: bool,
+) -> None:
+    from kortravelgeo.infra.geometry_repo import GeometryRepository
+
+    async def no_roads(self: GeometryRepository, *_: Any, **__: Any) -> list[Any]:
+        return []
+
+    async def fake_search_v1(
+        self: AsyncAddressClient, query: str, *, size: int, **_: Any
+    ) -> SearchResponse:
+        items = tuple(
+            SearchResultItem(
+                type="district",
+                title=code,
+                structure=AddressStructure(level1="시도", level4LC=code),
+                point=Point(x=127.0, y=37.0),
+                score=score,
+            )
+            for code, score in regions[:size]
+        )
+        return SearchResponse(
+            service=ServiceMeta(name="kor-travel-geo", operation="search"),
+            status="OK",
+            input=SearchInput(query=query),
+            result=items,
+            total=len(regions),
+        )
+
+    monkeypatch.setattr(GeometryRepository, "road_geometries", no_roads)
+    monkeypatch.setattr(AsyncAddressClient, "_search_v1", fake_search_v1)
+    client = AsyncAddressClient(
+        engine=object(),  # type: ignore[arg-type]
+        settings=Settings(_env_file=None, cache_enabled=False),
+    )
+
+    response = await client.geocode(query="신흥리", limit=limit, fallback="none")
+
+    assert response.ambiguous is ambiguous
+    assert len(response.candidates) == min(limit, len(regions))
+    if ambiguous:
+        assert {c.confidence for c in response.candidates} == {0.5}
+    else:
+        assert response.candidates[0].confidence == regions[0][1]
