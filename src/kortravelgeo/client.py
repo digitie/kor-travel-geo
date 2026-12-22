@@ -177,7 +177,7 @@ _REGION_TIE_LOOKAHEAD = 10
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
 # geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석.
-_GEOCODE_CACHE_RULES = 2
+_GEOCODE_CACHE_RULES = 3
 
 
 def _metadata_str(value: object | None) -> str | None:

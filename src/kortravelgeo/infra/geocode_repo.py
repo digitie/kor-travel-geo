@@ -331,18 +331,25 @@ def _is_one_legal_dong(
     return li is not None or not emd.endswith(_EUP_MYEON_SUFFIXES)
 
 
-def _missing_eup_myeon_choices(emd: str, rows: list[dict[str, Any]]) -> list[str]:
-    """``_JIBUN_MISSING_EUP_MYEON`` 결과에서 후보 법정동코드를 고른다.
+def _missing_eup_myeon_choices(
+    emd: str, rows: list[dict[str, Any]]
+) -> tuple[list[str], JibunRegionMatch]:
+    """``_JIBUN_MISSING_EUP_MYEON`` 결과에서 후보 법정동코드와 맞춘 방법을 고른다.
 
     면이 읍으로 바뀐 곳(이름 앞부분이 같음)이 있으면 같은 시군구의 다른 읍면에 있는 같은 이름의
-    리는 뺀다. 입력한 시군구에 맞는 곳이 하나도 없으면 다른 시군구의 답도 주지 않는다.
+    리는 뺀다. 후보가 그 읍 하나뿐이면 승격된 같은 곳이므로 추정이 아니라 ``exact``다. 입력한
+    시군구에 맞는 곳이 하나도 없으면 다른 시군구의 답도 주지 않는다.
     """
     by_kind: dict[str, list[dict[str, Any]]] = {"li": [], "dong": [], "elsewhere": []}
     for row in rows:
         by_kind[row["kind"]].append(row)
     promoted = [row for row in by_kind["li"] if row["emd_nm"][:-1] == emd[:-1]]
     here = (promoted or by_kind["li"]) + by_kind["dong"]
-    return [row["bjd_cd"] for row in here + by_kind["elsewhere"]] if here else []
+    choices = [row["bjd_cd"] for row in here + by_kind["elsewhere"]] if here else []
+    if len(choices) > 1:
+        return choices, "ambiguous"
+    became_eup = bool(promoted) and emd.endswith("면") and promoted[0]["emd_nm"].endswith("읍")
+    return choices, "exact" if became_eup else "eup_myeon_changed"
 
 
 def _with_region_match(
@@ -412,7 +419,8 @@ class GeocodeRepository:
 
         행정구역을 하나로 정할 수 없으면 ``region_match='ambiguous'``와 나머지 후보를 싣는다.
         입력한 읍면이 그 시군구에 없으면 맞는 법정동을 찾는다. 한 곳뿐이면 읍면 이름이 바뀐 것으로
-        추정하고(``eup_myeon_changed``, 예: 충주시 가금면 → 중앙탑면), 둘 이상이면 모호하다.
+        추정하고(``eup_myeon_changed``, 예: 충주시 가금면 → 중앙탑면), 둘 이상이면 모호하다. 면이
+        같은 이름의 읍으로 승격된 곳(달성군 유가면 → 유가읍)은 추정이 아니라 같은 곳이다.
         """
         if parts.mnnm is None:
             return None
@@ -458,16 +466,16 @@ class GeocodeRepository:
             # 바꾸지 않는다(``_JIBUN_MISSING_EUP_MYEON``이 빈 목록을 준다).
             if emd is None or li is None or not emd.endswith(_EUP_MYEON_SUFFIXES):
                 return None
-            choices = _missing_eup_myeon_choices(emd, await legal_dongs(_JIBUN_MISSING_EUP_MYEON))
+            choices, region_match = _missing_eup_myeon_choices(
+                emd, await legal_dongs(_JIBUN_MISSING_EUP_MYEON)
+            )
             if not choices:
                 return None
             found = await lots(
                 _LOOKUP_JIBUN_IN_LEGAL_DONGS,
                 {**region, "emd": None, "li": None, "bjd_cds": choices},
             )
-            return _with_region_match(
-                found, "eup_myeon_changed" if len(choices) == 1 else "ambiguous"
-            )
+            return _with_region_match(found, region_match)
 
     async def fuzzy_roads(
         self,
