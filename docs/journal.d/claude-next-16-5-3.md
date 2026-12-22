@@ -4,4 +4,4 @@
 - Dependabot `ignore`의 major 제외를 `update-types`로 바꿔 보안 수정 PR을 막지 않게 했다.
 - 보안 수정 버전으로 sharp, cross-spawn, filelock 등을 올렸다.
 - API 경로는 확장자와 관계없이 로그인 검사를 거친다.
-- 공용 UI·토큰·토스트를 1.7.4로, 공용 정책 기준을 같은 카탈로그 커밋으로 맞췄다.
+- 공용 UI·토큰·토스트를 1.7.4로, Common Python을 1.10.0으로 올리고 공용 정책 기준을 #303 카탈로그 커밋으로 맞췄다. Python 1.10.0에서 더한 `feature` 모듈은 Geo가 쓰지 않는다.

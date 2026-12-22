@@ -17,7 +17,7 @@ import pytest
 from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COMMON_COMMIT = "83dbe7af6904a31036fdcffad8e2b9b2ec825bf3"
+_COMMON_COMMIT = "dae61aeb842829ba0107a42c097574122fa2cfeb"
 _BUILD_ARGV = ["-I", "-m", "kortravelcommon.build_bytecode", "--stdlib"]
 
 
