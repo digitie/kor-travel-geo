@@ -136,7 +136,7 @@ WSL 직접 ssh·NOPASSWD sudo·docker 그룹·NTP 수동 동기까지 완료, ti
 
 | 단계 | 개발 WS(T-033) | n150 | odroid(실측 칸) |
 |---|---|---|---|
-| full load 전체(batch run, mv_refresh child 포함) | 4 h 08 m | serving DB 적재 없음; scratch e2e 1회(2026-07-12 T-290l, journal `:1608-1630`) — wall clock 미기록, `load_jobs`/run store에서 회수 가능하면 T-326a에 추가 | |
+| full load 전체(batch run, mv_refresh child 포함) | 4 h 08 m | serving DB 적재 없음; scratch e2e 1회(2026-07-12 T-290l, journal `:1608-1630`) — wall clock 미기록, `load_jobs`/run store에서 회수 가능하면 T-326a에 추가 | 48 h 35 m(2026-11-02, 끝난 원천 6종을 재사용한 복구 배치. 최초 시작부터 85 h 11 m, 일지 2026-11-02) |
 | 그중 SHP 적재 | 3 h 37 m | — | |
 | 그중 `mv_refresh` child | — | — | |
 | standalone `mv_refresh`(D4 입력) | — | 1.22~1.59 h | |
