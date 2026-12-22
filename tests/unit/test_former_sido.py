@@ -15,6 +15,7 @@ from pydantic import SecretStr
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.normalize import (
     _SIDO_ALIASES,
+    expand_sido,
     modernize_sido,
     parse_address,
     provider_address,
@@ -40,6 +41,24 @@ if TYPE_CHECKING:
 _NEW = "전남광주통합특별시"
 _KEY = "vworld-test-key"
 _OLD_LOT = "전라남도 순천시 낙안면 평촌리 100"
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("서울 중구", "서울특별시 중구"),
+        ("충북 청주시", "충청북도 청주시"),
+        ("경북 군위군", "대구광역시 군위군"),
+        ("전남 순천시", f"{_NEW} 순천시"),
+        ("광주 북구", f"{_NEW} 북구"),
+        # 경기도 광주시일 수 있다.
+        ("광주 오포읍", "광주 오포읍"),
+        ("부산", "부산"),
+        ("강남 역삼동", "강남 역삼동"),
+    ],
+)
+def test_expand_sido_reads_a_leading_short_name(query: str, expected: str) -> None:
+    assert expand_sido(query) == expected
 
 
 def test_whole_sido_reads_only_a_query_that_is_a_sido_name() -> None:

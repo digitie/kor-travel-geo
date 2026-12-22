@@ -216,6 +216,19 @@ def modernize_sido(query: str) -> str:
     return " ".join([si, *tokens[1:]])
 
 
+def expand_sido(query: str) -> str:
+    """행정구역 검색어 맨 앞의 시도 줄임말("서울 중구")을 지금 이름으로 편다.
+
+    뒤에 다른 말이 있을 때만 편다. 줄임말 하나만 적은 검색어는 이름이 겹칠 수 있어 ``whole_sido``가
+    따로 본다. "광주"는 ``modernize_sido``와 같은 기준이다.
+    """
+    tokens = normalize_spaces(query).split()
+    if len(tokens) < 2 or tokens[0] == "광주":
+        return modernize_sido(query)
+    si, _former, _count = _pop_sido(tokens)
+    return query if si is None else " ".join([si, *tokens[1:]])
+
+
 def whole_sido(query: str) -> str | None:
     """검색어 전체가 시도 이름이나 줄임말("부산", "충북")이면 지금 시도 이름을 돌려준다."""
     return _SIDO_ALIASES.get(compact(normalize_spaces(query)) or "")

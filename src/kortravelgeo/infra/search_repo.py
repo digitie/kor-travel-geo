@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kortravelgeo.core.normalize import (
     compact,
+    expand_sido,
     is_shared_sido_name,
     modernize_sido,
     normalize_spaces,
@@ -170,8 +171,9 @@ SELECT *, count(*) OVER () AS total
 #
 # 맞은 정도(``match_rank``)는 이름이 통째로 맞는 것을 부분 일치보다 위에 둔다. 순서는 1 전체 이름,
 # 2 그 구역의 이름, 3 낱말 경계에서 시작하는 뒤끝, 4 시도의 줄임말, 5 접미사만 뺀 시군구("강남";
-# 일반구가 있는 시는 시 이름과 구 이름 각각), 6 접미사만 뺀 읍면동·리, 7 부분 일치다. 4~7의 점수는
-# 모두 0.85다. "광주"는 옛 광역시와 경기도 광주시가 모두 맞아 시도도 5로 둔다.
+# 일반구가 있는 시는 시 이름과 구 이름 각각), 6 접미사만 뺀 읍면동·리("문래동1가"는 "문래동"과
+# "문래"), 7 부분 일치다. 4~7의 점수는 모두 0.85다. "광주"는 옛 광역시와 경기도 광주시가 모두 맞아
+# 시도도 5로 둔다.
 #
 # ``ambiguous``는 가장 잘 맞은 구역이 둘 이상이고 하나가 나머지를 품지 않는다는 판정이다. 페이지로
 # 자르기 전에 하므로 limit이나 정렬 규칙에 따라 바뀌지 않는다. "안동"처럼 동 이름이면서 접미사만 뺀
@@ -340,6 +342,12 @@ matched AS MATERIALIZED (
            WHEN n.level >= 3
             AND left(coalesce(n.li_nm, n.emd_nm), -1) = q.query_nrm
             AND right(n.title_nrm, 1) IN ('읍', '면', '동', '가', '리') THEN 6
+           WHEN n.level = 3
+            AND right(n.emd_nm, 1) = '가'
+            AND q.query_nrm IN (
+              regexp_replace(n.emd_nm, '[0-9]+가$', ''),
+              regexp_replace(n.emd_nm, '(동|로)?[0-9]+가$', '')
+            ) THEN 6
            WHEN n.title_nrm LIKE '%' || q.query_nrm || '%' THEN 7
          END AS match_rank
     FROM normalized n
@@ -430,8 +438,9 @@ class SearchRepository:
     ) -> tuple[list[SearchLookup], int]:
         if search_type not in {"address", "road", "district"}:
             return ([], 0)
-        # 경계 표와 MV에는 지금 시도 이름만 있다.
-        query = modernize_sido(query)
+        # 경계 표와 MV에는 지금 시도 이름만 있다. 도로명·건물명 검색은 줄임말을 펴면 비슷한 정도가
+        # 낮아지므로 옛 이름만 바꾼다.
+        query = expand_sido(query) if search_type == "district" else modernize_sido(query)
         offset = (page - 1) * size
         hint_params = region_params(region_hint)
         query_nrm = _normalize_search_query(query)
