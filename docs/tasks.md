@@ -114,8 +114,13 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   DISABLE TRIGGER가 막히지 않는다(관례로만 보호). 별도 runtime 역할은 Manager(역할 생성)+geo(DSN 분리·grant revision) 후속.
 
 - [ ] **T-331** — `tl_scco_li(li_kor_nm)` 색인 추가 (규모 S, #726 리뷰 후속). 시군구 없이 리 이름만 적은 지번은 같은 이름의 법정동을
-  전국에서 찾느라 경계 표를 모두 읽는다(`infra/geocode_repo.py`의 `_JIBUN_LEGAL_DONGS`). 별도 PR에서 migration으로 넣는다.
+  전국에서 찾느라 경계 표를 모두 읽는다(`infra/geocode_repo.py`의 `_JIBUN_LEGAL_DONGS`·`_JIBUN_MISSING_EUP_MYEON`, 운영에서 2~3초). 별도 PR에서 migration으로 넣는다.
   - 수용 기준: 운영과 같은 자료에서 전후 `EXPLAIN (ANALYZE)`를 기록하고, 새 조회가 색인을 쓰며, `init-db`와 migration 결과가 같다.
+
+- [ ] **T-332** — 폐지된 법정동 목록으로 옛 읍·면 이름 확인 (규모 M, #726 리뷰 후속). 지금은 이름만 보고 추정해 `eup_myeon_changed`를
+  0.7로 묶는다. 행정표준코드의 폐지 법정동(옛 코드·이름·폐지일)을 적재해 실제로 있던 읍·면·리만 새 법정동에 잇는다.
+  - 수용 기준: 목록으로 확인된 이름만 신뢰도를 0.9 이상으로 올린다. `양산시 웅상읍 용당리 208`은 용당동, `충주시 가금면 탑평리`는
+    중앙탑면으로 정해지고 `충주시 삼성면 용대리 120`은 올라가지 않는다. VWorld 답의 읍·면 비교에도 같은 목록을 쓴다.
 
 - [ ] **T-330** — **[향후]** 컨테이너 베이스 이미지를 common T-510 권장안으로 통일·발견 사항 최적화 (규모 M~L(API), 착수 시점
   미정). **권장안이며 강제가 아니다** — 정본 [common 컨테이너 베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)

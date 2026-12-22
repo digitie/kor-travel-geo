@@ -62,6 +62,10 @@ _SIDO_ALIASES = {
     "세종": "세종특별자치시",
     "경기": "경기도",
     "강원": "강원특별자치도",
+    "강원자치도": "강원특별자치도",
+    "전북자치도": "전북특별자치도",
+    "제주자치도": "제주특별자치도",
+    "전남광주특별시": "전남광주통합특별시",
     "충북": "충청북도",
     "충남": "충청남도",
     "전북": "전북특별자치도",
@@ -209,11 +213,17 @@ def within_former_sido(former_sido: str | None, sgg_nm: str | None) -> bool:
     통합된 시도에는 두 옛 시도의 시군구가 섞여 있다. "광주광역시 중앙로 1"처럼 시군구가 없는
     입력이 옛 전라남도의 같은 도로명으로 가지 않게 한다.
     """
+    only, excluded = former_sido_sgg(former_sido)
+    return (only is None or sgg_nm in only) and (excluded is None or sgg_nm not in excluded)
+
+
+def former_sido_sgg(former_sido: str | None) -> tuple[list[str] | None, list[str] | None]:
+    """옛 시도의 땅을 (이 시군구만, 이 시군구는 빼고)로 나타낸다. SQL 조건에도 같은 값을 쓴다."""
     if former_sido == "광주광역시":
-        return sgg_nm in _FORMER_GWANGJU_SGG
+        return sorted(_FORMER_GWANGJU_SGG), None
     if former_sido == "전라남도":
-        return sgg_nm not in _FORMER_GWANGJU_SGG
-    return True
+        return None, sorted(_FORMER_GWANGJU_SGG)
+    return None, None
 
 
 def _pop_region(
@@ -336,7 +346,7 @@ def provider_address(parts: AddrParts) -> str | None:
 
     입력에는 동·호수, 사람 이름, 전화번호가 붙어 올 수 있어 원문을 보내지 않는다. 파싱한 행정구역과
     도로명·번호만으로 새로 만든다. 도로명 주소의 "…동"은 주소 요소가 아니고 이름("홍길동")일 수도
-    있어 읍·면만 넣는다. 지번은 읍면동이나 리가 있어야 번지로 믿을 수 있다.
+    있어 읍·면만 넣는다. 지번은 시군구와 읍면동(리)이 모두 있어야 번지로 믿을 수 있다.
 
     옛 시도는 옛 공식 이름으로 보낸다. 시도를 옮긴 군위군만 옛 이름으로 찾지 못해 새 이름을 쓴다.
     """
@@ -350,8 +360,10 @@ def provider_address(parts: AddrParts) -> str | None:
             return None
         if parts.emd is not None and parts.emd.endswith(("읍", "면")):
             region.append(parts.emd)
-        tail = [_joined_road_name(parts), "지하" if parts.under else None, number]
+        tail = [joined_road_name(parts), "지하" if parts.under else None, number]
     else:
+        if parts.sgg is None and not parts.sido_without_sgg:
+            return None
         if (parts.emd is None and parts.li is None) or parts.mnnm > _MAX_LOT_MAIN:
             return None
         region += [parts.emd, parts.li]
@@ -359,7 +371,7 @@ def provider_address(parts: AddrParts) -> str | None:
     return " ".join(token for token in (*region, *tail) if token)
 
 
-def _joined_road_name(parts: AddrParts) -> str | None:
+def joined_road_name(parts: AddrParts) -> str | None:
     """"천변우로 79번길"처럼 띄어 쓴 도로명은 파싱 결과에 "79번길"만 남으므로 앞 토큰을 붙인다."""
     road = parts.road
     if road is None or not road[0].isdigit():

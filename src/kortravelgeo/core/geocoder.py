@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point
 from kortravelgeo.dto.geocode import (
@@ -17,24 +15,10 @@ from kortravelgeo.dto.geocode import (
 from kortravelgeo.dto.region import RegionHint
 
 from .confidence import geocode_lookup_confidence, sppn_geocode_confidence
-from .normalize import AddrParts, parse_address, within_former_sido
+from .normalize import parse_address
 from .protocols import AddressLookup, GeocodeRepo, SppnAreaLookup
 from .responses import refined_from_lookup, service_meta
 from .sppn import NationalPointNumber, parse_national_point_number
-
-
-def _drop_outside_former_sido(
-    parts: AddrParts, row: AddressLookup | None
-) -> AddressLookup | None:
-    """옛 시도 이름으로 찾았는데 그 시도 밖인 답을 뺀다."""
-    if row is None or parts.former_sido is None:
-        return row
-    kept = [
-        item
-        for item in (row, *row.alternatives)
-        if within_former_sido(parts.former_sido, item.sgg_nm)
-    ]
-    return replace(kept[0], alternatives=tuple(kept[1:])) if kept else None
 
 
 def _lookup_confidence(row: AddressLookup) -> float:
@@ -135,19 +119,12 @@ async def geocode(
     parts = parse_address(inp.address)
     row: AddressLookup | None
     if inp.type == "road":
-        row = _drop_outside_former_sido(
-            parts, await repo.lookup_by_road(parts, region_hint=region_hint)
-        )
+        row = await repo.lookup_by_road(parts, region_hint=region_hint)
         if row is None and inp.fallback != "off":
             fuzzy = await repo.fuzzy_roads(parts, limit=5, region_hint=region_hint)
-            row = next(
-                (item for item in fuzzy if within_former_sido(parts.former_sido, item.sgg_nm)),
-                None,
-            )
+            row = fuzzy[0] if fuzzy else None
     else:
-        row = _drop_outside_former_sido(
-            parts, await repo.lookup_by_jibun(parts, region_hint=region_hint)
-        )
+        row = await repo.lookup_by_jibun(parts, region_hint=region_hint)
 
     if row is None:
         return GeocodeResponse(service=service_meta("geocode"), status="NOT_FOUND", input=inp)

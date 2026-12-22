@@ -469,7 +469,7 @@ async def test_lookup_by_jibun_uses_null_sgg_sql_only_for_sido_without_sgg(
 
 
 def _where_term_holds(term: str, params: dict[str, Any], row: dict[str, Any]) -> bool:
-    if match := re.fullmatch(r"CAST\(:(\w+) AS text\) IS NULL", term):
+    if match := re.fullmatch(r"CAST\(:(\w+) AS text(?:\[\])?\) IS NULL", term):
         return params[match[1]] is None
     if match := re.fullmatch(r"(\w+) IS NULL", term):
         return row[match[1]] is None
@@ -509,8 +509,8 @@ class _FakeMvResult:
 class _FakeMvEngine:
     """``mv_geocode_target`` 행으로 지번 lookup SQL의 WHERE·DISTINCT ON·ORDER BY를 흉내 낸다.
 
-    경계 표 조회(``_JIBUN_LEGAL_DONGS``)는 빈 결과다. 그 판정은 실제 PostGIS에서 도는
-    ``tests/integration/test_jibun_region_match.py``가 본다.
+    경계 표 조회(``_JIBUN_LEGAL_DONGS``·``_JIBUN_MISSING_EUP_MYEON``)는 빈 결과다. 그 판정은
+    실제 PostGIS에서 도는 ``tests/integration/test_jibun_region_match.py``가 본다.
     """
 
     def __init__(self, rows: list[dict[str, Any]]) -> None:
@@ -530,7 +530,10 @@ class _FakeMvEngine:
     async def execute(
         self, statement: object, params: dict[str, Any] | None = None
     ) -> _FakeMvResult:
-        if params is None or statement is geocode_repo._JIBUN_LEGAL_DONGS:
+        if params is None or statement in (
+            geocode_repo._JIBUN_LEGAL_DONGS,
+            geocode_repo._JIBUN_MISSING_EUP_MYEON,
+        ):
             return _FakeMvResult([])
         self.statements.append(statement)
         self.params.append(params)

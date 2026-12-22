@@ -342,7 +342,7 @@ jobs:
               "test_polygon_address_links": 1,
               "test_full_road_address_search": 11,
               "test_district_search_sql": 7,
-              "test_jibun_region_match": 16,
+              "test_jibun_region_match": 36,
               "test_official_road_address_http": 1,
               "test_serving_coordinate_quality": 13,
               "test_consistency_c1_selection": 3,

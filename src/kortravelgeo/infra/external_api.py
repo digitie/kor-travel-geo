@@ -16,7 +16,13 @@ from pydantic import SecretStr
 
 from kortravelgeo.core.address import address_code_set_from_mapping
 from kortravelgeo.core.confidence import external_geocode_confidence
-from kortravelgeo.core.normalize import AddrParts, parse_address, provider_address
+from kortravelgeo.core.normalize import (
+    AddrParts,
+    compact,
+    joined_road_name,
+    parse_address,
+    provider_address,
+)
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point, ServiceMeta
 from kortravelgeo.dto.geocode import GeocodeExtension, GeocodeInput, GeocodeResponse, GeocodeResult
@@ -257,11 +263,10 @@ def _vworld_response(
     # 정제된 주소는 응답 바로 아래 ``refined``에 있다(result 안에는 좌표만 있다).
     refined = _mapping(response.get("refined")) or result_map
     text = str(refined.get("text") or address)
-    structure = _vworld_structure(_mapping(refined.get("structure")))
-    # VWorld는 모르는 번호를 같은 길의 다른 번호로 답할 때가 있다("경열로 지하 87" → "경열로 1").
-    number = f"{parts.mnnm}-{parts.slno}" if parts.slno else str(parts.mnnm)
-    if structure.level5 is not None and structure.level5 != number:
+    raw_structure = _mapping(refined.get("structure"))
+    if not _is_requested_number(parts, _structure(raw_structure)):
         return None
+    structure = _vworld_structure(raw_structure)
     return GeocodeResponse(
         service=_service(inp),
         status="OK",
@@ -273,6 +278,22 @@ def _vworld_response(
             confidence=external_geocode_confidence("api_vworld"),
         ),
     )
+
+
+def _is_requested_number(parts: AddrParts, structure: AddressStructure) -> bool:
+    """답이 물어본 그 번지·건물번호인가.
+
+    VWorld는 모르는 번호를 같은 길의 다른 번호로 답할 때가 있다("경열로 지하 87" → "경열로 1").
+    지번은 필지 고유번호로 산 여부·본번·부번을 함께 본다(11번째 자리가 2면 산).
+    """
+    if parts.is_road:
+        number = f"{parts.mnnm}-{parts.slno}" if parts.slno else str(parts.mnnm)
+        return structure.level5 == number and compact(structure.level4L) == compact(
+            joined_road_name(parts)
+        )
+    lot = f"{'2' if parts.mt else '1'}{parts.mnnm:04d}{parts.slno:04d}"
+    code = structure.level4LC or ""
+    return len(code) == 19 and code[10:] == lot
 
 
 def _raise_for_vworld_error(payload: Mapping[str, Any]) -> None:
@@ -375,6 +396,7 @@ def _structure(raw: Mapping[str, Any]) -> AddressStructure:
     return AddressStructure(
         level1=_str_or_none(raw.get("level1")),
         level2=_str_or_none(raw.get("level2")),
+        level3=_str_or_none(raw.get("level3")),
         level4L=_str_or_none(raw.get("level4L")),
         level4LC=_str_or_none(raw.get("level4LC")),
         level4A=_str_or_none(raw.get("level4A")),

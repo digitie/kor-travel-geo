@@ -32,7 +32,7 @@ HTTP 응답 최상위는 항상 `response`다.
 - `response.result.point`: `x=lon`, `y=lat`
 - `response.x_extension.source`: `local`, `api_vworld`, `api_juso`, `cache`
 - `response.x_extension.bd_mgt_sn`, `rncode_full`, `bjd_cd`, `zip_no`: 로컬 또는 provider에서 얻은 보강 필드
-- `response.x_extension.region_match`: 지번 조회(`type=parcel`)가 행정구역을 맞춘 방법. `exact`, `eup_myeon_changed`(없어진 읍·면 이름을 새 이름으로 찾음), `ambiguous`(같은 이름의 법정동이 둘 이상이라 정할 수 없음)
+- `response.x_extension.region_match`: 지번 조회(`type=parcel`)가 행정구역을 맞춘 방법. `exact`, `eup_myeon_changed`(그 시군구에 없는 읍·면이라 이름이 바뀐 것으로 추정함, `confidence` 0.7 이하), `ambiguous`(같은 이름의 법정동이 둘 이상이라 정할 수 없음)
 - `response.x_extension.alternatives`: `ambiguous`일 때의 나머지 후보(`refined`·`point`·`confidence`·`bd_mgt_sn`·`bjd_cd` 등)
 
 지번의 읍·면 비교와 옛 시도 이름 해석은 [v2 geocode](../v2/geocode.md#지번의-읍면)와 같다. v1의 `fallback`에는 `auto`가 없다.

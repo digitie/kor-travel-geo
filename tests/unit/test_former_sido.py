@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -12,22 +13,23 @@ import pytest
 from pydantic import SecretStr
 
 from kortravelgeo.client import AsyncAddressClient
-from kortravelgeo.core.geocoder import geocode as core_geocode
 from kortravelgeo.core.normalize import modernize_sido, parse_address, provider_address
-from kortravelgeo.core.protocols import AddressLookup, FakeGeocodeRepo
+from kortravelgeo.core.protocols import AddressLookup
+from kortravelgeo.core.v2 import merge_geocode_v2_responses
 from kortravelgeo.dto.common import Point
 from kortravelgeo.dto.geocode import GeocodeInput
 from kortravelgeo.dto.v2 import CandidateV2, GeocodeV2Input, GeocodeV2Response
-from kortravelgeo.exceptions import ExternalApiError
+from kortravelgeo.exceptions import ExternalApiError, InvalidAddressError
 from kortravelgeo.infra.external_api import ExternalGeocodeClient
 from kortravelgeo.infra.former_sido_lookup import FormerSidoLookup
 from kortravelgeo.infra.geocode_repo import GeocodeRepository
+from kortravelgeo.infra.geometry_repo import GeometryRepository
 from kortravelgeo.infra.metrics import FORMER_SIDO_LOOKUPS
 from kortravelgeo.infra.result_cache import _cacheable
 from kortravelgeo.settings import Settings
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
 
 _NEW = "전남광주통합특별시"
 _KEY = "vworld-test-key"
@@ -54,6 +56,11 @@ _OLD_LOT = "전라남도 순천시 낙안면 평촌리 100"
         ("경기 광주시 퇴촌면 광동리 100", "경기도", "광주시", None),
         ("광주시 퇴촌면 광동리 100", None, "광주시", None),
         ("광주시 오포읍 고산리 100", None, "광주시", None),
+        # 새 이름의 줄임말.
+        ("강원자치도 춘천시 신북읍 산천리 100", "강원특별자치도", "춘천시", None),
+        ("전북자치도 전주시 완산구 중앙동 1", "전북특별자치도", "전주시 완산구", None),
+        ("제주자치도 제주시 애월읍 애월리 1", "제주특별자치도", "제주시", None),
+        ("전남광주특별시 순천시 낙안면 평촌리 100", _NEW, "순천시", None),
     ],
 )
 def test_parse_address_maps_former_sido_to_current_name(
@@ -92,54 +99,74 @@ def _road(sgg_nm: str) -> AddressLookup:
     )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("address", "sgg_nm", "status"),
-    [
-        ("광주광역시 중앙로 1", "순천시", "NOT_FOUND"),
-        ("광주광역시 중앙로 1", "동구", "OK"),
-        ("광주 중앙로 1", "순천시", "NOT_FOUND"),
-        ("전라남도 중앙로 1", "동구", "NOT_FOUND"),
-        ("전라남도 중앙로 1", "순천시", "OK"),
-        (f"{_NEW} 중앙로 1", "순천시", "OK"),
-    ],
-)
-async def test_former_sido_does_not_match_the_other_merged_province(
-    address: str, sgg_nm: str, status: str
-) -> None:
-    for repo in (
-        FakeGeocodeRepo(road_result=_road(sgg_nm)),
-        FakeGeocodeRepo(fuzzy_result=[_road(sgg_nm)]),
-    ):
-        response = await core_geocode(repo, GeocodeInput(address=address))
-        assert response.status == status
-
-
 def _vworld_ok(
-    level1: str = _NEW, level2: str = "순천시", *, li: str = "평촌리", number: str = "100"
+    level1: str = _NEW,
+    level2: str = "순천시",
+    *,
+    eup_myeon: str = "낙안면",
+    li: str = "평촌리",
+    lot: str = "100",
+    code: str | None = None,
 ) -> httpx.Response:
-    """2026-12-22에 확인한 VWorld 지번 응답 모양. 정제 주소는 ``refined``에 온다."""
+    """2026-12-22에 확인한 VWorld 지번 응답 모양. 정제 주소는 ``refined``에 온다.
+
+    ``level4LC``는 필지 고유번호 19자리(법정동 10 + 산 여부 1 + 본번 4 + 부번 4)다.
+    """
+    main, _, sub = lot.removeprefix("산 ").partition("-")
+    land = "2" if lot.startswith("산") else "1"
     return httpx.Response(
         200,
         json={
             "response": {
                 "status": "OK",
                 "refined": {
-                    "text": f"{level1} {level2} 낙안면 {li} {number}",
+                    "text": f"{level1} {level2} {eup_myeon} {li} {lot}",
                     "structure": {
                         "level0": "대한민국",
                         "level1": level1,
                         "level2": level2,
                         "level3": "",
-                        "level4L": "낙안면",
-                        "level4LC": "1215038029101000000",
-                        "level4A": "낙안면",
+                        "level4L": eup_myeon,
+                        "level4LC": (
+                            f"1215038029{land}{int(main):04d}{int(sub or 0):04d}"
+                            if code is None
+                            else code
+                        ),
+                        "level4A": eup_myeon,
                         "level4AC": "1215038000",
-                        "level5": number,
+                        "level5": lot.removeprefix("산 "),
                         "detail": "",
                     },
                 },
                 "result": {"crs": "EPSG:4326", "point": {"x": "127.3406", "y": "34.9026"}},
+            }
+        },
+    )
+
+
+def _vworld_road(
+    road: str, number: str, *, level2: str = "순천시", eup_myeon: str = "낙안면"
+) -> httpx.Response:
+    """2026-12-22에 확인한 VWorld 도로명 응답 모양."""
+    return httpx.Response(
+        200,
+        json={
+            "response": {
+                "status": "OK",
+                "refined": {
+                    "text": f"{_NEW} {level2} {eup_myeon} {road} {number}",
+                    "structure": {
+                        "level1": _NEW,
+                        "level2": level2,
+                        "level3": eup_myeon,
+                        "level4L": road,
+                        "level4LC": "",
+                        "level4A": eup_myeon,
+                        "level4AC": "1215038000",
+                        "level5": number,
+                    },
+                },
+                "result": {"crs": "EPSG:4326", "point": {"x": "127.3404", "y": "34.9082"}},
             }
         },
     )
@@ -150,7 +177,7 @@ def _lot(number: int) -> str:
 
 
 def _echo_number(request: httpx.Request) -> httpx.Response:
-    return _vworld_ok(number=request.url.params["address"].split()[-1])
+    return _vworld_ok(lot=request.url.params["address"].split()[-1])
 
 
 def _count(status: str, cause: str) -> float:
@@ -294,8 +321,13 @@ async def test_vworld_is_asked_before_similar_road_names(monkeypatch: pytest.Mon
         {"level1": "경기도", "level2": "광주시"},
         {"level2": "여수시"},
         {"li": "평사리"},
-        # VWorld는 모르는 번호를 같은 길의 다른 번호로 답할 때가 있다.
-        {"number": "1"},
+        {"eup_myeon": "별량면"},
+        # 본번, 부번, 산 여부가 다르거나 번지가 없는 답.
+        {"lot": "1"},
+        {"lot": "100-1"},
+        {"lot": "산 100"},
+        {"code": ""},
+        {"code": "1215038029"},
     ],
 )
 async def test_vworld_answer_for_another_address_is_dropped(
@@ -409,9 +441,8 @@ async def test_auto_without_key_still_answers(
 
 @pytest.mark.asyncio
 async def test_gunwi_is_sent_with_its_current_sido(monkeypatch: pytest.MonkeyPatch) -> None:
-    harness = _Harness(
-        monkeypatch, lambda _request: _vworld_ok("대구광역시", "군위군", li="동부리")
-    )
+    answer = _vworld_ok("대구광역시", "군위군", eup_myeon="군위읍", li="동부리")
+    harness = _Harness(monkeypatch, lambda _request: answer)
 
     response = await harness.client.geocode(query="경상북도 군위군 군위읍 동부리 100")
 
@@ -461,6 +492,11 @@ async def test_external_api_error_does_not_carry_the_key() -> None:
         ("전라남도 순천시 낙안면 읍성로 5-1", "전라남도 순천시 낙안면 읍성로 5-1"),
         # 도로명 앞의 "…동"은 사람 이름일 수 있어 넣지 않는다.
         ("전라남도 순천시 홍길동 중앙로 1", "전라남도 순천시 중앙로 1"),
+        # 시군구 없는 번호는 주소인지 알 수 없다.
+        ("강원도 맛집 10", None),
+        ("강원도 2박3일", None),
+        ("광주 5", None),
+        ("강원도 홍길동 10", None),
         ("경북 군위군 군위읍 동부리 100 홍길동", "대구광역시 군위군 군위읍 동부리 100"),
         # 읍면동 없는 번호와 전화번호는 주소로 보지 않는다.
         ("전라남도 순천시 스타벅스 100", None),
@@ -473,7 +509,10 @@ async def test_external_api_error_does_not_carry_the_key() -> None:
 async def test_only_address_parts_are_sent_to_vworld(
     monkeypatch: pytest.MonkeyPatch, address: str, sent: str | None
 ) -> None:
-    assert provider_address(parse_address(address)) == sent
+    try:
+        assert provider_address(parse_address(address)) == sent
+    except InvalidAddressError:
+        assert sent is None
     harness = _Harness(monkeypatch, lambda _request: _vworld_status("NOT_FOUND"))
     response = await harness.client.geocode(query=address)
     asked = [request.url.params["address"] for request in harness.requests]
@@ -560,3 +599,95 @@ async def test_unavailable_causes_are_counted(monkeypatch: pytest.MonkeyPatch) -
     slow = _Harness(monkeypatch, wait, _settings(vworld_auto_timeout_seconds=0.01))
     await slow.client.geocode(query=_OLD_LOT)
     assert [_count("unavailable", c) - b for c, b in zip(causes, before, strict=True)] == [1, 1, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (_vworld_road("충민길", "78-1"), "OK"),
+        (_vworld_road("충민길", "78"), "NOT_FOUND"),
+        (_vworld_road("충민안길", "78-1"), "NOT_FOUND"),
+        (_vworld_road("충민길", "78-1", eup_myeon="별량면"), "NOT_FOUND"),
+        (_vworld_road("충민길", "78-1", level2="여수시"), "NOT_FOUND"),
+    ],
+)
+async def test_vworld_road_answer_must_match_road_and_number(
+    monkeypatch: pytest.MonkeyPatch, answer: httpx.Response, status: str
+) -> None:
+    harness = _Harness(monkeypatch, lambda _request: answer)
+    response = await harness.client.geocode(query="전라남도 순천시 낙안면 충민길 78-1")
+    assert response.status == status
+
+
+@pytest.mark.asyncio
+async def test_vworld_answer_with_promoted_eup_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok(eup_myeon="낙안읍", lot="산 3-4"))
+    response = await harness.client.geocode(query="전라남도 순천시 낙안면 평촌리 산 3-4")
+    assert response.status == "OK"
+
+
+@pytest.mark.asyncio
+async def test_geocode_many_never_asks_vworld(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok())
+    responses = await harness.client.geocode_many([_OLD_LOT, _lot(2)])
+    assert [item.status for item in responses] == ["NOT_FOUND", "NOT_FOUND"]
+    assert harness.requests == []
+
+
+def test_geocode_cache_key_changes_with_the_lookup_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inp = GeocodeInput(address=_OLD_LOT, type="parcel")
+
+    def key() -> str:
+        return AsyncAddressClient._geocode_cache_key(inp, sig_cd=None, bjd_cd=None)
+
+    current = key()
+    monkeypatch.setattr("kortravelgeo.client._GEOCODE_CACHE_RULES", 1)
+    assert key() != current
+
+
+def test_merged_v2_response_keeps_the_ambiguous_mark() -> None:
+    inp = GeocodeV2Input(query=_OLD_LOT)
+    first = GeocodeV2Response(
+        status="OK",
+        input=inp,
+        candidates=(CandidateV2(confidence=0.5, match_kind="parcel"),),
+        ambiguous=True,
+    )
+    second = first.model_copy(update={"ambiguous": False})
+    assert merge_geocode_v2_responses(inp, first, second).ambiguous is True
+    assert merge_geocode_v2_responses(inp, second, second).ambiguous is False
+
+
+@pytest.mark.asyncio
+async def test_road_geometry_search_uses_the_current_sido_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    executed: list[dict[str, Any]] = []
+
+    class _Result:
+        def mappings(self) -> _Result:
+            return self
+
+        def all(self) -> list[dict[str, Any]]:
+            return []
+
+    class _Connection:
+        async def execute(self, _statement: object, params: Any = None) -> _Result:
+            if params is not None:
+                executed.append(params)
+            return _Result()
+
+    @asynccontextmanager
+    async def connection(*_: Any, **__: Any) -> AsyncIterator[_Connection]:
+        yield _Connection()
+
+    monkeypatch.setattr(GeometryRepository, "_lookup_connection", connection)
+    await GeometryRepository(object()).road_geometries(  # type: ignore[arg-type]
+        "강원도 춘천시 중앙로"
+    )
+    assert [params["query"] for params in executed] == ["강원특별자치도 춘천시 중앙로"]

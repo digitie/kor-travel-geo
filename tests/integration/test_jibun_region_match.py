@@ -19,8 +19,22 @@ from kortravelgeo.infra.geocode_repo import GeocodeRepository
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
 
-_SIDO = [("43", "충청북도"), ("36", "세종특별자치시")]
-_SIG = [("43130", "충주시"), ("36110", "세종특별자치시")]
+_SIDO = [
+    ("43", "충청북도"),
+    ("36", "세종특별자치시"),
+    ("48", "경상남도"),
+    ("41", "경기도"),
+    ("12", "전남광주통합특별시"),
+]
+_SIG = [
+    ("43130", "충주시"),
+    ("43770", "음성군"),
+    ("36110", "세종특별자치시"),
+    ("48330", "양산시"),
+    ("41610", "광주시"),
+    ("12150", "순천시"),
+    ("12210", "동구"),
+]
 _EMD = [
     ("43130310", "중앙탑면"),
     ("43130320", "앙성면"),
@@ -30,6 +44,14 @@ _EMD = [
     ("43130101", "성내동"),
     ("36110250", "조치원읍"),
     ("36110370", "전의면"),
+    ("43770350", "삼성면"),
+    ("48330113", "용당동"),
+    ("48330114", "삼호동"),
+    ("48330320", "원동면"),
+    ("41610107", "삼동"),
+    ("41610259", "곤지암읍"),
+    ("12150101", "장천동"),
+    ("12210101", "장천동"),
 ]
 _LI = [
     ("4313031021", "탑평리"),
@@ -43,8 +65,11 @@ _LI = [
     ("4313035021", "매산리"),
     ("3611025032", "신흥리"),
     ("3611037028", "신흥리"),
+    ("4377035031", "용대리"),
+    ("4833032022", "용당리"),
+    ("4161025921", "삼리"),
 ]
-# (관리번호, 시도, 시군구, 읍면동, 리, 법정동코드, 본번, 좌표 출처)
+# (관리번호, 시도, 시군구, 읍면동, 리, 법정동코드, 번지, 좌표 출처)
 _LOTS = [
     ("b01", "충청북도", "충주시", "중앙탑면", "탑평리", "4313031021", 100, "entrance"),
     # 관리번호와 출입구 좌표가 모두 앞서, 읍면을 비교하지 않으면 늘 이 건물이 나온다.
@@ -58,7 +83,36 @@ _LOTS = [
     ("b08", "충청북도", "충주시", "노은면", "매산리", "4313033022", 5, "entrance"),
     ("b09", "세종특별자치시", None, "조치원읍", "신흥리", "3611025032", 123, "entrance"),
     ("b10", "세종특별자치시", None, "전의면", "신흥리", "3611037028", 123, "entrance"),
+    # 입력한 읍면이 그 시군구에 없지만 이름이 바뀐 것으로 볼 수 없는 운영 예다.
+    ("b11", "경상남도", "양산시", "원동면", "용당리", "4833032022", 208, "entrance"),
+    ("b12", "경상남도", "양산시", "용당동", None, "4833011300", 208, "entrance"),
+    ("b13", "충청북도", "충주시", "앙성면", "용대리", "4313032021", 120, "entrance"),
+    ("b14", "충청북도", "음성군", "삼성면", "용대리", "4377035031", 120, "entrance"),
+    ("b15", "경기도", "광주시", "곤지암읍", "삼리", "4161025921", 3, "entrance"),
+    ("b16", "경기도", "광주시", "삼동", None, "4161010700", 3, "entrance"),
+    ("b17", "경상남도", "양산시", "삼호동", None, "4833011400", 9, "entrance"),
+    ("b18", "전남광주통합특별시", "순천시", "장천동", None, "1215010100", 7, "entrance"),
+    ("b19", "전남광주통합특별시", "동구", "장천동", None, "1221010100", 8, "entrance"),
+    # 부번과 산 여부만 다른 번지.
+    ("a01", "충청북도", "충주시", "중앙탑면", "탑평리", "4313031021", "100-1", "entrance"),
+    ("a02", "충청북도", "충주시", "중앙탑면", "탑평리", "4313031021", "산100", "entrance"),
 ]
+# (관리번호, 시군구, 도로명, 건물번호). 전남광주통합특별시의 같은 도로명이다.
+_ROADS = [
+    ("r01", "순천시", "중앙로", 2),
+    ("r02", "동구", "중앙로", 2),
+    ("r03", "순천시", "중앙로", 3),
+    ("r04", "순천시", "무등산자락길", 2),
+    ("r05", "동구", "무등산자락길", 2),
+]
+
+
+def _lot_row(lot: tuple) -> dict[str, object]:
+    row = dict(zip(("key", "si", "sgg", "emd", "li", "bjd", "lot", "source"), lot, strict=True))
+    number = str(row.pop("lot"))
+    main, _, sub = number.removeprefix("산").partition("-")
+    mntn = "1" if number.startswith("산") else "0"
+    return {**row, "mntn": mntn, "main": int(main), "sub": int(sub or 0)}
 
 
 @pytest_asyncio.fixture
@@ -86,7 +140,7 @@ async def repository():
                 "CREATE TABLE tl_scco_li (li_cd text PRIMARY KEY, li_kor_nm text)",
                 """
 CREATE TABLE mv_geocode_target (
- bd_mgt_sn text, rncode_full text, rn text, buld_mnnm integer, buld_slno integer,
+ bd_mgt_sn text, rncode_full text, rn text, rn_nrm text, buld_mnnm integer, buld_slno integer,
  buld_se_cd text, buld_nm text, bjd_cd text, adm_cd text, adm_kor_nm text, mntn_yn text,
  lnbr_mnnm integer, lnbr_slno integer, zip_no text, si_nm text, sgg_nm text, emd_nm text,
  li_nm text, pnu text, pt_source text, pt_4326 geometry(Point,4326)
@@ -108,19 +162,30 @@ CREATE TABLE mv_geocode_target (
 INSERT INTO mv_geocode_target
  (bd_mgt_sn, si_nm, sgg_nm, emd_nm, li_nm, bjd_cd, mntn_yn, lnbr_mnnm, lnbr_slno,
   pt_source, pt_4326)
-VALUES (:key, :si, :sgg, :emd, :li, :bjd, '0', :main, 0, :source,
+VALUES (:key, :si, :sgg, :emd, :li, :bjd, :mntn, :main, :sub, :source,
         ST_SetSRID(ST_MakePoint(127.8, 36.9), 4326))
 """),
+                [_lot_row(lot) for lot in _LOTS],
+            )
+            await conn.execute(
+                text("""
+INSERT INTO mv_geocode_target
+ (bd_mgt_sn, si_nm, sgg_nm, rn, rn_nrm, bjd_cd, buld_mnnm, buld_slno, buld_se_cd, pt_source,
+  pt_4326)
+VALUES (:key, '전남광주통합특별시', :sgg, :rn, :rn, '1200000000', :main, 0, '0', 'entrance',
+        ST_SetSRID(ST_MakePoint(127.0, 35.0), 4326))
+"""),
                 [
-                    dict(
-                        zip(
-                            ("key", "si", "sgg", "emd", "li", "bjd", "main", "source"),
-                            lot,
-                            strict=True,
-                        )
-                    )
-                    for lot in _LOTS
+                    dict(zip(("key", "sgg", "rn", "main"), road, strict=True)) for road in _ROADS
                 ],
+            )
+            await conn.execute(
+                text("""
+CREATE TABLE mv_geocode_text_search AS
+SELECT bd_mgt_sn, si_nm, sgg_nm, bjd_cd, left(bjd_cd, 5) AS sig_cd, left(bjd_cd, 2) AS sido_cd,
+       rn_nrm, buld_mnnm, buld_slno, buld_se_cd, pt_source
+  FROM mv_geocode_target WHERE rn_nrm IS NOT NULL
+""")
             )
         yield GeocodeRepository(engine)
     finally:
@@ -168,14 +233,53 @@ async def _find(
         # 면까지만 적으면 그 면의 여러 리 가운데 하나를 정할 수 없다.
         ("충청북도 충주시 중앙탑면 100", ("b01", "ambiguous", ["b02"], 0.5)),
         # 이름이 바뀐 읍면: 그 리가 한 곳뿐이면 찾고, 둘 이상이면 모호하다고 알린다.
-        ("충청북도 충주시 가금면 탑평리 100", ("b01", "eup_myeon_changed", [], 0.9)),
+        ("충청북도 충주시 가금면 탑평리 100", ("b01", "eup_myeon_changed", [], 0.7)),
         ("충청북도 충주시 가금면 용전리 100", ("b02", "ambiguous", ["b04"], 0.5)),
         # 면이 읍으로 바뀐 곳은 같은 이름의 리가 다른 면에 있어도 정해진다.
-        ("충청북도 충주시 오포면 매산리 5", ("b07", "eup_myeon_changed", [], 0.9)),
+        ("충청북도 충주시 오포면 매산리 5", ("b07", "eup_myeon_changed", [], 0.7)),
+        # 같은 시군구에 그 이름의 동도 있으면 어느 쪽인지 정할 수 없다.
+        ("경상남도 양산시 웅상읍 용당리 208", ("b11", "ambiguous", ["b12"], 0.5)),
+        ("경기도 광주시 광주읍 삼리 3", ("b15", "ambiguous", ["b16"], 0.5)),
+        # 그 읍면·리가 같은 시도의 다른 시군구에 있으면 시군구를 잘못 적은 것일 수 있다.
+        ("충청북도 충주시 삼성면 용대리 120", ("b13", "ambiguous", ["b14"], 0.5)),
+        ("충주시 삼성면 용대리 120", ("b13", "ambiguous", ["b14"], 0.5)),
+        # 읍면이 동으로 바뀐 곳. 맞는 법정동이 그 동 하나뿐이다.
+        ("경상남도 양산시 웅상읍 삼호리 9", ("b17", "eup_myeon_changed", [], 0.7)),
+        # 입력한 시군구에 맞는 리나 동이 없으면 다른 시군구의 답을 주지 않는다.
+        ("충청북도 음성군 중앙탑면 탑평리 100", (None, None, [], None)),
+        # 부번과 산 여부가 다르면 다른 번지다.
+        ("충청북도 충주시 중앙탑면 탑평리 100-1", ("a01", "exact", [], 1.0)),
+        ("충청북도 충주시 중앙탑면 탑평리 산 100", ("a02", "exact", [], 1.0)),
+        ("충청북도 충주시 중앙탑면 탑평리 100-2", (None, None, [], None)),
+        ("충청북도 충주시 가금면 탑평리 산 100", ("a02", "eup_myeon_changed", [], 0.7)),
+        # 옛 시도 이름이 있으면 그 시도의 법정동만 센다.
+        ("전라남도 장천동 7", ("b18", "exact", [], 1.0)),
+        ("광주광역시 장천동 7", (None, None, [], None)),
+        ("전남광주통합특별시 장천동 7", ("b18", "ambiguous", [], 0.5)),
     ],
 )
 async def test_jibun_lookup_compares_eup_myeon(repository, address, expected) -> None:
     assert await _find(repository, address) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        # 두 옛 시도에 같은 도로명과 번호가 있다. 한 건만 고르기 전에 옛 시도를 봐야 한다.
+        ("광주광역시 중앙로 2", "r02"),
+        ("전라남도 중앙로 2", "r01"),
+        ("전남광주통합특별시 중앙로 2", "r01"),
+        ("광주광역시 중앙로 3", None),
+        # 비슷한 도로명으로 대신할 때도 같다.
+        ("광주광역시 무등산자락로 2", "r05"),
+        ("전남광주통합특별시 무등산자락로 2", "r04"),
+    ],
+)
+async def test_road_lookup_stays_in_the_former_sido(repository, address, expected) -> None:
+    response = await geocode(repository, GeocodeInput(address=address, type="road"))
+    found = response.x_extension.bd_mgt_sn if response.x_extension else None
+    assert found == expected
 
 
 @pytest.mark.asyncio

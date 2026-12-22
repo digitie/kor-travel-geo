@@ -89,6 +89,8 @@ SELECT si_nm, sgg_nm, rn_nrm, buld_mnnm, buld_slno, buld_se_cd, left(bjd_cd, 5) 
                     "sig_cd_prefix": None,
                     "bjd_cd_filter": None,
                     "bjd_cd_prefix": None,
+                    "only_sgg": None,
+                    "excluded_sgg": None,
                     "road_nrm": str(row["rn_nrm"])[: max(2, len(str(row["rn_nrm"])) - 1)],
                     "mnnm": row["buld_mnnm"],
                     "slno": row["buld_slno"],

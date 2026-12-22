@@ -199,7 +199,7 @@ class FormerSidoLookup:
 
 
 def _in_requested_region(response: GeocodeResponse, parts: AddrParts) -> bool:
-    """답이 입력한 시도·시군구·리 안에 있는가. 이름만 비슷한 다른 지역의 답을 버린다."""
+    """답이 입력한 시도·시군구·읍면·리 안에 있는가. 이름만 비슷한 다른 지역의 답을 버린다."""
     if response.refined is None:
         return False
     if not parts.is_road and parts.li is not None and (
@@ -209,6 +209,12 @@ def _in_requested_region(response: GeocodeResponse, parts: AddrParts) -> bool:
     structure = response.refined.structure
     if structure is None or structure.level1 != parts.si:
         return False
+    if parts.emd is not None and parts.emd.endswith(("읍", "면")):
+        # 읍면은 지번 답의 level4L, 도로명 답의 level3에 온다. 면이 읍으로 바뀐 것(문막면 →
+        # 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과 가를 수 없어 받지 않는다.
+        eup_myeon = (structure.level3 if parts.is_road else structure.level4L) or ""
+        if not eup_myeon.endswith(("읍", "면")) or eup_myeon[:-1] != parts.emd[:-1]:
+            return False
     sgg = structure.level2
     if parts.sgg is None:
         return within_former_sido(parts.former_sido, sgg)

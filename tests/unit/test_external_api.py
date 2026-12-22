@@ -26,7 +26,12 @@ async def test_external_geocode_client_maps_vworld_response() -> None:
                     "result": {
                         "text": "서울특별시 강남구 테헤란로 152",
                         "point": {"x": "127.036", "y": "37.501"},
-                        "structure": {"level1": "서울특별시", "level2": "강남구"},
+                        "structure": {
+                            "level1": "서울특별시",
+                            "level2": "강남구",
+                            "level4L": "테헤란로",
+                            "level5": "152",
+                        },
                     },
                 }
             },
@@ -217,7 +222,11 @@ def _vworld_ok() -> httpx.Response:
         json={
             "response": {
                 "status": "OK",
-                "result": {"text": "서울특별시", "point": {"x": "127.0", "y": "37.5"}},
+                "refined": {
+                    "text": "서울특별시 중구 세종대로 110",
+                    "structure": {"level4L": "세종대로", "level5": "110"},
+                },
+                "result": {"point": {"x": "127.0", "y": "37.5"}},
             }
         },
     )
