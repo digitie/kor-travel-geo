@@ -80,16 +80,10 @@ class FormerSidoLookup:
         self._blocked: tuple[float, ExternalUnavailableReason] | None = None
         self._active = 0
         self._window = RateWindow(minute_start=now())
-        # 호출 수만 센다(토큰 한도는 쓰지 않는다). 하루는 VWorld 기준인 한국 시각 자정에 바뀐다.
-        self._limits = RateLimits(
-            rpm=_PER_MINUTE,
-            tpm=1,
-            rpd=max(settings.vworld_auto_daily_limit, 1),
-            day_tz=ZoneInfo("Asia/Seoul"),
-        )
 
     async def lookup(self, inp: GeocodeInput, parts: AddrParts) -> FormerSidoAnswer:
-        if self._settings.vworld_api_key is None or self._settings.vworld_auto_daily_limit == 0:
+        daily_limit = self._settings.vworld_auto_daily_limit
+        if self._settings.vworld_api_key is None or daily_limit == 0:
             return _unavailable("not_configured")
         if self._blocked is not None:
             until, reason = self._blocked
@@ -101,7 +95,11 @@ class FormerSidoLookup:
         permit = self._circuit.acquire()
         if permit is None:
             return _unavailable("provider_error")
-        admission = admit(self._window, now=self._now(), tokens=0, limits=self._limits)
+        # 호출 수만 센다(토큰 한도는 쓰지 않는다). 하루는 VWorld 기준인 한국 시각 자정에 바뀐다.
+        limits = RateLimits(
+            rpm=_PER_MINUTE, tpm=1, rpd=daily_limit, day_tz=ZoneInfo("Asia/Seoul")
+        )
+        admission = admit(self._window, now=self._now(), tokens=0, limits=limits)
         self._window = admission.window
         if not admission.admitted:
             self._circuit.release(permit)
