@@ -841,7 +841,6 @@ async def _refresh_db_metrics_once(
             latest_available_at=await client.latest_available_backup_at(),
             schedule_enabled=settings.backup_schedule_enabled,
             interval_hours=settings.backup_schedule_interval_hours,
-            paused_until=settings.backup_schedule_pause_until,
         )
 
     sources: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (

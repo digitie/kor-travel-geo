@@ -33,6 +33,10 @@ from kortravelgeo.settings import Settings
 
 SCHEDULED_RETENTION_CLASS = "scheduled"
 
+# T-337: how late the newest usable backup may be before it counts as stale. One interval for
+# short schedules, but at most three days, so a missed monthly backup shows up within days.
+BACKUP_STALE_GRACE_MAX = timedelta(days=3)
+
 # T-328: wait after the n-th consecutive failed scheduled attempt (the last entry repeats).
 # Failed artifacts do not count as "last scheduled", so without this a persistent failure
 # was re-enqueued by every 15-minute run-due call (odroid 2026-12-03: 63 failed runs) — and
@@ -60,13 +64,10 @@ def decide_scheduled_backup(
     now: datetime,
     consecutive_failures: int = 0,
     last_failed_at: datetime | None = None,
-    pause_until: datetime | None = None,
-    pause_reason: str | None = None,
 ) -> ScheduledBackupStatus:
     """Pure policy: should a scheduled backup be enqueued at ``now``?
 
-    Order of precedence: disabled → in-progress → paused (until ``pause_until``, then it
-    resumes by itself — T-337) → never-run (due) → interval elapsed, and
+    Order of precedence: disabled → in-progress → never-run (due) → interval elapsed, and
     a due backup is held back (``backoff``) until ``scheduled_failure_backoff`` has passed
     since the latest of ``consecutive_failures`` failed attempts (T-328).
     ``next_due_at`` is ``last_scheduled_at + interval`` (``None`` if none has ever run), or
@@ -74,7 +75,6 @@ def decide_scheduled_backup(
     """
     interval = timedelta(hours=interval_hours)
     next_due_at = last_scheduled_at + interval if last_scheduled_at is not None else None
-    paused = pause_until is not None and now < pause_until
 
     def status(*, due: bool, reason: str) -> ScheduledBackupStatus:
         return ScheduledBackupStatus(
@@ -88,17 +88,12 @@ def decide_scheduled_backup(
             last_scheduled_at=last_scheduled_at,
             next_due_at=next_due_at,
             consecutive_failures=consecutive_failures,
-            paused_until=pause_until if paused else None,
-            pause_reason=pause_reason if paused else None,
         )
 
     if not enabled:
         return status(due=False, reason="disabled")
     if has_active_scheduled_job:
         return status(due=False, reason="in_progress")
-    if paused:
-        next_due_at = max(pause_until, next_due_at or pause_until)  # type: ignore[type-var]
-        return status(due=False, reason="paused")
     if last_scheduled_at is not None and now < next_due_at:  # type: ignore[operator]
         return status(due=False, reason="not_due")
     if consecutive_failures > 0 and last_failed_at is not None:
@@ -109,6 +104,11 @@ def decide_scheduled_backup(
     if last_scheduled_at is None:
         return status(due=True, reason="due_initial")
     return status(due=True, reason="due")
+
+
+def backup_stale_after(interval: timedelta) -> timedelta:
+    """Age at which the newest usable backup is stale (also the ``GeoBackupStale`` alert)."""
+    return interval + min(interval, BACKUP_STALE_GRACE_MAX)
 
 
 def scheduled_backup_payload(settings: Settings) -> dict[str, Any]:
@@ -241,6 +241,4 @@ async def resolve_scheduled_backup_status(
         now=effective_now,
         consecutive_failures=failures,
         last_failed_at=last_failed_at,
-        pause_until=settings.backup_schedule_pause_until,
-        pause_reason=settings.backup_schedule_pause_reason,
     )

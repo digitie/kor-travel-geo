@@ -233,20 +233,16 @@ async def test_refresh_sets_db_backed_gauges_and_success_timestamps() -> None:
 
 async def test_refresh_sets_backup_age_inputs() -> None:
     latest = datetime(2026, 1, 2, tzinfo=UTC)
-    resume = datetime(2026, 1, 9, tzinfo=UTC)
     await app_module._refresh_db_metrics_once(
         _MetricsClient(latest_backup_at=latest),  # type: ignore[arg-type]
         Settings(
             _env_file=None,
             backup_schedule_enabled=True,
             backup_schedule_interval_hours=12,
-            backup_schedule_pause_until=resume,
-            backup_schedule_pause_reason="disk replacement",
         ),
     )
     assert _sample("ktg_backup_latest_available_timestamp_seconds") == latest.timestamp()
     assert _sample("ktg_backup_schedule_interval_seconds") == 12 * 3600
-    assert _sample("ktg_backup_schedule_paused_until_timestamp_seconds") == resume.timestamp()
 
     # No usable backup and scheduling off: 0 is what the GeoBackupStale rule keys on.
     await app_module._refresh_db_metrics_once(
@@ -255,7 +251,6 @@ async def test_refresh_sets_backup_age_inputs() -> None:
     )
     assert _sample("ktg_backup_latest_available_timestamp_seconds") == 0
     assert _sample("ktg_backup_schedule_interval_seconds") == 0
-    assert _sample("ktg_backup_schedule_paused_until_timestamp_seconds") == 0
 
 
 async def test_refresh_failure_keeps_last_good_values_and_is_counted() -> None:
