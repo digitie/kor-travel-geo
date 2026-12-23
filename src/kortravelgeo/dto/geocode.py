@@ -20,10 +20,12 @@ from .common import (
 )
 
 FallbackMode = Literal["off", "local_only", "api"]
-# 지번 조회가 행정구역을 어떻게 맞췄는가.
-# exact: 입력으로 법정동 하나가 정해졌다. 면이 같은 이름의 읍으로 승격된 곳을 포함한다.
-# eup_myeon_changed: 입력한 읍면이 그 시군구에 없고 맞는 법정동이 한 곳뿐이라 그곳으로 찾았다(추정).
-# ambiguous: 같은 이름의 법정동이 둘 이상이라 하나로 정할 수 없다.
+# 입력한 행정구역을 어떻게 맞췄는가.
+# exact: 입력으로 법정동 하나가 정해졌다. 폐지된 법정동 목록에 있는 옛 이름과, 면이 같은 이름의
+#   읍으로 승격된 곳을 포함한다.
+# eup_myeon_changed: 입력한 읍면이 지금도 옛 목록에도 없고, 이름이 맞는 법정동이 한 곳뿐이라
+#   그곳으로 찾았다(추정).
+# ambiguous: 입력에 맞는 구역이 둘 이상이라 하나로 정할 수 없다. 도로명 주소와 외부 답에도 쓴다.
 JibunRegionMatch = Literal["exact", "eup_myeon_changed", "ambiguous"]
 VWorldAddressType = Literal["ROAD", "PARCEL"]
 
@@ -64,7 +66,7 @@ class SppnMakareaContext(FrozenModel):
 
 
 class GeocodeAlternative(FrozenModel):
-    """지번 조회가 하나로 정하지 못했을 때의 다른 후보."""
+    """입력에 맞는 구역이 둘 이상일 때의 다른 후보."""
 
     refined: RefinedAddress
     point: Point | None = None
@@ -90,8 +92,9 @@ class GeocodeExtension(FrozenModel):
     region_match: JibunRegionMatch | None = Field(
         default=None,
         description=(
-            "지번 조회에서 행정구역을 맞춘 방법. ambiguous이면 같은 이름의 법정동이 둘 이상이라 "
-            "답을 하나로 정할 수 없다. 이때 나머지 후보는 alternatives에 있다."
+            "입력한 행정구역을 맞춘 방법. ambiguous이면 입력에 맞는 구역이 둘 이상이라 답을 하나로 "
+            "정할 수 없다. 로컬에서 찾은 나머지 후보는 alternatives에 있다. 외부 답(api_vworld, "
+            "api_juso)은 후보 하나만 오므로 alternatives가 없어도 ambiguous일 수 있다."
         ),
     )
     alternatives: tuple[GeocodeAlternative, ...] | None = None
