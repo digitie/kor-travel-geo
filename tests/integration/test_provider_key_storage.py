@@ -190,24 +190,40 @@ async def test_failed_save_leaves_nothing(
     assert await _stored(engine) is None
 
 
-async def test_crossed_save_and_clear_do_not_deadlock(
-    engine: AsyncEngine, http: httpx.AsyncClient
+@pytest.mark.parametrize("command", ["save_and_clear", "rotate"])
+async def test_rows_are_locked_in_name_order(
+    engine: AsyncEngine, http: httpx.AsyncClient, command: str
 ) -> None:
-    """서로 반대로 저장하고 지우는 두 프로세스와 키 교체 명령이 엇갈려도 모두 끝난다."""
-    names = ("epost_api_key", "vworld_api_key")
-    path = "/v1/admin/settings"
-    await http.patch(path, headers=ADMIN, json={"provider_keys": dict.fromkeys(names, VALUE)})
-    settings = settings_mod.get_settings()
-    stores = [AsyncAddressClient(engine=engine, settings=settings)._provider_keys for _ in names]
-    cipher = SecretCipher.from_value(KEY, required=True)
-    for _ in range(20):
-        await asyncio.gather(
-            *(
-                store.update(engine, writes={save: VALUE}, clear=(clear,), actor="x", audit={})
-                for store, save, clear in zip(stores, names, reversed(names), strict=True)
-            ),
-            rotate_provider_keys(engine, cipher),
+    """앞 이름의 행을 기다리는 동안 뒤 이름의 행을 잡지 않아, 엇갈려도 교착하지 않는다."""
+    first, last = "epost_api_key", "vworld_api_key"
+    # 뒤 이름을 먼저 넣어 표에 놓인 순서와 이름 순서를 다르게 한다.
+    for name in (last, first):
+        body = {"provider_keys": {name: VALUE}}
+        await http.patch("/v1/admin/settings", headers=ADMIN, json=body)
+    lock = text("SELECT 1 FROM ops.provider_keys WHERE name = :name FOR UPDATE NOWAIT")
+    waiting = text(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+        "AND wait_event_type = 'Lock' AND query LIKE '%ops.provider_keys%'"
+    )
+    if command == "rotate":
+        work = rotate_provider_keys(engine, SecretCipher.from_value(KEY, required=True))
+    else:
+        store = AsyncAddressClient(engine=engine, settings=settings_mod.get_settings())
+        work = store._provider_keys.update(
+            engine, writes={last: VALUE}, clear=(first,), actor="x", audit={}
         )
+    async with engine.connect() as holder, engine.connect() as probe:
+        await holder.execute(lock, {"name": first})
+        task = asyncio.create_task(work)
+        async with asyncio.timeout(10):
+            while not await probe.scalar(waiting):
+                await probe.rollback()
+                await asyncio.sleep(0.02)
+        await probe.rollback()
+        await probe.execute(lock, {"name": last})
+        await probe.rollback()
+        await holder.rollback()
+        await asyncio.wait_for(task, 10)
 
 
 async def test_failed_write_logs_no_ciphertext(
