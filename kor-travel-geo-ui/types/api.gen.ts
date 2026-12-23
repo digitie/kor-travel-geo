@@ -5185,6 +5185,8 @@ export interface components {
         };
         /** OpsHost */
         OpsHost: {
+            /** Cpu Count */
+            cpu_count?: number | null;
             /** Cpu Pct */
             cpu_pct: number | null;
             /** Disks */

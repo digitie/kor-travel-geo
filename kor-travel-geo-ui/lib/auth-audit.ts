@@ -75,6 +75,8 @@ const warnAuditUnconfirmed = createRateLimitedLog({
 
 const recordAudit = createAuthAuditRecorder({
   send: sendToGeoApi,
+  // DB 기준 로그인 실패 제한이 이 기록을 센다. 몰릴 때도 줄이지 않고 모두 남긴다.
+  failureLimit: false,
   onFailure: (event, cause) => {
     const key = `${event.eventType}/${event.outcome} (${cause})`;
     warnAuditUnconfirmed(key, `[geo-ui] auth audit write unconfirmed: ${key}`);
