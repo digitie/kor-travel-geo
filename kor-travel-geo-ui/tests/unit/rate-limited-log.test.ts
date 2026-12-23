@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
 import { createRateLimitedLog } from "@/lib/rate-limited-log";
 
 describe("createRateLimitedLog", () => {
@@ -131,20 +130,17 @@ describe("감사 기록 확인 실패 경고 상한(lib/auth-audit)", () => {
   it("감사 API가 계속 503이어도 첫 경고는 보이고 나머지는 분당 요약으로 묶인다", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
-    const { recordAuthAuditEvent } = await import("@/lib/auth-audit");
-    const request = new NextRequest("http://ui.test/api/auth/login", {
-      method: "POST",
-      headers: { "user-agent": "probe-agent" }
-    });
+    const { recordAuthEvent } = await import("@/lib/auth-audit");
     for (let i = 0; i < 200; i += 1) {
-      await recordAuthAuditEvent(request, {
+      await recordAuthEvent({
         eventType: "login",
+        userAgent: "probe-agent",
         outcome: "failed",
         attemptedUsername: "secret-user",
         reason: "invalid_credentials"
       });
     }
-    await recordAuthAuditEvent(request, { eventType: "login", outcome: "succeeded", attemptedUsername: "secret-user" });
+    await recordAuthEvent({ eventType: "login", outcome: "succeeded", attemptedUsername: "secret-user" });
     expect(warn.mock.calls).toEqual([
       ["[geo-ui] auth audit write unconfirmed: login/failed (HTTP 503)"],
       ["[geo-ui] auth audit write unconfirmed: login/succeeded (HTTP 503)"]

@@ -1,8 +1,8 @@
 // @vitest-environment node
+import { hashAdminPassword } from "@kor-travel/ui/admin-password";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/auth/login/route";
-import { hashAdminPasswordForEnv } from "@/lib/auth";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -11,7 +11,7 @@ afterEach(() => {
 
 it("같은 주소에서 다섯 번 틀리면 막고, 막힌 시도까지 모두 기록한다", async () => {
   vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef0123456789abcdef");
-  vi.stubEnv("KTG_UI_ADMIN_PASSWORD_HASH", await hashAdminPasswordForEnv("correct-password", new Uint8Array(16), 1_000));
+  vi.stubEnv("KTG_UI_ADMIN_PASSWORD_HASH", await hashAdminPassword("correct-password", 100_000));
   vi.stubEnv("KTG_UI_TRUSTED_PROXY_HOPS", "1");
   const recorded: { outcome: string; reason: string; client_ip: string }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {

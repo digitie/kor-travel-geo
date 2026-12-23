@@ -5,17 +5,17 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { NextRequest } from "next/server";
 import { expect, it, vi } from "vitest";
+import { hashAdminPassword } from "@kor-travel/ui/admin-password";
 import { initializePasswordStore } from "@kor-travel/ui/admin-password-rotation";
 import { GET, POST } from "@/app/api/auth/password/route";
 import {
   SESSION_COOKIE_NAME,
   createSessionCookieValue,
-  hashAdminPasswordForEnv,
   revokeSessionCookieValue,
-  verifyAdminLogin
+  verifyConfiguredAdminPassword
 } from "@/lib/auth";
 
-it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 교체한다", async () => {
+it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 교체하며 다른 세션을 끝낸다", async () => {
   const dir = mkdtempSync(process.cwd() + "/.rotation-");
   const path = dir + "/db";
   const current = randomUUID();
@@ -42,7 +42,7 @@ it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 
     if (!address || typeof address === "string") throw new Error("주소 오류");
     origin = "http://127.0.0.1:" + address.port;
     vi.stubEnv("KTG_UI_ADMIN_USERNAME", username);
-    vi.stubEnv("KTG_UI_ADMIN_PASSWORD_HASH", await hashAdminPasswordForEnv(current));
+    vi.stubEnv("KTG_UI_ADMIN_PASSWORD_HASH", await hashAdminPassword(current));
     vi.stubEnv("KTG_UI_SESSION_SECRET", randomUUID() + randomUUID());
     vi.stubEnv("KTG_UI_PASSWORD_DB", undefined);
     const source = new Headers({ "user-agent": agent });
@@ -69,15 +69,19 @@ it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 
     expect((await post("https://other.invalid")).status).toBe(403);
     const changed = await post(origin);
     expect(changed.headers.get("cache-control")).toBe("no-store");
-    expect(changed.headers.has("set-cookie")).toBe(false);
     expect(await changed.json()).toEqual({ version: 1 });
+    // 지금 기기는 새 세션을 받고, 바꾸기 전에 발급한 세션은 끝난다.
+    expect((await get()).status).toBe(401);
+    const renewed = changed.headers.get("set-cookie")?.split(";")[0] ?? "";
+    expect(renewed).toMatch(new RegExp(`^${SESSION_COOKIE_NAME}=.`));
+    headers.cookie = renewed;
     expect(await (await get()).json()).toEqual({ version: 1 });
-    expect(await verifyAdminLogin({ username, password: current })).toBe("invalid");
-    expect(await verifyAdminLogin({ username, password: next })).toBe("ok");
-    await revokeSessionCookieValue(session, source);
+    expect(await verifyConfiguredAdminPassword(current)).toBe(false);
+    expect(await verifyConfiguredAdminPassword(next)).toBe(true);
+    await revokeSessionCookieValue(renewed.slice(SESSION_COOKIE_NAME.length + 1), source);
     expect((await post(origin)).status).toBe(401);
     unlinkSync(path);
-    expect(await verifyAdminLogin({ username, password: current })).toBe("misconfigured");
+    await expect(verifyConfiguredAdminPassword(current)).rejects.toThrow();
   } finally {
     server.close();
     vi.unstubAllEnvs();
