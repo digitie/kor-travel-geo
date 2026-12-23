@@ -117,6 +117,10 @@ frame-busting 헤더를 보내지 않아 CSP 변경 불필요). 남은 것은 UI
   `충청북도 중앙로 1`처럼 시군구가 없는 주소에 같은 주소 가운데 하나를 신뢰도 1.0으로 준다. 지번은 이미 모호하다고 알린다.
   - 수용 기준: 같은 주소가 다른 시군구에도 있으면 `ambiguous`로 알리고 후보를 준다. 한 곳뿐이면 지금과 같다.
 
+- [ ] **T-340** — PinVi가 `ambiguous`를 함께 넘기기 (규모 S, #729 후속, PinVi 저장소). PinVi의 `/geo/geocode`는 후보만 넘기고 모호하다는
+  표시를 빠뜨린다. 지금 이 API를 쓰는 화면은 없다. 화면이 생기기 전에 한다.
+  - 수용 기준: 응답에 `ambiguous`가 있고, 화면은 모호한 답의 첫 후보를 정답으로 쓰지 않는다.
+
 - [ ] **T-330** — **[향후]** 컨테이너 베이스 이미지를 common T-510 권장안으로 통일·발견 사항 최적화 (규모 M~L(API), 착수 시점
   미정). **권장안이며 강제가 아니다** — 정본 [common 컨테이너 베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)
   (§3 권장 베이스·§4 digest·§6 다단계/non-root/런타임 최소·§7 QEMU·§8.2 geo 항목)과 common T-510(조사·"geo API slim 판정"
