@@ -99,7 +99,7 @@ def test_pg_dump_command_uses_directory_format_and_redacts_password(tmp_path: Pa
     assert "--exclude-table-data=mv_geocode_text_search" in cmd.argv
     assert "secret" not in " ".join(cmd.argv)
     assert "secret" not in " ".join(cmd.safe_argv)
-    assert cmd.env == {"PGPASSWORD": "secret"}
+    assert cmd.env == {"PGAPPNAME": "geo-backup", "PGPASSWORD": "secret"}
     assert "postgresql://addr@localhost:5432/kor_travel_geo" in " ".join(cmd.safe_argv)
 
 
@@ -121,7 +121,7 @@ def test_pg_restore_and_tar_commands_are_parallel_archive_oriented(tmp_path: Pat
     assert "--if-exists" in restore.argv
     assert "secret" not in " ".join(restore.argv)
     assert "secret" not in " ".join(restore.safe_argv)
-    assert restore.env == {"PGPASSWORD": "secret"}
+    assert restore.env == {"PGAPPNAME": "geo-backup", "PGPASSWORD": "secret"}
     assert "zstd -T0 -5" in tar.argv[1]
 
 
