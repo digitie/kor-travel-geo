@@ -969,15 +969,18 @@ export interface paths {
         /** List Public Api Keys */
         get: operations["list_public_api_keys_v1_admin_public_api_keys_get"];
         put?: never;
-        /** Create Public Api Key */
-        post: operations["create_public_api_key_v1_admin_public_api_keys_post"];
+        /**
+         * Issue Public Api Key
+         * @description 키를 발급한다. 원문은 이 응답에만 있다. 한도의 ``null``은 제한 없음이다.
+         */
+        post: operations["issue_public_api_key_v1_admin_public_api_keys_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/public-api-keys/{public_api_key_id}": {
+    "/v1/admin/public-api-keys/{key_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -988,7 +991,31 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revoke Public Api Key */
-        delete: operations["revoke_public_api_key_v1_admin_public_api_keys__public_api_key_id__delete"];
+        delete: operations["revoke_public_api_key_v1_admin_public_api_keys__key_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Public Api Key
+         * @description 한도, 만료일, 허용 사이트 가운데 보낸 것만 바꾼다. 폐기했거나 만료된 키는 409다.
+         */
+        patch: operations["update_public_api_key_v1_admin_public_api_keys__key_id__patch"];
+        trace?: never;
+    };
+    "/v1/admin/public-api-keys/{key_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Api Key Usage
+         * @description 한국 날짜로 30일 치. 날짜와 경로마다 한 줄이다.
+         */
+        get: operations["get_public_api_key_usage_v1_admin_public_api_keys__key_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6179,44 +6206,103 @@ export interface components {
                 [key: string]: string | null;
             };
         };
-        /** PublicApiKeyCreateRequest */
-        PublicApiKeyCreateRequest: {
+        /**
+         * PublicApiKeyIssue
+         * @description 발급 요청. 한도는 반드시 보내며 ``null``은 제한 없음이다.
+         */
+        PublicApiKeyIssue: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Label */
-            label?: string | null;
+            label: string;
+            /** Per Day */
+            per_day: number | null;
+            /** Per Minute */
+            per_minute: number | null;
+            /** Scopes */
+            scopes?: string[];
+            /** Sites */
+            sites?: string[];
         };
-        /** PublicApiKeyCreateResponse */
-        PublicApiKeyCreateResponse: {
-            item: components["schemas"]["PublicApiKeySummary"];
-            /**
-             * Key
-             * @description 생성 직후 한 번만 반환되는 VWorld 형식 공개 API 키
-             */
-            key: string;
+        /** PublicApiKeyIssued */
+        PublicApiKeyIssued: {
+            /** Api Key */
+            api_key: string;
+            item: components["schemas"]["PublicApiKeyItem"];
         };
-        /** PublicApiKeySummary */
-        PublicApiKeySummary: {
+        /**
+         * PublicApiKeyItem
+         * @description 목록의 한 줄. ``sites``가 ``null``이면 받는 방법에 제한이 없는 예전 키다.
+         */
+        PublicApiKeyItem: {
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
             /** Created By */
-            created_by?: string | null;
+            created_by: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Id */
+            id: string;
             /** Key Hint */
             key_hint: string;
             /** Label */
-            label?: string | null;
-            /** Public Api Key Id */
-            public_api_key_id: string;
+            label: string | null;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Per Day */
+            per_day: number | null;
+            /** Per Minute */
+            per_minute: number | null;
             /** Revoked At */
-            revoked_at?: string | null;
+            revoked_at: string | null;
             /** Revoked By */
-            revoked_by?: string | null;
+            revoked_by: string | null;
+            /** Scopes */
+            scopes: string[];
+            /** Sites */
+            sites: string[] | null;
             /**
-             * State
+             * Status
              * @enum {string}
              */
-            state: "active" | "revoked";
+            status: "active" | "expired" | "revoked";
+            /** Today Limited */
+            today_limited: number;
+            /** Today Requests */
+            today_requests: number;
+        };
+        /**
+         * PublicApiKeyUpdate
+         * @description 발급한 뒤 바꾸는 요청. 보낸 항목만 바꾼다. ``null``은 제한 없음이나 만료 없음이다.
+         */
+        PublicApiKeyUpdate: {
+            /** Expires At */
+            expires_at?: string | null;
+            /** Per Day */
+            per_day?: number | null;
+            /** Per Minute */
+            per_minute?: number | null;
+            /** Sites */
+            sites?: string[] | null;
+        };
+        /** PublicApiKeyUsageItem */
+        PublicApiKeyUsageItem: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Key Id */
+            key_id: string;
+            /** Limited */
+            limited: number;
+            /** Operation */
+            operation: string;
+            /** Requests */
+            requests: number;
         };
         /** ReadinessComponent */
         ReadinessComponent: {
@@ -10985,7 +11071,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicApiKeySummary"][];
+                    "application/json": components["schemas"]["PublicApiKeyItem"][];
                 };
             };
             /** @description Legacy validation error envelope */
@@ -10999,7 +11085,7 @@ export interface operations {
             };
         };
     };
-    create_public_api_key_v1_admin_public_api_keys_post: {
+    issue_public_api_key_v1_admin_public_api_keys_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -11008,7 +11094,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PublicApiKeyCreateRequest"];
+                "application/json": components["schemas"]["PublicApiKeyIssue"];
             };
         };
         responses: {
@@ -11018,7 +11104,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicApiKeyCreateResponse"];
+                    "application/json": components["schemas"]["PublicApiKeyIssued"];
                 };
             };
             /** @description Legacy validation error envelope */
@@ -11032,12 +11118,12 @@ export interface operations {
             };
         };
     };
-    revoke_public_api_key_v1_admin_public_api_keys__public_api_key_id__delete: {
+    revoke_public_api_key_v1_admin_public_api_keys__key_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                public_api_key_id: string;
+                key_id: string;
             };
             cookie?: never;
         };
@@ -11049,7 +11135,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicApiKeySummary"];
+                    "application/json": components["schemas"]["PublicApiKeyItem"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_public_api_key_v1_admin_public_api_keys__key_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicApiKeyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicApiKeyItem"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_public_api_key_usage_v1_admin_public_api_keys__key_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicApiKeyUsageItem"][];
                 };
             };
             /** @description Legacy validation error envelope */

@@ -35,10 +35,9 @@ Next.js `/api/auth/login`과 `/api/auth/logout`은 backend trusted proxy endpoin
 원문 대신 hash 컬럼에만 저장한다. Admin UI는 `/admin/settings`에서 최근 로그인 기록을 조회한다.
 
 공개 REST API key는 `ops.public_api_keys`에 저장한다. DB에는 SHA-256 hash, hint, 상태와 감사
-metadata만 저장하고 plaintext key는 생성 응답에서 한 번만 반환한다. Admin UI 설정 화면은
-로드/새로고침 때 DB 목록을 다시 조회하고, 생성 직후 plaintext key를 이 브라우저의 공개 API
-요청 key로 저장한다. 공개 API key 검증은 요청마다 DB의 활성 key hash를 조회해 생성·폐기 상태를
-즉시 반영한다.
+metadata만 저장하고 plaintext key는 생성 응답에서 한 번만 반환한다. 관리 화면의 요청은 trusted
+proxy로 통과하므로 브라우저에 key를 저장하지 않는다. 검증은 메모리에 읽어 둔 목록으로 한다. 발급·폐기는
+처리한 프로세스에 바로, 다른 프로세스에 약 5초 안에 반영된다(2026-12-23에 요청마다 조회하던 것을 바꿈).
 
 v1/v2 REST API는 외부/비신뢰 클라이언트에 공개 API key를 필수로 요구한다. 브라우저와 VWorld
 호환 클라이언트는 query parameter `key`, 서버 간 호출은 `X-KTG-API-Key` header를 사용한다.

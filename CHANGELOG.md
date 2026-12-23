@@ -1,3 +1,9 @@
+## 2026-12-23 — 공개 API 키의 한도와 사용량
+
+관리 화면의 설정에서 공개 API 키마다 분·하루 호출 한도, 허용 사이트, 만료를 정하고 날짜와 경로별 호출 수를 본다. 이미 발급한 키는 그대로 통한다. 새 키는 사이트를 적지 않으면 `X-KTG-API-Key` header로만 받는다. 한도를 넘으면 429와 `Retry-After`를 준다. 주소 조회마다 키를 DB에서 찾지 않는다.
+`/v1/admin/public-api-keys`의 응답이 바뀐다: `public_api_key_id` → `id`, `state` → `status`, 발급 응답의 `key` → `api_key`. 발급할 때 이름과 두 한도(`null`이면 제한 없음)를 꼭 보낸다. 뜻과 오류는 [API key](docs/api-reference/operators/api-keys.md#공개-rest-api-key)에 있다.
+기존 DB에는 Alembic `0043_public_api_key_limits`를 적용한다. 0042까지 내리려면 한도, 허용 사이트, 만료가 있는 키를 먼저 폐기한다. 옛 이미지가 그 키를 제한 없이 받기 때문이며, 남아 있으면 내리기가 멈춘다.
+
 ## 2026-12-23 — 외부 API 키를 관리 화면에서 저장
 
 VWorld·juso·우체국 키를 관리 화면의 설정에서 저장하고 바꾸고 지운다. 암호화해 저장하며 다시 보여 주지 않는다. 저장한 키가 환경 변수보다 먼저이고, 바꾼 키는 30초 안에 적용된다. 저장하지 않으면 전과 같다. RustFS 비밀 키도 같은 방식으로 저장한다. API는 `GET·PATCH /v1/admin/settings`다.

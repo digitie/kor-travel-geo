@@ -11042,50 +11042,98 @@
         "title": "ProviderKeyUpdate",
         "type": "object"
       },
-      "PublicApiKeyCreateRequest": {
+      "PublicApiKeyIssue": {
         "additionalProperties": false,
+        "description": "발급 요청. 한도는 반드시 보내며 ``null``은 제한 없음이다.",
         "properties": {
-          "label": {
+          "expires_at": {
             "anyOf": [
               {
-                "maxLength": 80,
-                "minLength": 1,
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Label"
-          }
-        },
-        "title": "PublicApiKeyCreateRequest",
-        "type": "object"
-      },
-      "PublicApiKeyCreateResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "item": {
-            "$ref": "#/components/schemas/PublicApiKeySummary"
+            "title": "Expires At"
           },
-          "key": {
-            "description": "생성 직후 한 번만 반환되는 VWorld 형식 공개 API 키",
-            "maxLength": 32,
-            "minLength": 32,
-            "pattern": "^[0-9A-Za-z]{32}$",
-            "title": "Key",
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
             "type": "string"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Day"
+          },
+          "per_minute": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Minute"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Scopes",
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Sites",
+            "type": "array"
           }
         },
         "required": [
-          "key",
-          "item"
+          "label",
+          "per_minute",
+          "per_day"
         ],
-        "title": "PublicApiKeyCreateResponse",
+        "title": "PublicApiKeyIssue",
         "type": "object"
       },
-      "PublicApiKeySummary": {
-        "additionalProperties": false,
+      "PublicApiKeyIssued": {
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/PublicApiKeyItem"
+          }
+        },
+        "required": [
+          "api_key",
+          "item"
+        ],
+        "title": "PublicApiKeyIssued",
+        "type": "object"
+      },
+      "PublicApiKeyItem": {
+        "description": "목록의 한 줄. ``sites``가 ``null``이면 받는 방법에 제한이 없는 예전 키다.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -11103,9 +11151,23 @@
             ],
             "title": "Created By"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
           "key_hint": {
-            "maxLength": 12,
-            "minLength": 6,
             "title": "Key Hint",
             "type": "string"
           },
@@ -11120,9 +11182,39 @@
             ],
             "title": "Label"
           },
-          "public_api_key_id": {
-            "title": "Public Api Key Id",
-            "type": "string"
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Day"
+          },
+          "per_minute": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Minute"
           },
           "revoked_at": {
             "anyOf": [
@@ -11147,22 +11239,160 @@
             ],
             "title": "Revoked By"
           },
-          "state": {
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "sites": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sites"
+          },
+          "status": {
             "enum": [
               "active",
+              "expired",
               "revoked"
             ],
-            "title": "State",
+            "title": "Status",
             "type": "string"
+          },
+          "today_limited": {
+            "title": "Today Limited",
+            "type": "integer"
+          },
+          "today_requests": {
+            "title": "Today Requests",
+            "type": "integer"
           }
         },
         "required": [
-          "public_api_key_id",
+          "id",
+          "label",
           "key_hint",
-          "state",
-          "created_at"
+          "status",
+          "scopes",
+          "created_at",
+          "created_by",
+          "expires_at",
+          "revoked_at",
+          "revoked_by",
+          "per_minute",
+          "per_day",
+          "sites",
+          "last_used_at",
+          "today_requests",
+          "today_limited"
         ],
-        "title": "PublicApiKeySummary",
+        "title": "PublicApiKeyItem",
+        "type": "object"
+      },
+      "PublicApiKeyUpdate": {
+        "additionalProperties": false,
+        "description": "발급한 뒤 바꾸는 요청. 보낸 항목만 바꾼다. ``null``은 제한 없음이나 만료 없음이다.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Day"
+          },
+          "per_minute": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Minute"
+          },
+          "sites": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sites"
+          }
+        },
+        "title": "PublicApiKeyUpdate",
+        "type": "object"
+      },
+      "PublicApiKeyUsageItem": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "integer"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key_id",
+          "day",
+          "operation",
+          "requests",
+          "limited"
+        ],
+        "title": "PublicApiKeyUsageItem",
         "type": "object"
       },
       "ReadinessComponent": {
@@ -21827,7 +22057,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/PublicApiKeySummary"
+                    "$ref": "#/components/schemas/PublicApiKeyItem"
                   },
                   "title": "Response List Public Api Keys V1 Admin Public Api Keys Get",
                   "type": "array"
@@ -21853,12 +22083,13 @@
         ]
       },
       "post": {
-        "operationId": "create_public_api_key_v1_admin_public_api_keys_post",
+        "description": "키를 발급한다. 원문은 이 응답에만 있다. 한도의 ``null``은 제한 없음이다.",
+        "operationId": "issue_public_api_key_v1_admin_public_api_keys_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PublicApiKeyCreateRequest"
+                "$ref": "#/components/schemas/PublicApiKeyIssue"
               }
             }
           },
@@ -21869,7 +22100,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicApiKeyCreateResponse"
+                  "$ref": "#/components/schemas/PublicApiKeyIssued"
                 }
               }
             },
@@ -21886,22 +22117,22 @@
             "description": "Legacy validation error envelope"
           }
         },
-        "summary": "Create Public Api Key",
+        "summary": "Issue Public Api Key",
         "tags": [
           "admin"
         ]
       }
     },
-    "/v1/admin/public-api-keys/{public_api_key_id}": {
+    "/v1/admin/public-api-keys/{key_id}": {
       "delete": {
-        "operationId": "revoke_public_api_key_v1_admin_public_api_keys__public_api_key_id__delete",
+        "operationId": "revoke_public_api_key_v1_admin_public_api_keys__key_id__delete",
         "parameters": [
           {
             "in": "path",
-            "name": "public_api_key_id",
+            "name": "key_id",
             "required": true,
             "schema": {
-              "title": "Public Api Key Id",
+              "title": "Key Id",
               "type": "string"
             }
           }
@@ -21911,7 +22142,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicApiKeySummary"
+                  "$ref": "#/components/schemas/PublicApiKeyItem"
                 }
               }
             },
@@ -21929,6 +22160,104 @@
           }
         },
         "summary": "Revoke Public Api Key",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "한도, 만료일, 허용 사이트 가운데 보낸 것만 바꾼다. 폐기했거나 만료된 키는 409다.",
+        "operationId": "update_public_api_key_v1_admin_public_api_keys__key_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicApiKeyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiKeyItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyErrorEnvelope"
+                }
+              }
+            },
+            "description": "Legacy validation error envelope"
+          }
+        },
+        "summary": "Update Public Api Key",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/public-api-keys/{key_id}/usage": {
+      "get": {
+        "description": "한국 날짜로 30일 치. 날짜와 경로마다 한 줄이다.",
+        "operationId": "get_public_api_key_usage_v1_admin_public_api_keys__key_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicApiKeyUsageItem"
+                  },
+                  "title": "Response Get Public Api Key Usage V1 Admin Public Api Keys  Key Id  Usage Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyErrorEnvelope"
+                }
+              }
+            },
+            "description": "Legacy validation error envelope"
+          }
+        },
+        "summary": "Get Public Api Key Usage",
         "tags": [
           "admin"
         ]

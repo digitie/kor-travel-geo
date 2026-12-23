@@ -8,19 +8,37 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from kortravelcommon.external_keys.runtime import ApiKeyRejected, PublicApiKeys
+from kortravelcommon.ops.request_log import route_template
+from kortravelcommon.web.callers import note_caller
 
 from kortravelgeo.api.security import resolve_request_context
-from kortravelgeo.exceptions import ApiKeyError
-from kortravelgeo.infra.public_api_keys import (
-    PUBLIC_API_KEY_QUERY_PARAM,
-    PublicApiKeyRepository,
-    hash_public_api_key,
-    public_api_key_matches,
+from kortravelgeo.exceptions import (
+    ApiKeyError,
+    DatabaseError,
+    ForbiddenError,
+    KorTravelGeoError,
+    RateLimitError,
 )
 from kortravelgeo.settings import Settings, get_settings
 
 PUBLIC_API_KEY_HEADER = "X-KTG-API-Key"
+PUBLIC_API_KEY_QUERY_PARAM = "key"
+
+_REJECTIONS: dict[str, tuple[type[KorTravelGeoError], str]] = {
+    "unavailable": (
+        DatabaseError,
+        "공개 API 인증키를 확인할 수 없습니다. 잠시 후 다시 시도하세요.",
+    ),
+    "expired": (ApiKeyError, "만료된 공개 API 인증키입니다."),
+    "query": (
+        ForbiddenError,
+        f"이 인증키는 주소에 붙여 쓸 수 없습니다. {PUBLIC_API_KEY_HEADER} 헤더로 보내세요.",
+    ),
+    "site": (ForbiddenError, "이 인증키를 쓸 수 있는 사이트가 아닙니다."),
+    "scope": (ForbiddenError, "이 인증키로 할 수 없는 요청입니다."),
+    "limit": (RateLimitError, "호출 한도를 넘었습니다. 잠시 후 다시 시도하세요."),
+}
 
 
 async def require_public_api_key(
@@ -49,22 +67,28 @@ async def require_public_api_key(
         request.query_params.getlist(PUBLIC_API_KEY_QUERY_PARAM),
         request.headers.getlist(PUBLIC_API_KEY_HEADER),
     )
-    if api_key is not None:
-        assert source is not None
+    if api_key is not None and source is not None:
         _validate_public_api_key_shape(api_key, source=source)
     if _trusted_public_client(request, settings):
         return
     if api_key is None:
         _validate_public_api_key_shape(None, source="query")
     assert api_key is not None
-    engine = _engine_from_request(request)
-    if engine is not None:
-        active_hashes = await PublicApiKeyRepository(engine).active_key_hashes()
-    else:
-        active_hashes = frozenset()
-    effective_hashes = active_hashes or _vworld_default_key_hashes(settings)
-    if not effective_hashes or not public_api_key_matches(api_key, effective_hashes):
-        raise ApiKeyError("VWorld 호환 인증키가 유효하지 않습니다.")
+    assert source is not None
+    keys: PublicApiKeys = request.app.state.public_api_keys
+    try:
+        caller = keys.authenticate(
+            api_key,
+            via=source,
+            site=request.headers.get("origin") or request.headers.get("referer"),
+            operation=route_template(request.scope),
+        )
+    except ApiKeyRejected as rejected:
+        error, message = _REJECTIONS.get(
+            rejected.reason, (ApiKeyError, "VWorld 호환 인증키가 유효하지 않습니다.")
+        )
+        raise error(message, retry_after=rejected.retry_after) from None
+    note_caller(request, caller)
 
 
 def _trusted_public_client(request: Request, settings: Settings) -> bool:
@@ -133,18 +157,3 @@ def _public_api_key_validation_error(
             }
         ]
     )
-
-
-def _engine_from_request(request: Request) -> AsyncEngine | None:
-    client = getattr(request.app.state, "client", None)
-    engine = getattr(client, "engine", None)
-    return engine if isinstance(engine, AsyncEngine) else None
-
-
-def _vworld_default_key_hashes(settings: Settings) -> frozenset[str]:
-    if settings.vworld_api_key is None:
-        return frozenset()
-    key = settings.vworld_api_key.get_secret_value().strip()
-    if not key:
-        return frozenset()
-    return frozenset({hash_public_api_key(key)})

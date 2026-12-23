@@ -26,9 +26,9 @@ ops-console design §10):
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 
 from kortravelcommon.ops.redaction import Redactor
+from kortravelcommon.web.access_log import install_access_log_redaction
 
 # 풀 대기 초과 등의 기존 메시지에 경로 또는 키로 남은 운영 조작 멱등 UUID도 가린다.
 _ACTION_KEY_PATTERN = (
@@ -41,7 +41,6 @@ REDACTOR = Redactor(
 )
 MASK = REDACTOR.replacement
 
-_REDACTED_LOGGERS = ("uvicorn.access", "uvicorn.error", "httpx")
 # httpx logs every request URL at INFO, httpcore its connection chatter at DEBUG.
 _QUIET_LOGGERS = ("httpx", "httpcore")
 
@@ -52,66 +51,10 @@ def redact_log_text(text: str) -> str:
     return REDACTOR.redact_text(text)
 
 
-def _redact_arg(value: object) -> object:
-    if isinstance(value, str):
-        return redact_log_text(value)
-    if value is None or isinstance(value, (bool, int, float)):
-        return value
-    # e.g. ``httpx.URL`` in httpx's request line. Only replace the object when masking changed
-    # its text, so ``%r``/``%d`` formatting of unrelated arguments is untouched.
-    try:
-        text = str(value)
-    except Exception:
-        return value
-    redacted = redact_log_text(text)
-    return value if redacted == text else redacted
-
-
-class SecretQueryParamFilter(logging.Filter):
-    """Mask a record's message, arguments and traceback text with :func:`redact_log_text`.
-
-    The argument tuple keeps its shape: uvicorn's ``AccessFormatter`` unpacks it positionally.
-    """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.args, tuple):
-            record.args = tuple(_redact_arg(arg) for arg in record.args)
-        elif isinstance(record.args, Mapping):
-            record.args = {key: _redact_arg(arg) for key, arg in record.args.items()}
-        msg = _redact_arg(record.msg)
-        if msg is not record.msg and record.args:
-            # 가림이 형식 문자열을 바꿨다(예: `token=%s` 자리표시자). 그대로 두면 형식화가 깨져
-            # 줄이 사라지고 logging이 원래 인자를 stderr에 찍는다. 원래 형식 문자열로 먼저
-            # 완성한 뒤 그 문장 전체를 가린다(`token=<값>`의 값은 인자만 봐서는 가릴 수 없다).
-            try:
-                msg = redact_log_text(str(record.msg) % record.args)
-            except (TypeError, ValueError, KeyError):
-                msg = record.msg
-            else:
-                record.args = ()
-        record.msg = msg
-        if record.exc_info and not record.exc_text:
-            # Formatter.format() reuses a cached exc_text, so the masked text is what is written.
-            record.exc_text = logging.Formatter().formatException(record.exc_info)
-        if record.exc_text:
-            masked = redact_log_text(record.exc_text)
-            if masked != record.exc_text:
-                record.exc_text = masked
-                # Formatters that rebuild the traceback from exc_info (JSON/rich) would undo it.
-                record.exc_info = None
-        if record.stack_info:
-            record.stack_info = redact_log_text(record.stack_info)
-        return True
-
-
-_FILTER = SecretQueryParamFilter()
-
-
 def install_log_redaction() -> None:
     """Attach the masking filter to the uvicorn/httpx loggers. Safe to call repeatedly."""
 
-    for name in _REDACTED_LOGGERS:
-        logging.getLogger(name).addFilter(_FILTER)
+    install_access_log_redaction(REDACTOR)
     for name in _QUIET_LOGGERS:
         logger = logging.getLogger(name)
         # Keep a level an operator set through --log-config; the filter still masks httpx.

@@ -10,6 +10,14 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any, Literal, Self, TypeVar
 
+from kortravelcommon.external_keys.api import (
+    PublicApiKeyIssue,
+    PublicApiKeyIssued,
+    PublicApiKeyItem,
+    PublicApiKeyUpdate,
+    PublicApiKeyUsageItem,
+)
+from kortravelcommon.external_keys.runtime import PublicApiKeys
 from kortravelcommon.provider_keys import AsyncProviderKeys
 from kortravelcommon.provider_keys.api import (
     PROVIDER_KEY_ERRORS,
@@ -77,8 +85,6 @@ from .dto.admin import (
     OpsArtifact,
     OpsAuditOutcome,
     PgStatStatementSnapshot,
-    PublicApiKeyCreateResponse,
-    PublicApiKeySummary,
     RestoreCreateRequest,
     RestoreDrillResult,
     RestoreDryRunResult,
@@ -171,7 +177,7 @@ from .infra.provider_keys import (
     provider_key_failure,
     unreadable_provider_keys_error,
 )
-from .infra.public_api_keys import PublicApiKeyRepository
+from .infra.public_api_keys import PublicApiKeyRepository, make_public_api_keys
 from .infra.result_cache import CacheService, MemoryResultCache
 from .infra.reverse_repo import ReverseRepository
 from .infra.search_repo import SearchRepository
@@ -307,6 +313,7 @@ class AsyncAddressClient:
         # 암호화 키의 형식이 틀리면 여기서 실패해 앱이 뜨지 않는다.
         self._credential_cipher = credential_cipher(self.settings)
         self._provider_keys: AsyncProviderKeys | None = None
+        self._public_api_keys: PublicApiKeys | None = None
         self._external = ExternalGeocodeClient(self.settings)
         self._former_sido_lookup = FormerSidoLookup(self.settings, self._external)
 
@@ -1263,30 +1270,43 @@ class AsyncAddressClient:
         self._use_provider_keys(keys)
         return shown_provider_keys(keys, statuses)
 
-    async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeySummary]:
+    @property
+    def public_api_keys(self) -> PublicApiKeys:
+        """발급한 키를 확인하는 저장소. API가 시작할 때 ``start()``, 끝날 때 ``stop()``을 부른다."""
+        if self._public_api_keys is None:
+            self._public_api_keys = make_public_api_keys(self._engine(), self.settings)
+        return self._public_api_keys
+
+    async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeyItem]:
         return await PublicApiKeyRepository(self._engine()).list_keys(limit=limit)
 
-    async def create_public_api_key(
-        self,
-        *,
-        label: str | None = None,
-        created_by: str | None = None,
-    ) -> PublicApiKeyCreateResponse:
-        return await PublicApiKeyRepository(self._engine()).create_key(
-            label=label,
-            created_by=created_by,
+    async def public_api_key_usage(self, key_id: str) -> list[PublicApiKeyUsageItem]:
+        return await PublicApiKeyRepository(self._engine()).usage(key_id)
+
+    async def issue_public_api_key(
+        self, req: PublicApiKeyIssue, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyIssued:
+        result = await PublicApiKeyRepository(self._engine()).issue(req, actor=actor, audit=audit)
+        await self.public_api_keys.refresh()
+        return result
+
+    async def update_public_api_key(
+        self, key_id: str, req: PublicApiKeyUpdate, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyItem:
+        result = await PublicApiKeyRepository(self._engine()).update(
+            key_id, req, actor=actor, audit=audit
         )
+        await self.public_api_keys.refresh()
+        return result
 
     async def revoke_public_api_key(
-        self,
-        public_api_key_id: str,
-        *,
-        revoked_by: str | None = None,
-    ) -> PublicApiKeySummary:
-        return await PublicApiKeyRepository(self._engine()).revoke_key(
-            public_api_key_id,
-            revoked_by=revoked_by,
+        self, key_id: str, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyItem:
+        result = await PublicApiKeyRepository(self._engine()).revoke(
+            key_id, actor=actor, audit=audit
         )
+        await self.public_api_keys.refresh()
+        return result
 
     async def recent_logs(self, *, limit: int = 200) -> list[str]:
         return await AdminRepository(self._engine()).recent_log_lines(limit=limit)

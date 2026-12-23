@@ -17,11 +17,12 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from kortravelcommon.web.access_log import SecretQueryLogFilter
 from uvicorn.logging import AccessFormatter
 
 from kortravelgeo.api.app import create_app
 from kortravelgeo.api.log_redaction import (
-    SecretQueryParamFilter,
+    REDACTOR,
     install_log_redaction,
     redact_log_text,
 )
@@ -357,7 +358,7 @@ def test_create_app_installs_redaction_once(restore_loggers: None) -> None:
 
     for name in ("uvicorn.access", "uvicorn.error", "httpx"):
         filters = logging.getLogger(name).filters
-        assert sum(isinstance(item, SecretQueryParamFilter) for item in filters) == 1, name
+        assert sum(isinstance(item, SecretQueryLogFilter) for item in filters) == 1, name
 
 
 def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
@@ -402,7 +403,7 @@ def test_filter_masks_with_common_rules(restore_loggers: None) -> None:
         "uvicorn.error", logging.ERROR, __file__, 1, "upstream said %s",
         (f"Bearer {_SECRET}",), None,
     )
-    SecretQueryParamFilter().filter(record)
+    SecretQueryLogFilter(REDACTOR).filter(record)
     assert _SECRET not in record.getMessage()
 
 
@@ -412,7 +413,7 @@ def test_filter_keeps_a_format_string_whose_placeholder_common_would_mask(
     record = logging.LogRecord(
         "uvicorn.error", logging.ERROR, __file__, 1, "token=%s user %s", (_SECRET, "u"), None,
     )
-    SecretQueryParamFilter().filter(record)
+    SecretQueryLogFilter(REDACTOR).filter(record)
     message = record.getMessage()  # 자리표시자가 남아 있어야 형식화가 깨지지 않는다
     assert message.endswith(" user u")
     assert _SECRET not in message
@@ -425,6 +426,6 @@ def test_filter_handles_mapping_args_whose_placeholder_common_would_mask(
         "uvicorn.error", logging.ERROR, __file__, 1, "token=%(t)s user %(u)s", (), None,
     )
     record.args = {"t": _SECRET, "u": "u"}
-    SecretQueryParamFilter().filter(record)
+    SecretQueryLogFilter(REDACTOR).filter(record)
     message = record.getMessage()
     assert message == "token=[REDACTED] user u"

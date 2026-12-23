@@ -1104,7 +1104,8 @@ CREATE TABLE IF NOT EXISTS ops.consistency_case_inputs (
   PRIMARY KEY (consistency_case_code, category)
 );
 
--- Keep in sync with alembic 0022_public_api_keys (fresh init-db must not drift from head).
+-- Keep in sync with alembic 0022_public_api_keys and 0043_public_api_key_limits
+-- (fresh init-db must not drift from head).
 CREATE TABLE IF NOT EXISTS ops.public_api_keys (
   public_api_key_id UUID PRIMARY KEY,
   key_hash          TEXT NOT NULL UNIQUE CHECK (key_hash ~ '^[0-9a-f]{64}$'),
@@ -1115,11 +1116,38 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys (
   created_by        TEXT,
   revoked_at        TIMESTAMPTZ,
   revoked_by        TEXT,
+  scopes            TEXT[] NOT NULL DEFAULT ARRAY['public:read'],
+  expires_at        TIMESTAMPTZ,
+  per_minute        INTEGER,
+  per_day           INTEGER,
+  sites             TEXT[],
   CHECK (
     (state = 'active' AND revoked_at IS NULL AND revoked_by IS NULL)
     OR (state = 'revoked' AND revoked_at IS NOT NULL)
-  )
+  ),
+  CONSTRAINT ck_public_api_keys_scopes CHECK (
+    array_to_string(scopes, ',', '') ~ '^public:[a-z0-9:._-]{1,57}(,public:[a-z0-9:._-]{1,57})*$'),
+  CONSTRAINT ck_public_api_keys_limits CHECK (per_minute > 0 AND per_day > 0)
 );
+
+-- Keep in sync with alembic 0043_public_api_key_limits. Written by the API, not by admins.
+CREATE TABLE IF NOT EXISTS ops.public_api_keys_counters (
+  key_id        UUID PRIMARY KEY,
+  last_used_at  TIMESTAMPTZ NOT NULL,
+  day           DATE NOT NULL,
+  day_count     BIGINT NOT NULL,
+  minute        TIMESTAMPTZ NOT NULL,
+  minute_count  INTEGER NOT NULL
+) WITH (fillfactor = 50);
+
+CREATE TABLE IF NOT EXISTS ops.public_api_keys_usage (
+  key_id     UUID NOT NULL,
+  day        DATE NOT NULL,
+  operation  TEXT NOT NULL,
+  requests   BIGINT NOT NULL,
+  limited    BIGINT NOT NULL,
+  PRIMARY KEY (key_id, day, operation)
+) WITH (fillfactor = 80);
 
 -- Keep in sync with alembic 0042_provider_keys_common. Ciphertext only (Fernet: gAAAAA...).
 CREATE TABLE IF NOT EXISTS ops.provider_keys (
@@ -1333,6 +1361,8 @@ CREATE INDEX IF NOT EXISTS idx_ops_public_api_keys_active_hash
   WHERE state = 'active';
 CREATE INDEX IF NOT EXISTS idx_ops_public_api_keys_created_at
   ON ops.public_api_keys (created_at DESC);
+CREATE INDEX IF NOT EXISTS public_api_keys_usage_day_idx
+  ON ops.public_api_keys_usage (day);
 """
 
 REGION_RADIUS_PARTS_REFRESH_SQL = """

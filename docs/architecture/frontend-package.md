@@ -50,8 +50,8 @@ revocation map에 등록한다. 로그인 실패는 backend `ops.audit_events` �
 - 관리 셸(`AppShell`)은 공통 메뉴 순서(`buildAdminMenu`: 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 원천·적재 도구(앱 전용 그룹, `extensionsLabel`) →
   시스템[파일 관리·백업·설정, 끝에 조회·진단 점검 화면])와 브랜드 색 어두운 rail(`railTone="brand"`)을 쓴다. rail 하단
   `AdminIdentity`는 루트 레이아웃이 유효한 세션에서만 만든 사용자 이름과 역할 라벨(키 원문 없이 기준 역할로 묶음)을 보인다.
-- 설정 화면은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓴다: 공개 API 키 `PublicApiKeyPanel`(라벨 80자, 생성·폐기
-  필요 역할 안내, 원문이 떠 있는 키를 폐기하면 원문을 지움), 로그인 기록 `AuthEventTable`(로그인·로그아웃 감사 기록 병합,
+- 설정 화면은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓴다: 공개 API 키 `ExternalKeysScreen`(발급·변경·폐기·사용량,
+  원문은 발급 창에서 한 번만 보임), 로그인 기록 `AuthEventTable`(로그인·로그아웃 감사 기록 병합,
   거부·실패는 `실패`), RustFS 비밀 키 `SecretField`(저장 막대·zod 검증·연결 테스트 유지). VWorld 지도 키는 서버에
   저장하지 않는 현재 탭 전용 값이라 Geo 폼을 `SettingsSection` 안에 둔다.
 - 운영 콘솔 동작(`POST /v1/ops/actions`)의 `Idempotency-Key`는 그대로 넘기고, 브라우저 `Origin`은 실시간 채널 ticket 발급

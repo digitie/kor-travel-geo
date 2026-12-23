@@ -809,6 +809,8 @@ CREATE SCHEMA IF NOT EXISTS ops;
 | `ops.serving_releases` | 현재 active serving release와 rollback lineage 기록 | `ops.dataset_snapshots`, `mv_geocode_target` swap job |
 | `ops.artifacts` | backup, restore log, consistency export, performance report, source inventory, schema diff 공통 registry | `load_jobs`, `ops.dataset_snapshots`, `ops.serving_releases` |
 | `ops.provider_keys` | 관리 화면에서 저장한 외부 주소 서비스 API 키의 암호문과 끝 4자. 값은 `KTG_CREDENTIAL_ENCRYPTION_KEY`로만 풀린다 | 없음 |
+| `ops.public_api_keys` | 발급한 공개 API 키의 SHA-256과 끝 6자, 권한, 허용 사이트, 분·하루 한도, 만료·폐기 시각 | 없음 |
+| `ops.public_api_keys_counters`, `ops.public_api_keys_usage` | 키마다 한도를 세는 값과 날짜·경로별 호출 수. 사용량은 90일 보관 | `ops.public_api_keys` |
 | `ops.maintenance_windows` | destructive restore, schema migration, full reset, exclusive MV swap 차단/허용 상태 | `load_jobs`, `ops.audit_events` |
 | `ops.table_stats_snapshots` | table/MV/index row count, size, bloat, analyze 상태 추세. T-050 5차부터 수동 capture와 API opt-in 주기 capture가 모두 현재 active serving release snapshot에 자동 연결된다. | `ops.dataset_snapshots`, T-047 benchmark |
 | `ops.pg_stat_statements_snapshots` | `x_extension.pg_stat_statements` top-N query 실행 시간·호출 수 snapshot. T-157부터 API scheduler가 기본 5분 주기로 수집하며, Admin preview는 query literal/숫자를 마스킹한다. | `/metrics`, `/v1/admin/ops/pg-stat-statements` |

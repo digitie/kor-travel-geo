@@ -4,7 +4,6 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/proxy";
 
 // 공개 API 키는 발급 직후 현재 탭의 디버그 요청에만 적용한다. localStorage에 남기면
 // 동일 origin의 XSS가 키를 읽을 수 있으므로, 새로고침/새 탭에는 의도적으로 유지하지 않는다.
-let activePublicApiKey = "";
 
 export class ApiError extends Error {
   status: number;
@@ -210,10 +209,10 @@ export async function postJson<T>(path: string, body: unknown, signal?: AbortSig
 export async function postPublicJson<T>(
   path: string,
   body: unknown,
-  fallbackApiKey = "",
+  vworldApiKey = "",
   signal?: AbortSignal
 ): Promise<T> {
-  return postJson<T>(pathWithPublicApiKey(path, fallbackApiKey), body, signal);
+  return postJson<T>(pathWithPublicApiKey(path, vworldApiKey), body, signal);
 }
 
 export async function patchJson<T>(path: string, body: unknown): Promise<T> {
@@ -227,18 +226,8 @@ export async function deleteJson<T>(path: string): Promise<T> {
   return requestJson<T>(path, { method: "DELETE" });
 }
 
-export function savePublicApiKeyForRequests(apiKey: string): void {
-  activePublicApiKey = apiKey.trim();
-}
-
-export function clearPublicApiKeyForRequestsByHint(keyHint: string): void {
-  if (activePublicApiKey.endsWith(keyHint)) {
-    activePublicApiKey = "";
-  }
-}
-
-function pathWithPublicApiKey(path: string, fallbackApiKey: string): string {
-  const apiKey = publicApiKeyForRequests() || fallbackApiKey.trim();
+function pathWithPublicApiKey(path: string, vworldApiKey: string): string {
+  const apiKey = vworldApiKey.trim();
   if (!apiKey) {
     return path;
   }
@@ -247,10 +236,6 @@ function pathWithPublicApiKey(path: string, fallbackApiKey: string): string {
   params.set("key", apiKey);
   const query = params.toString();
   return query ? `${pathname}?${query}` : pathname;
-}
-
-function publicApiKeyForRequests(): string {
-  return activePublicApiKey;
 }
 
 export type LoadJobStatus = {
@@ -369,22 +354,6 @@ export type RustfsConnectionCheck = {
   bucket: string;
   prefix: string;
   message?: string | null;
-};
-
-export type PublicApiKeySummary = {
-  public_api_key_id: string;
-  label?: string | null;
-  key_hint: string;
-  state: "active" | "revoked";
-  created_at: string;
-  created_by?: string | null;
-  revoked_at?: string | null;
-  revoked_by?: string | null;
-};
-
-export type PublicApiKeyCreateResponse = {
-  key: string;
-  item: PublicApiKeySummary;
 };
 
 export type RustfsSyncLocalResult = {

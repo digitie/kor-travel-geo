@@ -75,6 +75,8 @@ def make_async_engine(
         pool_recycle=resolved.pg_pool_recycle_s,
         poolclass=AsyncAdaptedQueuePool,
         connect_args=merged_connect_args,
+        # 오류 문구와 로그에 묶은 값(키의 지문 등)을 넣지 않는다.
+        hide_parameters=True,
         json_serializer=_json_serializer,
         json_deserializer=orjson.loads,
     )

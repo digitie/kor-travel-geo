@@ -9,7 +9,8 @@ v2(자체 통합 candidate, ADR-039)의 endpoint 공통 규약이다. 각 endpoi
 모든 v2 endpoint는 공개 API key를 요구한다. 서버 간 호출은
 `X-KTG-API-Key: <public-api-key>` header를 사용한다. 브라우저/VWorld 호환 호출은 `key`
 query도 사용할 수 있다. 두 위치를 함께 보내면 값이 같아야 하며, 같은 위치의 반복 key는
-거부된다. 이 key는 Admin/ops 권한을 부여하지 않는다.
+거부된다. 이 key는 Admin/ops 권한을 부여하지 않는다. key마다 한도와 허용 사이트가 있을 수 있다.
+401·403·429·503의 뜻은 [API key](../operators/api-keys.md#공개-rest-api-key)에 있다.
 
 ## 메서드 · trace (ADR-060 §7)
 

@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse, Response
+from kortravelcommon.external_keys.runtime import PublicApiKeys
 from kortravelcommon.prometheus_http import HttpObservation, instrument_http
 from kortravelcommon.web.admission import AdmissionEvent, AdmissionMiddleware
 from kortravelcommon.web.metrics_response import metrics_response
@@ -73,6 +74,7 @@ from kortravelgeo.infra.metrics import (
     refresh_pg_stat_statement_metrics,
     refresh_source_registry_metrics,
 )
+from kortravelgeo.infra.public_api_keys import PublicApiKeyRepository
 from kortravelgeo.infra.slow_observability import (
     configure_slow_observability,
     prune_slow_observability_samples,
@@ -122,6 +124,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await ops_telemetry.start()
     # 호출 로그 싱크를 건 뒤에 만들어야 외부 호출이 기록된다.
     client.prepare()
+    # 요청은 키를 메모리에서 확인한다. DB를 읽지 못해도 앱은 뜨고, 읽힐 때까지 공개 키만 503이다.
+    app.state.public_api_keys = client.public_api_keys
+    await client.public_api_keys.start()
+    key_usage_purge_task = asyncio.create_task(_purge_public_api_key_usage_daily(client.engine))
     # Executor-aware Dagster reconciler (T-290k §2h/§3) — owns the dagster half of startup
     # recovery (queue.recover_startup now does in-process only) plus a periodic convergence
     # tick, using the REAL GraphQL run-status probe + terminateRun cancel seam.
@@ -199,11 +205,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             slow_observability_task,
             slow_observability_prune_task,
             janitor_task,
+            key_usage_purge_task,
         ):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+        await client.public_api_keys.stop()  # 남은 사용량을 쓴 뒤 DB 연결을 닫는다
         await client.__aexit__(None, None, None)
 
 
@@ -258,7 +266,13 @@ def create_app() -> FastAPI:
         if client is not None and client.engine is not None:
             refresh_db_pool_metrics(client.engine)
         refresh_ops_pool_metrics(ops_db, request.app.state.ops_telemetry.engine)
-        return metrics_response()
+        response = metrics_response()
+        keys = cast("PublicApiKeys | None", getattr(request.app.state, "public_api_keys", None))
+        if keys is None:
+            return response
+        return Response(
+            bytes(response.body) + keys.exposition("ktg"), media_type=response.media_type
+        )
 
     return app
 
@@ -992,6 +1006,15 @@ async def _prune_slow_observability_samples_once(
             "retention_days": settings.ops_slow_sample_retention_days,
         },
     )
+
+
+async def _purge_public_api_key_usage_daily(engine: AsyncEngine) -> None:
+    while True:
+        try:
+            await PublicApiKeyRepository(engine).purge_usage()
+        except Exception:
+            _LOGGER.exception("failed to purge ops.public_api_keys_usage")
+        await asyncio.sleep(86_400)
 
 
 def _start_source_janitor_scheduler(

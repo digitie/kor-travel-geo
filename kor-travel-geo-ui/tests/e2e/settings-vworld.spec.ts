@@ -259,18 +259,10 @@ test.describe("공용 설정 구역", () => {
     await expect(secretKey).toHaveValue("");
     await expect(secretKey).toHaveAccessibleDescription(/미설정/);
 
-    // 역할 안내는 표시용이고 판정은 API가 하지만, "역할 없음" 안내와 생성 버튼 잠금은 함께 움직여야 한다.
-    // CI(ci_admin_shell.sh)는 `admin` 세션 역할이라 잠금 해제 쪽만 돈다. 잠금 쪽은
-    // KTG_ADMIN_SESSION_ROLES=viewer 등으로 띄운 서버에서 돌고, 단위 시험(settings-panel.test.tsx)이 함께 지킨다.
-    const panel = page.locator('[data-slot="public-api-key-panel"]');
-    await expect(panel.getByText(/필요 역할: source_file_manager \(원천 파일 관리\)/)).toBeVisible();
-    const create = panel.getByRole("button", { exact: true, name: "랜덤 생성" });
-    await expect(create).toBeVisible();
-    if ((await panel.locator('[data-slot="role-note-missing"]').count()) > 0) {
-      await expect(create).toBeDisabled();
-    } else {
-      await expect(create).toBeEnabled();
-    }
+    // CI(ci_admin_shell.sh)는 `admin` 세션이라 발급 버튼이 보인다. 역할이 없는 쪽은 단위 시험이 지킨다.
+    const keys = page.locator('[data-slot="external-keys"]');
+    await expect(keys.getByText("발급한 키가 없습니다.")).toBeVisible();
+    await expect(keys.getByRole("button", { name: "키 발급" })).toBeVisible();
     await expect(settingsSection(page, "로그인 기록")).toHaveCount(0);
     const audit = page.locator('a[href="/admin/audit"]').first();
     if (await audit.count()) {

@@ -16,11 +16,13 @@ class KorTravelGeoError(Exception):
         code: str | None = None,
         http_status: int | None = None,
         hint: str | None = None,
+        retry_after: int | None = None,
     ) -> None:
         self.message = message or self.__class__.__name__
         self.code = code or self.code
         self.http_status = http_status or self.http_status
         self.hint = hint
+        self.retry_after = retry_after
         super().__init__(self.message)
 
 

@@ -230,13 +230,11 @@ test.describe("LIVE public API key security", () => {
     await loginLiveAdminPage(page, "/admin/settings");
     await page.goto("/admin/settings");
     const label = `live-e2e-${browserName}-${Date.now()}`;
-    // 공용 PublicApiKeyPanel(@kor-travel/ui/settings): 라벨 입력 `라벨`, 생성 `랜덤 생성`, 원문 `public-api-key-value`.
-    const panel = page.locator('[data-slot="public-api-key-panel"]');
-    // 목록(또는 빈 상태)이 뜬 뒤에 입력한다 — 하이드레이션 전에 채운 라벨이 사라지면 폐기 정리가 키를 못 찾는다.
-    await expect(
-      panel.locator('[data-slot="public-api-key-row"], [data-slot="public-api-key-empty"]').first()
-    ).toBeVisible({ timeout: LIVE_TIMEOUT });
-    await panel.getByLabel("라벨").fill(label);
+    // 공용 외부 키 화면(@kor-travel/ui/public-api-keys). 목록이 뜬 뒤에 발급한다.
+    const panel = page.locator('[data-slot="external-keys"]');
+    await expect(panel.getByText("발급한 키가 없습니다.").or(panel.getByRole("table"))).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await panel.getByRole("button", { name: "키 발급" }).click();
+    await page.getByLabel("이름", { exact: true }).fill(label);
 
     const [createResponse] = await Promise.all([
       page.waitForResponse(
@@ -245,15 +243,17 @@ test.describe("LIVE public API key security", () => {
           res.request().method() === "POST",
         { timeout: LIVE_TIMEOUT }
       ),
-      panel.getByRole("button", { name: "랜덤 생성" }).click()
+      page.getByRole("button", { name: "발급", exact: true }).click()
     ]);
     expect(createResponse.status()).toBe(200);
 
-    const generatedValue = panel.locator('[data-slot="public-api-key-value"]');
+    const generatedValue = page.locator('[data-slot="external-key-value"]');
     await expect(generatedValue).toBeVisible({ timeout: LIVE_TIMEOUT });
     const generatedKey = (await generatedValue.textContent())?.trim() ?? "";
     expect(generatedKey.length).toBeGreaterThanOrEqual(24);
-    await expect(panel.getByText(/지금 한 번만 표시되니/)).toBeVisible();
+    // 닫으면 값은 화면에서 사라진다.
+    await page.getByRole("button", { name: "닫기", exact: true }).first().click();
+    await expect(page.getByText(generatedKey, { exact: false })).toHaveCount(0);
 
     const directOk = await directApiPost(
       request,
@@ -279,18 +279,8 @@ test.describe("LIVE public API key security", () => {
       page.getByRole("button", { name: "폐기", exact: true }).click()
     ]);
     expect(revokeResponse.status()).toBe(200);
-    const revokedNotice = page.getByText("공개 API 키를 폐기했습니다.");
-    await expect(revokedNotice).toBeVisible({ timeout: LIVE_TIMEOUT });
-    // 폐기 버튼이 사라진 뒤 포커스가 body로 빠지지 않고 결과 안내에 머문다(공용 패널 P3 — 느린 폐기 응답 포함).
-    await expect(revokedNotice).toBeFocused();
-
-    // Issue #515: revoking the key that is currently displayed must also clear its PLAINTEXT
-    // from the screen. It used to linger — a dead secret left readable over the operator's
-    // shoulder, and the "한 번만 표시" promise broken in the worst direction.
-    // The adapter matches on the key id, so revoking a DIFFERENT key keeps the shown one.
-    await expect(generatedValue).toHaveCount(0);
-    await expect(page.getByText(generatedKey, { exact: false })).toHaveCount(0);
-    await expect(panel.locator(`[data-slot="public-api-key-row"][data-state="revoked"]`, { hasText: label })).toBeVisible();
+    await expect(panel.getByText(`‘${label}’ 키를 폐기했습니다.`)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(panel.locator('tr[data-state-name="revoked"]', { hasText: label })).toBeVisible();
 
     const directRevoked = await directApiPost(
       request,
