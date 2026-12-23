@@ -491,7 +491,7 @@ class GeocodeRepository:
         """도로명 주소를 찾는다. 적은 이름으로 시군구를 하나로 정할 수 없으면 시군구마다 찾는다.
 
         한 곳에만 있으면 그 답을 주고, 둘 이상이면 하나를 고르지 않고 ``region_match='ambiguous'``와
-        나머지 후보를 싣는다(예: ``중구 명륜로 10``, ``남구 중앙로 2``, ``중앙로 10``). 후보는
+        나머지 후보를 싣는다(예: ``남구 중앙로 2``, ``중앙로 10``). 후보는
         옛 시군구에서 찾은 것까지 ``_CANDIDATE_LIMIT``건이 상한이다.
         """
         if parts.road_nrm is None or parts.mnnm is None:
