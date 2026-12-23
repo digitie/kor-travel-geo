@@ -647,6 +647,15 @@ def rotated_rustfs_config(
     return payload, 1
 
 
+def rustfs_rotation_pending(settings: Settings, cipher: SecretCipher) -> bool:
+    """비밀 키가 첫 번째 암호화 키로 저장되어 있지 않으면 참이다."""
+    payload = _read_config_file(settings.rustfs_config_path)
+    if _secret_value(payload.get("secret_key")) is not None:
+        return True
+    sealed = _secret_value(payload.get(_SEALED_SECRET_KEY))
+    return sealed is not None and not cipher.uses_first_key(sealed)
+
+
 def write_rustfs_config(settings: Settings, payload: dict[str, object]) -> None:
     _write_config_file(settings.rustfs_config_path, payload)
 

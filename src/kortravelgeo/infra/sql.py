@@ -1121,13 +1121,14 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys (
   )
 );
 
--- Keep in sync with alembic 0041_provider_keys. Ciphertext only (Fernet tokens start with gAAAAA).
+-- Keep in sync with alembic 0042_provider_keys_common. Ciphertext only (Fernet: gAAAAA...).
 CREATE TABLE IF NOT EXISTS ops.provider_keys (
-  name        TEXT PRIMARY KEY,
-  ciphertext  TEXT NOT NULL CHECK (ciphertext LIKE 'gAAAAA%'),
-  hint        TEXT CHECK (char_length(hint) = 4),
+  key         VARCHAR(64) PRIMARY KEY,
+  ciphertext  TEXT NOT NULL,
+  hint        VARCHAR(8),
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_by  TEXT
+  updated_by  VARCHAR(200),
+  CONSTRAINT ck_provider_keys_ciphertext CHECK (ciphertext LIKE 'gAAAAA%')
 );
 """
 

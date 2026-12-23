@@ -18,6 +18,7 @@ import httpx
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, ORJSONResponse, StreamingResponse
 from kortravelcommon.admin_checks import CheckRegistry
+from kortravelcommon.provider_keys.api import ProviderKeySettings, ProviderKeyUpdate
 
 from kortravelgeo.api._cancel import cancel_load_job_converged
 from kortravelgeo.api._dagster_client import (
@@ -93,8 +94,6 @@ from kortravelgeo.dto.admin import (
     NormalizeResponse,
     OpsArtifact,
     PgStatStatementSnapshot,
-    ProviderKeySettings,
-    ProviderKeySettingsUpdate,
     PublicApiKeyCreateRequest,
     PublicApiKeyCreateResponse,
     PublicApiKeySummary,
@@ -409,14 +408,15 @@ async def get_provider_key_settings(
     response_model_exclude_none=True,
 )
 async def update_provider_key_settings(
-    req: ProviderKeySettingsUpdate,
+    req: ProviderKeyUpdate,
     request: Request,
     ctx: RequestContext = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN)),
     client: AsyncAddressClient = Depends(get_client),
 ) -> ProviderKeySettings:
     """외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
 
-    암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+    빈 값은 그대로 두고 ``null``은 저장한 값을 지운다. 암호화 키가 없으면 저장은 503
+    ``SECRET_KEY_MISSING``이다. 지우기는 된다.
     """
     return await client.update_provider_keys(
         req, actor=ctx.actor, audit=_audit_request(request)

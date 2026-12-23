@@ -20,6 +20,7 @@ from kortravelgeo.infra.concurrency import (
     ConcurrentExecutionError,
     cross_process_lock,
 )
+from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.geoip import build_geoip_reader, classify_ip
 from kortravelgeo.loaders.bulk_loader import load_bulk_delivery
 from kortravelgeo.loaders.consistency import DEFAULT_CASES, run_all_cases
@@ -59,7 +60,7 @@ from kortravelgeo.loaders.text.parcel_link_loader import (
     load_juso_parcel_link_snapshot,
 )
 from kortravelgeo.loaders.text.roadaddr_entrance_loader import load_roadaddr_entrances
-from kortravelgeo.settings import get_settings
+from kortravelgeo.settings import Settings, get_settings
 from kortravelgeo.version import __version__
 
 if TYPE_CHECKING:
@@ -200,38 +201,61 @@ def provider_keys() -> None:
     """관리 화면에서 저장한 키를 관리한다."""
 
 
+def _provider_keys_command(settings: Settings, *argv: str) -> int:
+    from kortravelcommon.provider_keys.cli import main
+
+    from kortravelgeo.infra.credentials import credential_cipher
+    from kortravelgeo.infra.provider_keys import make_provider_keys
+
+    keys = make_provider_keys(make_async_engine(settings), settings, credential_cipher(settings))
+    return main(keys, argv, actor="ktgctl")
+
+
+@provider_keys_app.command("status")
+def provider_keys_status() -> None:
+    """키마다 쓸 수 있는지와 출처를 본다. 값은 나오지 않는다."""
+    raise typer.Exit(_provider_keys_command(get_settings(), "status"))
+
+
+@provider_keys_app.command("clear")
+def provider_keys_clear(name: str) -> None:
+    """저장한 키 하나를 지운다. 암호화 키가 없어도 된다."""
+    raise typer.Exit(_provider_keys_command(get_settings(), "clear", name))
+
+
 @provider_keys_app.command("rotate")
-def provider_keys_rotate() -> None:
+def provider_keys_rotate(
+    check: bool = typer.Option(False, "--check", help="바꾸지 않고 남은 개수만 본다."),
+) -> None:
     """저장한 외부 API 키와 RustFS 키를 첫 번째 암호화 키로 다시 암호화한다."""
     from kortravelcommon.secrets import SecretCipherError
-    from sqlalchemy.exc import SQLAlchemyError
 
     from kortravelgeo.exceptions import KorTravelGeoError
     from kortravelgeo.infra.credentials import required_cipher
-    from kortravelgeo.infra.provider_keys import rotate_provider_keys
-    from kortravelgeo.infra.rustfs import rotated_rustfs_config, write_rustfs_config
+    from kortravelgeo.infra.rustfs import (
+        rotated_rustfs_config,
+        rustfs_rotation_pending,
+        write_rustfs_config,
+    )
 
-    async def run() -> tuple[int, int]:
-        settings = get_settings()
+    settings = get_settings()
+    try:
         cipher = required_cipher(settings)
+        if check:
+            pending = rustfs_rotation_pending(settings, cipher)
+            typer.echo(f"rustfs_pending={int(pending)}")
+            code = _provider_keys_command(settings, "rotate", "--check")
+            raise typer.Exit(code or int(pending))
         # 파일의 값을 먼저 풀어 본다. 여기서 실패하면 DB도 바꾸지 않는다.
         rustfs, rustfs_count = rotated_rustfs_config(settings, cipher)
-        async with AsyncAddressClient() as client:
-            count = await rotate_provider_keys(client._engine(), cipher)
-        if rustfs_count:
-            write_rustfs_config(settings, rustfs)
-        return count, rustfs_count
-
-    try:
-        count, rustfs_count = asyncio.run(run())
     except (KorTravelGeoError, SecretCipherError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
-    except SQLAlchemyError as exc:
-        # 예외 문구에는 암호문이 든 bind 값과 접속 정보가 있을 수 있어 종류만 보인다.
-        typer.echo(f"DB에 쓰지 못했습니다: {type(exc).__name__}", err=True)
-        raise typer.Exit(1) from None
-    typer.echo(f"rotated={count} rustfs={rustfs_count}")
+    if _provider_keys_command(settings, "rotate"):
+        raise typer.Exit(1)
+    if rustfs_count:
+        write_rustfs_config(settings, rustfs)
+    typer.echo(f"rustfs={rustfs_count}")
 
 
 @app.command("ops-runtime-grants")

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ProviderKeyItem } from "@kor-travel/ui/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderKeysSection } from "@/components/admin/ProviderKeysSection";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
-import { ApiError, type ProviderKeySetting, type ProviderKeySettings } from "@/lib/api";
+import { ApiError, type ProviderKeySettings } from "@/lib/api";
 
 const api = vi.hoisted(() => ({ requestJson: vi.fn(), patchJson: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -13,17 +14,17 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 const VWORLD = {
   key: "vworld_api_key", label: "VWorld 주소 조회", env_var: "KTG_VWORLD_API_KEY",
   source: "env", status: { configured: true, hint: "envk" }
-} satisfies ProviderKeySetting;
+} satisfies ProviderKeyItem;
 const EPOST = {
   key: "epost_api_key", label: "우체국 우편번호 파일", env_var: "KTG_EPOST_API_KEY",
   source: "none", status: { configured: false }
-} satisfies ProviderKeySetting;
+} satisfies ProviderKeyItem;
 const SAVED = {
   ...VWORLD, source: "db", status: { configured: true, hint: "alue" },
   updated_at: "2026-12-23T01:00:00+00:00", updated_by: "admin"
-} satisfies ProviderKeySetting;
+} satisfies ProviderKeyItem;
 
-function settings(...provider_keys: ProviderKeySetting[]): ProviderKeySettings {
+function settings(...provider_keys: ProviderKeyItem[]): ProviderKeySettings {
   return { writable: true, provider_keys };
 }
 
@@ -65,34 +66,32 @@ describe("외부 주소 서비스 API 키", () => {
     await waitFor(() => expect(api.patchJson).toHaveBeenCalledWith("/admin/settings", {
       provider_keys: { vworld_api_key: "example-vworld-value" }
     }));
-    const sources = screen.getByRole("list", { name: "외부 주소 서비스 API 키 출처" });
-    await waitFor(() => expect(within(sources).getAllByRole("listitem")[0]).toHaveAttribute("data-source", "db"));
-    expect(input).toHaveValue("");
-    expect(within(sources).getAllByRole("listitem")[0]).toHaveTextContent("2026-12-23 10:00:00 · admin");
+    expect(await screen.findByText(/관리 화면에서 저장/)).toHaveTextContent("2026-12-23 10:00:00 · admin");
+    await waitFor(() => expect(input).toHaveValue(""));
     expect(document.body).not.toHaveTextContent("example-vworld-value");
   });
 
-  it("저장한 키는 확인한 뒤 삭제하고, 실패하면 이유를 보인다", async () => {
+  it("저장한 키는 확인한 뒤 지우고, 실패하면 이유를 보인다", async () => {
     api.requestJson.mockResolvedValue(settings(SAVED));
     api.patchJson.mockRejectedValueOnce(new Error("연결 실패")).mockResolvedValueOnce(settings(VWORLD));
     renderAs("destructive_admin");
-    const remove = await screen.findByRole("button", { name: "VWorld 주소 조회 저장한 키 삭제" });
+    const remove = await screen.findByRole("button", { name: "VWorld 주소 조회 저장한 값 지우기" });
     fireEvent.click(remove);
     expect(api.patchJson).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "삭제" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("키를 삭제하지 못했습니다");
+    fireEvent.click(await screen.findByRole("button", { name: "지우기" }));
+    expect(await screen.findByText("저장한 값을 지우지 못했습니다. 다시 시도해 주세요.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "VWorld 주소 조회 저장한 키 삭제" }));
-    fireEvent.click(await screen.findByRole("button", { name: "삭제" }));
-    const done = await screen.findByText("VWorld 주소 조회에 저장한 키를 삭제했습니다.");
-    expect(api.patchJson).toHaveBeenLastCalledWith("/admin/settings", { clear_provider_keys: ["vworld_api_key"] });
-    expect(screen.queryByRole("button", { name: "VWorld 주소 조회 저장한 키 삭제" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "VWorld 주소 조회 저장한 값 지우기" }));
+    fireEvent.click(await screen.findByRole("button", { name: "지우기" }));
+    const done = await screen.findByText("저장한 값을 지웠습니다.");
+    expect(api.patchJson).toHaveBeenLastCalledWith("/admin/settings", { provider_keys: { vworld_api_key: null } });
+    expect(screen.queryByRole("button", { name: "VWorld 주소 조회 저장한 값 지우기" })).toBeNull();
     await waitFor(() => expect(done).toHaveFocus());
   });
 
   it("서버가 거절한 이유를 보이고, 고치기 시작하면 지운다", async () => {
     api.requestJson.mockResolvedValue(settings(VWORLD));
-    api.patchJson.mockRejectedValueOnce(apiError(400, {
+    api.patchJson.mockRejectedValueOnce(apiError(422, {
       status: "ERROR", query_id: "q",
       error: { code: "INVALID_PROVIDER_KEY", message: "VWorld 주소 조회: 키는 8~1024자여야 합니다." }
     })).mockRejectedValueOnce(apiError(500, {
@@ -103,7 +102,6 @@ describe("외부 주소 서비스 API 키", () => {
     fireEvent.change(input, { target: { value: "short" } });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
     const reason = await screen.findByText("VWorld 주소 조회: 키는 8~1024자여야 합니다.");
-    expect(reason).toHaveAttribute("role", "alert");
 
     fireEvent.change(input, { target: { value: "example-vworld-value" } });
     expect(reason).not.toBeInTheDocument();
@@ -117,7 +115,7 @@ describe("외부 주소 서비스 API 키", () => {
     renderAs("source_file_manager");
     expect(await screen.findByText("필요한 역할이 없어 변경할 수 없습니다.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /저장한 키 삭제/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /저장한 값 지우기/ })).toBeNull();
   });
 
   it("암호화 키가 없으면 저장은 막고 저장한 키는 지울 수 있다", async () => {
@@ -128,7 +126,7 @@ describe("외부 주소 서비스 API 키", () => {
     renderAs("destructive_admin");
     expect(await screen.findByText(/KTG_CREDENTIAL_ENCRYPTION_KEY/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-    expect(screen.getByRole("button", { name: /저장한 키 삭제/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /저장한 값 지우기/ })).toBeEnabled();
   });
 
   it("상태를 불러오지 못하면 다시 시도할 수 있다", async () => {

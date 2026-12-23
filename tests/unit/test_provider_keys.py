@@ -3,41 +3,31 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import json
-import logging
 from datetime import UTC, datetime
-from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from kortravelcommon.provider_keys._rules import StoredKey
+from kortravelcommon.provider_keys.api import ProviderKeyUpdate
 from kortravelcommon.secrets import SecretCipher, SecretDecryptError, SecretKeyInvalid
 from pydantic import SecretStr
 
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.normalize import parse_address
-from kortravelgeo.dto.admin import ProviderKeySettingsUpdate, RustfsStorageConfigPatch
+from kortravelgeo.dto.admin import RustfsStorageConfigPatch
 from kortravelgeo.dto.geocode import GeocodeInput
-from kortravelgeo.exceptions import ConfigError, InvalidInputError, KorTravelGeoError
-from kortravelgeo.infra import provider_keys, rustfs
+from kortravelgeo.exceptions import ConfigError, KorTravelGeoError
+from kortravelgeo.infra import rustfs
 from kortravelgeo.infra.external_api import ExternalGeocodeClient
 from kortravelgeo.infra.geocode_repo import GeocodeRepository
-from kortravelgeo.infra.provider_keys import ProviderKeyStore, normalize_update
 from kortravelgeo.settings import Settings
 
-# kor-travel-common admin-console 표준의 고정 시험 값. cryptography 50.0.2로 만든 암호문이다.
-KEYS = [
-    "+//+AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw=",
-    "-__-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw=",
-]
-SEALED = (
-    "gAAAAABlU_EAAAAAAAAAAAAAAAAAAAAAAJ-gndoNssKi0oV0NUH9ayzMxWcU3a8zARZzIOEQ6vcQ"
-    "gKcaQJyReJWne6m4ErZUPGmvpfAe-lbVY68siTRk74o="
-)
-PLAIN = "시험용-provider-키"
-KEY = KEYS[1]
+if TYPE_CHECKING:
+    from pathlib import Path
+
+KEY = "-__-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw="
 OTHER_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 ENGINE: Any = object()
 
@@ -48,9 +38,14 @@ def _settings(**overrides: Any) -> Settings:
     return Settings(_env_file=None, **values)
 
 
-def _row(name: str, value: str, key: str = KEY) -> provider_keys._Row:
+def _row(name: str, value: str, key: str = KEY) -> StoredKey:
     token = SecretCipher.from_value(key, required=True).encrypt(value)
-    return provider_keys._Row(name, token, value[-4:], datetime.now(UTC), "tester")
+    return StoredKey(name, token, value[-4:], datetime.now(UTC), "tester")
+
+
+def _expire(client: AsyncAddressClient) -> None:
+    """다음에 쓸 때 DB를 다시 읽게 한다."""
+    client._provider_key_store()._due_at = float("-inf")
 
 
 def _plain(secret: SecretStr | None) -> str | None:
@@ -58,163 +53,65 @@ def _plain(secret: SecretStr | None) -> str | None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("key", KEYS)
-async def test_ciphertext_from_an_older_cryptography_is_readable(
-    key: str, stored_provider_keys: dict[str, Any]
-) -> None:
-    stored_provider_keys["vworld_api_key"] = provider_keys._Row(
-        "vworld_api_key", SEALED, None, datetime.now(UTC), None
-    )
-    store = ProviderKeyStore(_settings(credential_encryption_key=SecretStr(key)))
-    await store.refresh(ENGINE)
-    assert _plain(store.effective.vworld_api_key) == PLAIN
-
-
-@pytest.mark.asyncio
-async def test_stored_value_wins_and_removal_returns_to_the_environment(
-    stored_provider_keys: dict[str, Any],
-) -> None:
-    now = [0.0]
-    store = ProviderKeyStore(
-        _settings(vworld_api_key=SecretStr("env-vworld"), juso_api_key=SecretStr("  ")),
-        clock=lambda: now[0],
-    )
-    # 아직 DB를 읽지 않았으면 저장한 값이 있는지 모르므로 환경 변수도 쓰지 않는다.
-    assert store.effective.vworld_api_key is None
-    await store.refresh(ENGINE)
-    assert _plain(store.effective.vworld_api_key) == "env-vworld"
-    assert store.effective.juso_api_key is None  # 빈 환경 변수는 설정하지 않은 것이다
-
-    stored_provider_keys["vworld_api_key"] = _row("vworld_api_key", "stored-vworld")
-    now[0] = provider_keys.REFRESH_TTL_SECONDS - 0.1
-    await store.refresh(ENGINE)
-    assert _plain(store.effective.vworld_api_key) == "env-vworld"
-    now[0] = provider_keys.REFRESH_TTL_SECONDS
-    await store.refresh(ENGINE)
-    assert _plain(store.effective.vworld_api_key) == "stored-vworld"
-
-    stored_provider_keys.clear()
-    now[0] *= 2
-    await store.refresh(ENGINE)
-    assert _plain(store.effective.vworld_api_key) == "env-vworld"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("key", "error"), [(None, "SECRET_KEY_MISSING"), (OTHER_KEY, "SECRET_DECRYPT_FAILED")]
 )
-async def test_unreadable_value_never_falls_back_to_the_environment(
-    key: str | None,
-    error: str,
-    stored_provider_keys: dict[str, Any],
-    caplog: pytest.LogCaptureFixture,
+async def test_unreadable_coordinate_key_stops_all_juso_lookups(
+    key: str | None, error: str, stored_provider_keys: dict[str, Any]
 ) -> None:
     stored_provider_keys["juso_coord_api_key"] = _row("juso_coord_api_key", "stored-coord")
-    store = ProviderKeyStore(
-        _settings(
+    client = AsyncAddressClient(
+        engine=ENGINE,
+        settings=_settings(
             credential_encryption_key=None if key is None else SecretStr(key),
             vworld_api_key=SecretStr("env-vworld"),
             juso_api_key=SecretStr("env-juso-key"),
             juso_coord_api_key=SecretStr("env-coord-key"),
-        )
+        ),
     )
-    with caplog.at_level(logging.DEBUG):
-        shown = await store.describe(ENGINE)
-    assert store.effective.juso_coord_api_key is None
-    assert store.effective.juso_api_key is None  # 좌표 키를 검색 키로 몰래 대신하지 않는다
-    assert _plain(store.effective.vworld_api_key) == "env-vworld"
+    shown = await client.provider_key_settings()
+    used = client._external.settings
+    assert used.juso_coord_api_key is None
+    assert used.juso_api_key is None  # 좌표 키를 검색 키로 몰래 대신하지 않는다
+    assert _plain(used.vworld_api_key) == "env-vworld"
     status = {item.key: item for item in shown.provider_keys}["juso_coord_api_key"]
     assert (status.source, status.status.configured, status.status.error) == ("db", True, error)
-    assert shown.writable is (key is not None)
-    assert f"juso_coord_api_key={error}" in caplog.text
-    for text in (caplog.text, shown.model_dump_json()):
-        assert "stored-coord" not in text and "env-" not in text and "gAAAAA" not in text
 
 
 @pytest.mark.asyncio
-async def test_database_failure_keeps_the_last_value_but_never_guesses(
+async def test_first_read_failure_never_uses_the_environment(
     monkeypatch: pytest.MonkeyPatch, stored_provider_keys: dict[str, Any]
 ) -> None:
-    now = [0.0]
-    calls = 0
-    broken = True
+    async def broken(_keys: object) -> dict[str, Any]:
+        raise OSError("postgresql://user:pw@host/db")
 
-    async def load(_engine: object) -> dict[str, Any]:
-        nonlocal calls
-        calls += 1
-        if broken:
-            raise RuntimeError("postgresql://user:pw@host/db")
-        return {"vworld_api_key": _row("vworld_api_key", "stored-vworld")}
-
-    monkeypatch.setattr(provider_keys, "load_rows", load)
-    settings = _settings(vworld_api_key=SecretStr("env-vworld"))
-    store = ProviderKeyStore(settings, clock=lambda: now[0])
-    await store.refresh(ENGINE)
-    assert store.effective.vworld_api_key is None and "vworld_api_key" in store.withheld
-    with pytest.raises(ConfigError, match="읽을 수 없습니다"):
-        store.require("epost_api_key")
-
-    broken = False
-    await store.refresh(ENGINE)  # 한 번도 읽지 못했으면 바로 다시 읽는다
-    assert _plain(store.effective.vworld_api_key) == "stored-vworld" and calls == 2
-
-    broken = True
-    now[0] = provider_keys.REFRESH_TTL_SECONDS
-    await store.refresh(ENGINE)
-    await store.refresh(ENGINE)
-    assert _plain(store.effective.vworld_api_key) == "stored-vworld"
-    assert calls == 3  # 실패한 뒤에도 TTL 동안은 다시 묻지 않는다
-
-
-@pytest.mark.asyncio
-async def test_concurrent_requests_share_one_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = 0
-
-    async def load(_engine: object) -> dict[str, Any]:
-        nonlocal calls
-        calls += 1
-        await asyncio.sleep(0)
-        return {}
-
-    monkeypatch.setattr(provider_keys, "load_rows", load)
-    store = ProviderKeyStore(_settings())
-    await asyncio.gather(*(store.refresh(ENGINE) for _ in range(20)))
-    assert calls == 1
+    client = AsyncAddressClient(
+        engine=ENGINE,
+        settings=_settings(
+            vworld_api_key=SecretStr("env-vworld"), juso_api_key=SecretStr("env-juso-key")
+        ),
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr("kortravelcommon.provider_keys.AsyncProviderKeys._read", broken)
+        with pytest.raises(ConfigError, match="읽을 수 없습니다"):
+            await client._ask_external(GeocodeInput(address="서울특별시 중구 세종대로 110"))
+        with pytest.raises(ConfigError, match="읽을 수 없습니다"):
+            await client.epost_settings()
+        with pytest.raises(KorTravelGeoError) as caught:
+            await client.provider_key_settings()
+        assert caught.value.http_status == 503 and "pw" not in str(caught.value)
+    _expire(client)
+    assert (await client.epost_settings()).vworld_api_key == SecretStr("env-vworld")
 
 
 def test_blank_encryption_key_is_missing_and_malformed_key_stops_startup() -> None:
-    assert ProviderKeyStore(_settings(credential_encryption_key=SecretStr(" ")))._cipher is None
+    blank = _settings(credential_encryption_key=SecretStr(" "))
+    assert AsyncAddressClient(engine=ENGINE, settings=blank)._credential_cipher is None
     with pytest.raises(SecretKeyInvalid) as caught:
         AsyncAddressClient(
             engine=ENGINE, settings=_settings(credential_encryption_key=SecretStr("not-a-key"))
         )
     assert "not-a-key" not in str(caught.value)
-
-
-@pytest.mark.parametrize(
-    ("values", "clear"),
-    [
-        ({"sekret-as-name": "x" * 12}, ()),
-        ({}, ("sekret-as-name",)),
-        ({"vworld_api_key": "sekret with space"}, ()),
-        ({"vworld_api_key": "sekret"}, ()),
-        ({"vworld_api_key": "sekret-한글키값"}, ()),
-        ({"vworld_api_key": "sekret-value"}, ("vworld_api_key",)),
-    ],
-)
-def test_rejected_update_does_not_echo_the_input(
-    values: dict[str, str], clear: tuple[str, ...]
-) -> None:
-    with pytest.raises(InvalidInputError) as caught:
-        normalize_update({name: SecretStr(value) for name, value in values.items()}, clear)
-    assert "sekret" not in f"{caught.value} {caught.value.hint}"
-
-
-def test_blank_value_keeps_the_stored_key() -> None:
-    values = {"vworld_api_key": SecretStr(" "), "juso_api_key": None, "epost_api_key": SecretStr(
-        " trimmed-key "
-    )}
-    assert normalize_update(values, ()) == ({"epost_api_key": "trimmed-key"}, ())
 
 
 @pytest.mark.asyncio
@@ -224,7 +121,7 @@ async def test_saving_without_an_encryption_key_is_503() -> None:
     )
     with pytest.raises(KorTravelGeoError) as caught:
         await client.update_provider_keys(
-            ProviderKeySettingsUpdate(provider_keys={"vworld_api_key": SecretStr("new-vworld")}),
+            ProviderKeyUpdate(provider_keys={"vworld_api_key": SecretStr("new-vworld")}),
             actor="tester",
             audit={},
         )
@@ -259,14 +156,14 @@ async def test_api_fallback_uses_a_key_saved_while_running(
         await client._ask_external(inp)
 
     stored_provider_keys["vworld_api_key"] = _row("vworld_api_key", "stored-vworld")
-    client._provider_keys._checked_at = float("-inf")
+    _expire(client)
     assert await client._ask_external(inp) is None
     assert sent == ["stored-vworld"]
     # 공개 API 기본 키와 다른 설정은 환경 변수 그대로다.
     assert client.settings.vworld_api_key is None
 
     stored_provider_keys["vworld_api_key"] = _row("vworld_api_key", "stored-vworld", OTHER_KEY)
-    client._provider_keys._checked_at = float("-inf")
+    _expire(client)
     with pytest.raises(ConfigError, match="읽을 수 없습니다"):
         await client._ask_external(inp)
 
@@ -301,7 +198,7 @@ async def test_changed_vworld_key_forgets_the_old_keys_state(
     late = asyncio.create_task(lookup())
     await asked.wait()
     stored_provider_keys["vworld_api_key"] = _row("vworld_api_key", "new-vworld-key")
-    client._provider_keys._checked_at = float("-inf")
+    _expire(client)
     assert await lookup() == ("not_found", None)
     release.set()
     assert await late == ("unavailable", "provider_error")
@@ -309,28 +206,8 @@ async def test_changed_vworld_key_forgets_the_old_keys_state(
     assert client._former_sido_lookup._state.blocked is None
 
     stored_provider_keys["vworld_api_key"] = _row("vworld_api_key", "third-key", OTHER_KEY)
-    client._provider_keys._checked_at = float("-inf")
+    _expire(client)
     assert await lookup() == ("unavailable", "provider_error")
-
-
-def test_migration_matches_fresh_init_schema() -> None:
-    from kortravelgeo.infra.sql import SCHEMA_SQL
-
-    spec = importlib.util.spec_from_file_location(
-        "provider_keys_0041", Path("alembic/versions/0041_provider_keys.py")
-    )
-    assert spec is not None and spec.loader is not None
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-    executed: list[str] = []
-    migration.op = SimpleNamespace(execute=executed.append)
-    migration.upgrade()
-    ddl = executed[-1]
-    assert ddl in SCHEMA_SQL
-    assert ddl in Path("sql/ddl/001_schema.sql").read_text(encoding="utf-8")
-    executed.clear()
-    migration.downgrade()
-    assert executed[-1] == "DROP TABLE IF EXISTS ops.provider_keys"
 
 
 # --- RustFS 비밀 키 -------------------------------------------------------
@@ -402,8 +279,9 @@ def test_rustfs_secret_rotation(tmp_path: Path) -> None:
     both = SecretCipher.from_value(f"{OTHER_KEY},{KEY}", required=True)
     settings = _rustfs_settings(tmp_path, credential_encryption_key=SecretStr(OTHER_KEY))
     payload, count = rustfs.rotated_rustfs_config(settings, both)
-    assert count == 1
+    assert count == 1 and rustfs.rustfs_rotation_pending(settings, both)
     rustfs.write_rustfs_config(settings, payload)
+    assert not rustfs.rustfs_rotation_pending(settings, both)
     assert rustfs.load_rustfs_config(settings).secret_key == "saved-secret-value"
     with pytest.raises(SecretDecryptError):
         rustfs.rotated_rustfs_config(settings, SecretCipher.from_value(KEY, required=True))

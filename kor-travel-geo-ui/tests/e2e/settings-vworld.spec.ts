@@ -183,7 +183,7 @@ test.describe("외부 주소 서비스 API 키", () => {
             }) });
             return;
           }
-          current = body.clear_provider_keys ? env : saved;
+          current = body.provider_keys.vworld_api_key === null ? env : saved;
         }
         await route.fulfill({
           contentType: "application/json",
@@ -198,24 +198,22 @@ test.describe("외부 주소 서비스 API 키", () => {
       await input.fill(VALUE);
       const save = section.getByRole("button", { exact: true, name: "저장" });
       await save.click();
-      await expect(section.getByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeVisible();
-      await expect(page.getByText(REASON)).toBeVisible();
+      await expect(section.getByText(REASON)).toBeVisible();
       await expect(input).toHaveValue(VALUE);
       await save.click();
       await expect(input).toHaveValue("");
       expect(sent).toEqual(Array(2).fill({ provider_keys: { vworld_api_key: VALUE } }));
 
-      const row = page.getByRole("list", { name: "외부 주소 서비스 API 키 출처" }).getByRole("listitem");
-      await expect(row).toContainText("관리 화면에서 저장");
+      await expect(section.getByText(/관리 화면에서 저장/)).toBeVisible();
       expect(await page.content()).not.toContain(VALUE);
       expect(await webStorageLeaks(page, VALUE)).toEqual([]);
       expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 
-      await row.getByRole("button", { name: `${vworld.label} 저장한 키 삭제` }).click();
-      await page.getByRole("button", { exact: true, name: "삭제" }).click();
-      await expect(row).toContainText("환경 변수");
-      await expect(page.getByText(`${vworld.label}에 저장한 키를 삭제했습니다.`)).toBeFocused();
-      expect(sent.at(-1)).toEqual({ clear_provider_keys: ["vworld_api_key"] });
+      await section.getByRole("button", { name: `${vworld.label} 저장한 값 지우기` }).click();
+      await page.getByRole("button", { exact: true, name: "지우기" }).click();
+      await expect(section.getByText("환경 설정의 값 사용")).toBeVisible();
+      await expect(section.getByText("저장한 값을 지웠습니다.")).toBeFocused();
+      expect(sent.at(-1)).toEqual({ provider_keys: { vworld_api_key: null } });
     });
   }
 });

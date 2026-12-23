@@ -1159,7 +1159,8 @@ export interface paths {
          * Update Provider Key Settings
          * @description 외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
          *
-         *     암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+         *     빈 값은 그대로 두고 ``null``은 저장한 값을 지운다. 암호화 키가 없으면 저장은 503
+         *     ``SECRET_KEY_MISSING``이다. 지우기는 된다.
          */
         patch: operations["update_provider_key_settings_v1_admin_settings_patch"];
         trace?: never;
@@ -6103,38 +6104,25 @@ export interface components {
             /** Lon */
             lon: number;
         };
-        /** ProviderKeySecretStatus */
-        ProviderKeySecretStatus: {
-            /**
-             * Configured
-             * @default false
-             */
-            configured: boolean;
-            /**
-             * Error
-             * @description 저장한 값을 읽을 수 없는 까닭
-             */
-            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
-            /**
-             * Hint
-             * @description 끝 4자. 짧은 키면 없다
-             */
-            hint?: string | null;
-        };
         /**
-         * ProviderKeySetting
-         * @description 외부 주소 서비스 API 키 하나의 상태. 값은 담지 않는다.
+         * ProviderKeyItem
+         * @description 외부 API 키 하나의 상태.
          */
-        ProviderKeySetting: {
+        ProviderKeyItem: {
             /** Env Var */
             env_var: string;
+            /**
+             * Env Visible
+             * @description API가 이 환경 변수를 볼 수 있는가. 거짓이면 `none`은 저장하지 않았다는 뜻이다.
+             */
+            env_visible: boolean;
             /** Key */
             key: string;
             /** Label */
             label: string;
             /**
              * Source
-             * @description 지금 쓰는 값의 출처. 관리 화면에서 저장한 값(db)이 환경 변수(env)보다 먼저다
+             * @description 쓰는 값의 출처. `db`는 관리 화면에서 저장한 값, `env`는 환경 설정이다.
              * @enum {string}
              */
             source: "db" | "env" | "none";
@@ -6144,29 +6132,50 @@ export interface components {
             /** Updated By */
             updated_by?: string | null;
         };
-        /** ProviderKeySettings */
+        /**
+         * ProviderKeySecretStatus
+         * @description 저장한 값의 상태. 값은 담지 않는다.
+         */
+        ProviderKeySecretStatus: {
+            /** Configured */
+            configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 풀 수 없는 까닭. 이때 환경 설정의 값으로 대신하지 않는다.
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
+            /**
+             * Hint
+             * @description 끝 네 글자
+             */
+            hint?: string | null;
+        };
+        /**
+         * ProviderKeySettings
+         * @description 관리 화면의 응답. 순서는 앱이 정한 허용 목록의 순서다.
+         */
         ProviderKeySettings: {
             /** Provider Keys */
-            provider_keys: components["schemas"]["ProviderKeySetting"][];
+            provider_keys: components["schemas"]["ProviderKeyItem"][];
             /**
              * Writable
-             * @description false면 암호화 키가 없어 저장할 수 없다
+             * @description 암호화 키가 있어 새 값을 저장할 수 있는가. 지우기는 거짓이어도 된다.
              */
             writable: boolean;
         };
-        /** ProviderKeySettingsUpdate */
-        ProviderKeySettingsUpdate: {
-            /**
-             * Clear Provider Keys
-             * @description 저장한 값을 지울 이름. 지우면 환경 변수 값을 쓴다
-             * @default []
-             */
-            clear_provider_keys: string[];
+        /**
+         * ProviderKeyUpdate
+         * @description 이름별 값. 빠진 이름과 빈 값은 그대로 두고 ``null``은 저장한 값을 지운다.
+         *
+         *     형식이 틀리면 받은 값을 뺀 오류를 낸다. FastAPI의 기본 422 응답은 오류의 ``input``을 그대로
+         *     싣기 때문에, 이름을 잘못 적은 요청의 키가 응답과 로그에 남을 수 있다.
+         */
+        ProviderKeyUpdate: {
             /**
              * Provider Keys
-             * @description 저장할 값. 빈 값은 그대로 둔다
+             * @description 이름 → 값. 빈 값은 그대로 두고 `null`은 저장한 값을 지운다.
              */
-            provider_keys?: {
+            provider_keys: {
                 [key: string]: string | null;
             };
         };
@@ -11268,7 +11277,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProviderKeySettingsUpdate"];
+                "application/json": components["schemas"]["ProviderKeyUpdate"];
             };
         };
         responses: {

@@ -10,6 +10,15 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any, Literal, Self, TypeVar
 
+from kortravelcommon.provider_keys import AsyncProviderKeys
+from kortravelcommon.provider_keys.api import (
+    PROVIDER_KEY_ERRORS,
+    ProviderKeySettings,
+    ProviderKeyUpdate,
+)
+from kortravelcommon.provider_keys.api import (
+    provider_key_settings as shown_provider_keys,
+)
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -68,8 +77,6 @@ from .dto.admin import (
     OpsArtifact,
     OpsAuditOutcome,
     PgStatStatementSnapshot,
-    ProviderKeySettings,
-    ProviderKeySettingsUpdate,
     PublicApiKeyCreateResponse,
     PublicApiKeySummary,
     RestoreCreateRequest,
@@ -147,6 +154,7 @@ from .dto.zipcode import ZipcodeResponse
 from .exceptions import GeometryTimeoutError, InvalidAddressError, NotFoundError
 from .infra.admin_repo import AdminRepository
 from .infra.cache import GeoCacheRepository, make_cache_key
+from .infra.credentials import credential_cipher
 from .infra.dataset_ref import DatasetRefCache
 from .infra.db_capabilities import db_lifecycle_capabilities, require_db_lifecycle
 from .infra.engine import make_async_engine
@@ -156,7 +164,13 @@ from .infra.geocode_repo import GeocodeRepository
 from .infra.geometry_repo import GeometryRepository
 from .infra.hotswap import inspect_restore_hot_swap_plan, validate_maintenance_database
 from .infra.pobox_repo import PoboxRepository
-from .infra.provider_keys import ProviderKeyStore, normalize_update
+from .infra.provider_keys import (
+    REQUEST_AUDIT,
+    effective_settings,
+    make_provider_keys,
+    provider_key_failure,
+    unreadable_provider_keys_error,
+)
 from .infra.public_api_keys import PublicApiKeyRepository
 from .infra.result_cache import CacheService, MemoryResultCache
 from .infra.reverse_repo import ReverseRepository
@@ -290,7 +304,9 @@ class AsyncAddressClient:
         self.closed = True
         self._dataset_ref_cache = DatasetRefCache()
         self._memory_result_cache = MemoryResultCache(self.settings.cache_memory_max_bytes)
-        self._provider_keys = ProviderKeyStore(self.settings)
+        # 암호화 키의 형식이 틀리면 여기서 실패해 앱이 뜨지 않는다.
+        self._credential_cipher = credential_cipher(self.settings)
+        self._provider_keys: AsyncProviderKeys | None = None
         self._external = ExternalGeocodeClient(self.settings)
         self._former_sido_lookup = FormerSidoLookup(self.settings, self._external)
 
@@ -1196,39 +1212,56 @@ class AsyncAddressClient:
 
     async def _refresh_provider_keys(self) -> None:
         """외부에 묻기 직전에 부른다. 관리 화면에서 바꾼 키를 정해진 시간 안에 쓰게 한다."""
-        await self._provider_keys.refresh(self._engine())
-        self._use_provider_keys()
+        keys = self._provider_key_store()
+        await keys.refresh()
+        self._use_provider_keys(keys)
 
-    def _use_provider_keys(self) -> None:
+    def _provider_key_store(self) -> AsyncProviderKeys:
+        if self._provider_keys is None:
+            self._provider_keys = make_provider_keys(
+                self._engine(), self.settings, self._credential_cipher
+            )
+        return self._provider_keys
+
+    def _use_provider_keys(self, keys: AsyncProviderKeys) -> None:
         before = self._external.settings.vworld_api_key
-        self._external.settings = self._provider_keys.effective
-        self._external.withheld = self._provider_keys.withheld
+        self._external.settings, self._external.withheld = effective_settings(keys, self.settings)
         if self._external.settings.vworld_api_key != before:
             self._former_sido_lookup.reset()
 
     async def epost_settings(self) -> Settings:
         """우체국 파일을 내려받을 때 쓸 설정. 관리 화면에서 저장한 키가 먼저다."""
         await self._refresh_provider_keys()
-        return self._provider_keys.require("epost_api_key")
+        if "epost_api_key" in self._external.withheld:
+            raise unreadable_provider_keys_error()
+        return self._external.settings
 
     async def provider_key_settings(self) -> ProviderKeySettings:
-        result = await self._provider_keys.describe(self._engine())
-        self._use_provider_keys()
-        return result
+        keys = self._provider_key_store()
+        try:
+            statuses = await keys.statuses()
+        except PROVIDER_KEY_ERRORS as exc:
+            raise provider_key_failure(exc) from None
+        self._use_provider_keys(keys)
+        return shown_provider_keys(keys, statuses)
 
     async def update_provider_keys(
         self,
-        req: ProviderKeySettingsUpdate,
+        req: ProviderKeyUpdate,
         *,
         actor: str | None,
         audit: Mapping[str, Any],
     ) -> ProviderKeySettings:
-        writes, clear = normalize_update(req.provider_keys, req.clear_provider_keys)
-        result = await self._provider_keys.update(
-            self._engine(), writes=writes, clear=clear, actor=actor, audit=audit
-        )
-        self._use_provider_keys()
-        return result
+        keys = self._provider_key_store()
+        token = REQUEST_AUDIT.set(audit)
+        try:
+            statuses = await keys.save(req.provider_keys, actor=actor)
+        except PROVIDER_KEY_ERRORS as exc:
+            raise provider_key_failure(exc) from None
+        finally:
+            REQUEST_AUDIT.reset(token)
+        self._use_provider_keys(keys)
+        return shown_provider_keys(keys, statuses)
 
     async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeySummary]:
         return await PublicApiKeyRepository(self._engine()).list_keys(limit=limit)

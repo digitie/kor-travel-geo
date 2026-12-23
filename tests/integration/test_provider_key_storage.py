@@ -3,22 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import logging
 import os
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from kortravelcommon.secrets import SecretCipher, SecretDecryptError
+from kortravelcommon.secrets import SecretCipher
+from kortravelcommon.testing.provider_keys import (
+    LEGACY_KEY,
+    LEGACY_PLAIN,
+    LEGACY_SEALED,
+    PROVIDER_KEY_CASES,
+    run_provider_key_case,
+)
 from pydantic import SecretStr
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.infra.engine import make_async_engine
-from kortravelgeo.infra.provider_keys import rotate_provider_keys
+from kortravelgeo.infra.provider_keys import PROVIDER_KEYS, make_provider_keys
+from kortravelgeo.infra.sql import SCHEMA_SQL
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
 
@@ -30,8 +41,8 @@ if TYPE_CHECKING:
 ADMIN = {"X-KTG-Actor": "ops-admin", "X-KTG-Roles": "destructive_admin"}
 VIEWER = {"X-KTG-Actor": "ops-viewer", "X-KTG-Roles": "source_file_viewer"}
 KEY = "-__-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw="
-NEW_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 VALUE = "example-vworld-value"
+NAMES = [key.name for key in PROVIDER_KEYS]
 
 
 @pytest.fixture
@@ -98,7 +109,7 @@ async def test_save_use_replace_and_clear(
     assert (shown["source"], shown["updated_by"]) == ("db", "ops-admin")
     token = await _stored(engine)
     assert token is not None and token.startswith("gAAAAA") and VALUE not in token
-    other._provider_keys._checked_at = float("-inf")
+    other._provider_key_store()._due_at = float("-inf")
     await other._refresh_provider_keys()
     assert other._external.settings.vworld_api_key.get_secret_value() == VALUE
 
@@ -107,7 +118,7 @@ async def test_save_use_replace_and_clear(
     )
     assert _vworld(replaced)["status"]["hint"] == "key2"
     cleared = await http.patch(
-        path, headers=ADMIN, json={"clear_provider_keys": ["vworld_api_key"]}
+        path, headers=ADMIN, json={"provider_keys": {"vworld_api_key": None}}
     )
     assert _vworld(cleared)["source"] == "env" and await _stored(engine) is None
 
@@ -144,95 +155,13 @@ async def test_writes_need_the_admin_role_and_valid_input(
     assert await _stored(engine) is None
 
 
-async def test_rotation_is_all_or_nothing(engine: AsyncEngine, http: httpx.AsyncClient) -> None:
-    keys = {"vworld_api_key": VALUE, "epost_api_key": "example-epost-value"}
-    await http.patch("/v1/admin/settings", headers=ADMIN, json={"provider_keys": keys})
-    both = SecretCipher.from_value(f"{NEW_KEY},{KEY}", required=True)
-    assert await rotate_provider_keys(engine, both) == 2
-    new = settings_mod.get_settings().model_copy(
-        update={"credential_encryption_key": SecretStr(NEW_KEY)}
-    )
-    client = AsyncAddressClient(engine=engine, settings=new)
-    assert (await client.epost_settings()).epost_api_key.get_secret_value() == keys["epost_api_key"]
-
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("UPDATE ops.provider_keys SET ciphertext = :c WHERE name = 'vworld_api_key'"),
-            {"c": SecretCipher.from_value(KEY, required=True).encrypt(VALUE)},
-        )
-    with pytest.raises(SecretDecryptError):
-        await rotate_provider_keys(engine, SecretCipher.from_value(NEW_KEY, required=True))
-    assert (await client.epost_settings()).epost_api_key is not None
-
-
-async def test_table_refuses_plain_text(engine: AsyncEngine) -> None:
-    with pytest.raises(IntegrityError):
-        async with engine.begin() as conn:
-            await conn.execute(
-                text("INSERT INTO ops.provider_keys (name, ciphertext) VALUES ('x', 'plain')")
-            )
-
-
-async def test_failed_save_leaves_nothing(
-    engine: AsyncEngine, http: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from kortravelgeo.infra.admin_repo import AdminRepository
-
-    async def broken(*_args: Any, **_kwargs: Any) -> None:
-        raise asyncio.CancelledError
-
-    monkeypatch.setattr(AdminRepository, "record_audit_event", broken)
-    client = AsyncAddressClient(engine=engine, settings=settings_mod.get_settings())
-    with pytest.raises(asyncio.CancelledError):
-        await client._provider_keys.update(
-            engine, writes={"vworld_api_key": VALUE}, clear=(), actor="x", audit={}
-        )
-    assert await _stored(engine) is None
-
-
-@pytest.mark.parametrize("command", ["save_and_clear", "rotate"])
-async def test_rows_are_locked_in_name_order(
-    engine: AsyncEngine, http: httpx.AsyncClient, command: str
-) -> None:
-    """앞 이름의 행을 기다리는 동안 뒤 이름의 행을 잡지 않아, 엇갈려도 교착하지 않는다."""
-    first, last = "epost_api_key", "vworld_api_key"
-    # 뒤 이름을 먼저 넣어 표에 놓인 순서와 이름 순서를 다르게 한다.
-    for name in (last, first):
-        body = {"provider_keys": {name: VALUE}}
-        await http.patch("/v1/admin/settings", headers=ADMIN, json=body)
-    lock = text("SELECT 1 FROM ops.provider_keys WHERE name = :name FOR UPDATE NOWAIT")
-    waiting = text(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-        "AND wait_event_type = 'Lock' AND query LIKE '%ops.provider_keys%'"
-    )
-    if command == "rotate":
-        work = rotate_provider_keys(engine, SecretCipher.from_value(KEY, required=True))
-    else:
-        store = AsyncAddressClient(engine=engine, settings=settings_mod.get_settings())
-        work = store._provider_keys.update(
-            engine, writes={last: VALUE}, clear=(first,), actor="x", audit={}
-        )
-    async with engine.connect() as holder, engine.connect() as probe:
-        await holder.execute(lock, {"name": first})
-        task = asyncio.create_task(work)
-        async with asyncio.timeout(10):
-            while not await probe.scalar(waiting):
-                await probe.rollback()
-                await asyncio.sleep(0.02)
-        await probe.rollback()
-        await probe.execute(lock, {"name": last})
-        await probe.rollback()
-        await holder.rollback()
-        await asyncio.wait_for(task, 10)
-
-
 async def test_failed_write_logs_no_ciphertext(
     engine: AsyncEngine, http: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
     async with engine.begin() as conn:
         await conn.execute(
-            text("ALTER TABLE ops.provider_keys ADD CONSTRAINT refuse CHECK (name = '') NOT VALID")
+            text("ALTER TABLE ops.provider_keys ADD CONSTRAINT refuse CHECK (key = '') NOT VALID")
         )
     try:
         failed = await http.patch(
@@ -241,5 +170,91 @@ async def test_failed_write_logs_no_ciphertext(
     finally:
         async with engine.begin() as conn:
             await conn.execute(text("ALTER TABLE ops.provider_keys DROP CONSTRAINT refuse"))
-    assert failed.status_code == 500
+    assert failed.status_code == 503
     assert "gAAAAA" not in failed.text + caplog.text and VALUE not in failed.text + caplog.text
+
+
+@pytest.mark.parametrize("case", PROVIDER_KEY_CASES, ids=lambda case: case.__name__)
+def test_common_contract(case: Any) -> None:
+    dsn = os.getenv("KTG_TEST_PG_DSN")
+    if not dsn:
+        pytest.skip("set KTG_TEST_PG_DSN to a disposable PostgreSQL scratch DB")
+    url = Settings(_env_file=None, pg_dsn=dsn).pg_dsn
+
+    def make(encryption_key: str | None, environment: Any) -> Any:
+        return make_provider_keys(
+            create_async_engine(url),
+            SimpleNamespace(**{**dict.fromkeys(NAMES), **environment}),
+            SecretCipher.from_value(encryption_key, required=False),
+        )
+
+    async def audits() -> int:
+        engine = create_async_engine(url)
+        await require_disposable_database(engine)
+        try:
+            async with engine.connect() as conn:
+                return int(await conn.scalar(text(
+                    "SELECT count(*) FROM ops.audit_events WHERE action = 'provider_key.update'"
+                )))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(audits())
+    run_provider_key_case(
+        case, make, names=("vworld_api_key", "juso_api_key"), audit_count=audits
+    )
+
+
+async def test_older_table_keeps_its_ciphertext(engine: AsyncEngine) -> None:
+    """0041의 표에 저장한 암호문을 0042 뒤에도 읽고, 내려도 남는다."""
+    migration = _migration("0042_provider_keys_common")
+    old = _migration("0041_provider_keys")
+
+    async def run(statements: Any) -> None:
+        async with engine.begin() as conn:
+            for statement in statements:
+                await conn.execute(text(statement))
+
+    await run(migration.DOWNGRADE_SQL)
+    before = await _shape(engine)
+    await run(("ALTER TABLE ops.provider_keys RENAME TO provider_keys_new", old.TABLE_SQL))
+    assert await _shape(engine) == before
+    await run((
+        "DROP TABLE ops.provider_keys_new",
+        "INSERT INTO ops.provider_keys (name, ciphertext, hint, updated_by) "
+        f"VALUES ('vworld_api_key', '{LEGACY_SEALED}', '0001', repeat('x', 300))",
+        *migration.UPGRADE_SQL,
+    ))
+    cipher = SecretCipher.from_value(LEGACY_KEY, required=True)
+    keys = make_provider_keys(engine, settings_mod.get_settings(), cipher)
+    assert await keys.get("vworld_api_key") == LEGACY_PLAIN
+    await run(migration.DOWNGRADE_SQL)
+    assert await _shape(engine) == before and await _stored(engine) == LEGACY_SEALED
+    await run(migration.UPGRADE_SQL)
+    after = await _shape(engine)
+    # 새 DB를 만드는 SQL도 같은 표를 만든다.
+    ddl = SCHEMA_SQL[SCHEMA_SQL.index("CREATE TABLE IF NOT EXISTS ops.provider_keys"):]
+    await run(("DROP TABLE ops.provider_keys", ddl[: ddl.index(");\n") + 1]))
+    assert await _shape(engine) == after
+
+
+def _migration(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, Path(f"alembic/versions/{name}.py"))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+async def _shape(engine: AsyncEngine) -> tuple[Any, ...]:
+    async with engine.connect() as conn:
+        columns = await conn.execute(text(
+            "SELECT column_name, data_type, character_maximum_length, is_nullable, column_default "
+            "FROM information_schema.columns "
+            "WHERE table_schema = 'ops' AND table_name = 'provider_keys' ORDER BY ordinal_position"
+        ))
+        checks = await conn.scalars(text(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conrelid = 'ops.provider_keys'::regclass AND contype IN ('c', 'p') ORDER BY 1"
+        ))
+        return tuple(columns.all()), tuple(checks.all())

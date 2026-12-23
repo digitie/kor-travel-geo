@@ -1,3 +1,5 @@
+import type { ProviderKeyItem } from "@kor-travel/ui/settings";
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/proxy";
 
 // 공개 API 키는 발급 직후 현재 탭의 디버그 요청에만 적용한다. localStorage에 남기면
@@ -324,25 +326,9 @@ export type UploadSetStatus = {
   error_message?: string | null;
 };
 
-/** 외부 주소 서비스 API 키 하나의 상태. 값은 오지 않는다. */
-export type ProviderKeySetting = {
-  key: string;
-  label: string;
-  env_var: string;
-  source: "db" | "env" | "none";
-  status: { configured: boolean; hint?: string | null; error?: SecretStatusError | null };
-  updated_at?: string | null;
-  updated_by?: string | null;
-};
-
 export type ProviderKeySettings = {
   writable: boolean;
-  provider_keys: ProviderKeySetting[];
-};
-
-export type ProviderKeySettingsUpdate = {
-  provider_keys?: Record<string, string>;
-  clear_provider_keys?: string[];
+  provider_keys: ProviderKeyItem[];
 };
 
 type SecretStatusError = "SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED";
