@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 
 // jsdom에는 레이아웃이 없어 가상화기가 읽는 viewport 높이를 제공한다.
@@ -70,6 +71,32 @@ describe("VirtualTable (T-254, TanStack Table + Virtual)", () => {
     expect(screen.getByRole("checkbox", { name: "헤더 선택" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "헤더 선택" })).toBe(input);
     expect(input).toHaveFocus();
+  });
+
+  it.each(["table", "grid"] as const)("목록을 새로 읽어도 칸 안의 확인 창이 열려 있다 (%s)", (as) => {
+    // 화면들은 열 정의를 그릴 때마다 새로 만들고, 자동 새로고침은 행도 새 객체로 바꾼다.
+    const table = () => (
+      <VirtualTable
+        as={as}
+        columns={[{
+          key: "action", header: "작업",
+          cell: (row: (typeof data)[number]) => (
+            <ConfirmActionDialog
+              trigger={<button type="button">{row.name} 취소</button>}
+              title={`${row.name} 작업을 취소할까요?`}
+              onConfirm={() => undefined}
+            />
+          )
+        }]}
+        rowKey={(row) => row.id}
+        rows={data.map((row) => ({ ...row }))}
+      />
+    );
+    const { rerender } = render(table());
+    fireEvent.click(screen.getByRole("button", { name: "alpha 취소" }));
+    const dialog = screen.getByRole("alertdialog", { name: "alpha 작업을 취소할까요?" });
+    rerender(table());
+    expect(screen.getByRole("alertdialog", { name: "alpha 작업을 취소할까요?" })).toBe(dialog);
   });
 
   it("renders rows and reports the visible/total count", () => {

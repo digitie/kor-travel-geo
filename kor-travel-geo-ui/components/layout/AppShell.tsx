@@ -55,6 +55,7 @@ const adminIcons: Record<AdminPageKey, typeof Search> = {
   opsDagster: Workflow,
   opsFailures: BellRing,
   opsSchedules: CalendarClock,
+  opsCollections: CalendarClock,
   opsDatasets: Hourglass,
   opsResources: Cpu,
   opsCalls: ArrowRightLeft,

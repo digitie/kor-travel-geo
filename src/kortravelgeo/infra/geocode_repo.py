@@ -76,6 +76,20 @@ def _former_sido_params(parts: AddrParts) -> dict[str, list[str] | None]:
     return {"only_sgg": only, "excluded_sgg": excluded}
 
 
+def _named_sgg_filter(column: str) -> str:
+    """적은 시군구와 맞는 시군구. 일반구가 있는 시("창원시 성산구")는 시나 구만 적어도 맞는다.
+
+    "남구"는 광주 남구와 포항시 남구에 모두 맞는다. "남동구"는 "동구"에 맞지 않는다.
+    """
+    return f"""(
+     CAST(:sgg AS text) IS NULL
+     OR {column} = CAST(:sgg AS text)
+     OR starts_with({column}, CAST(:sgg AS text) || ' ')
+     OR right({column}, char_length(CAST(:sgg AS text)) + 1) = ' ' || CAST(:sgg AS text)
+   )"""
+
+
+# 시도와 시군구를 모두 적은 도로명 주소. 그 시군구에 같은 주소는 한 곳뿐이다.
 _LOOKUP_ROAD = text(
     _BASE_SELECT
     + """
@@ -94,21 +108,23 @@ WHERE (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
 """
 )
 
-# 일반구가 있는 시("창원시 성산구")를 시나 구만 적은 도로명 주소. 구마다 한 건씩 고르므로 둘
-# 이상이면 여러 구에 같은 주소가 있는 것이다.
-_LOOKUP_ROAD_IN_WARDS = text(
+# 후보 수의 상한. 이만큼 나왔으면 더 있을 수 있다. 지번은 운영 자료에서 한 시군구의 최대가 3이다.
+_CANDIDATE_LIMIT = 10
+
+# 시군구를 하나로 정할 수 없는 도로명 주소. 시도나 시군구를 빼거나, 일반구가 있는 시를 시나 구만
+# 적은 것이다. 시군구마다 한 건씩 고르므로 둘 이상이면 여러 곳에 같은 주소가 있는 것이다.
+# ``bd_mgt_sn``은 하나뿐이고 법정동코드로 시작하므로, 후보 순서는 늘 같고 지역 코드 순이다.
+_LOOKUP_ROAD_BY_SGG = text(
     "\nSELECT u.* FROM ("
     + _BASE_SELECT.replace("SELECT bd_mgt_sn", "SELECT DISTINCT ON (si_nm, sgg_nm) bd_mgt_sn", 1)
-    + """
+    + f"""
  WHERE (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
-   AND (
-     starts_with(sgg_nm, CAST(:sgg AS text) || ' ')
-     OR right(sgg_nm, char_length(CAST(:sgg AS text)) + 1) = ' ' || CAST(:sgg AS text)
-   )
+   AND {_named_sgg_filter("sgg_nm")}
+   AND (CAST(:emd AS text) IS NULL OR emd_nm = CAST(:emd AS text))
 """
     + _REGION_FILTER
     + _former_sido_filter("sgg_nm")
-    + """
+    + f"""
    AND rn_nrm = :road_nrm
    AND buld_mnnm = :mnnm
    AND buld_slno = :slno
@@ -116,7 +132,7 @@ _LOOKUP_ROAD_IN_WARDS = text(
  ORDER BY si_nm, sgg_nm, CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
 ) u
  ORDER BY CASE WHEN u.pt_source = 'entrance' THEN 0 ELSE 1 END, u.bd_mgt_sn
- LIMIT 10
+ LIMIT {_CANDIDATE_LIMIT}
 """
 )
 
@@ -148,6 +164,11 @@ def _jibun_sql(region_where: str) -> str:
     )
 
 
+# 시도와 시군구를 모두 적은 지번. idx_mv_jibun_name_exact(si_nm, sgg_nm, mntn_yn, ...)를 앞에서부터
+# 탄다. 시도가 없으면 앞 열이 비어, PostgreSQL 18은 색인 건너뛰기(skip scan)로 찾지만 17 이하는 표나
+# 색인을 끝까지 읽어 제한 시간을 넘긴다. 그래서 읍면동이나 리를 적은 입력은 시군구를 하나로 정할 수
+# 없으면 ``_JIBUN_LEGAL_DONGS``와 ``_LOOKUP_JIBUN_IN_LEGAL_DONGS``로 찾는다. 읍면동과 리가 모두 없는
+# v1 지번(``중구 5``)만 시도 없이 여기로 오며, 그 속도는 건너뛰기에 기댄다.
 _LOOKUP_JIBUN = text(
     _jibun_sql(
         """
@@ -180,7 +201,7 @@ WITH sig AS MATERIALIZED (
     FROM tl_scco_sig s
     JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
    WHERE (CAST(:si AS text) IS NULL OR c.ctp_kor_nm = CAST(:si AS text))
-     AND (CAST(:sgg AS text) IS NULL OR s.sig_kor_nm = CAST(:sgg AS text))
+     AND {_named_sgg_filter("s.sig_kor_nm")}
 {_former_sido_filter("s.sig_kor_nm")}
 )"""
 
@@ -208,7 +229,7 @@ SELECT DISTINCT bjd_cd
   FROM legal_dong
  WHERE true
 {_REGION_FILTER}
- LIMIT 2
+ ORDER BY bjd_cd
 """
 )
 
@@ -314,9 +335,6 @@ SELECT kind, bjd_cd, emd_nm
 # 법정동코드를 이미 정했으면 이름은 비교하지 않는다.
 _ANY_NAME: dict[str, Any] = {"emd": None, "li": None, "only_sgg": None, "excluded_sgg": None}
 
-# 응답에 싣는 같은 이름·같은 번지 후보 수의 상한. 운영 자료에서 한 시군구의 최대는 3이다.
-_JIBUN_CANDIDATE_LIMIT = 10
-
 _FUZZY_ROADS = text(
     """
 WITH candidates AS MATERIALIZED (
@@ -389,6 +407,11 @@ def _asked_region(parts: AddrParts, *, emd: str | None, li: str | None) -> Regio
 
 def _names_one_sgg(parts: AddrParts) -> bool:
     return parts.si is not None and (parts.sgg is not None or parts.sido_without_sgg)
+
+
+def _may_omit_ward(parts: AddrParts) -> bool:
+    """시나 구 한쪽만 적었을 수 있는가("창원시", "성산구"). 두 낱말이면 일반구까지 적은 것이다."""
+    return parts.sgg is not None and " " not in parts.sgg
 
 
 def _is_one_legal_dong(
@@ -465,8 +488,15 @@ class GeocodeRepository:
         *,
         region_hint: RegionHint | None = None,
     ) -> AddressLookup | None:
+        """도로명 주소를 찾는다. 적은 이름으로 시군구를 하나로 정할 수 없으면 시군구마다 찾는다.
+
+        한 곳에만 있으면 그 답을 주고, 둘 이상이면 하나를 고르지 않고 ``region_match='ambiguous'``와
+        나머지 후보를 싣는다(예: ``남구 중앙로 2``, ``중앙로 10``). 후보는
+        옛 시군구에서 찾은 것까지 ``_CANDIDATE_LIMIT``건이 상한이다.
+        """
         if parts.road_nrm is None or parts.mnnm is None:
             return None
+        emd = parts.emd if (parts.emd or "").endswith(_EUP_MYEON_SUFFIXES) else None
         params = {
             **region_params(region_hint),
             "si": parts.si,
@@ -478,25 +508,37 @@ class GeocodeRepository:
             **_former_sido_params(parts),
         }
         async with self.engine.connect() as conn:
-            row = (await conn.execute(_LOOKUP_ROAD, params)).mappings().first()
-            if row is not None:
-                return map_address(dict(row), address_type="road")
-            if parts.sgg is not None and " " not in parts.sgg:
-                rows = (await conn.execute(_LOOKUP_ROAD_IN_WARDS, params)).mappings().all()
-                found = [map_address(dict(row), address_type="road") for row in rows]
-                if found:
-                    return found[0] if len(found) == 1 else _with_region_match(found, "ambiguous")
-            return await self._lookup_road_by_former_sgg(conn, parts, region_hint)
+            if _names_one_sgg(parts):
+                row = (await conn.execute(_LOOKUP_ROAD, params)).mappings().first()
+                if row is not None:
+                    return map_address(dict(row), address_type="road")
+            found: list[AddressLookup] = []
+            if not _names_one_sgg(parts) or _may_omit_ward(parts):
+                # 읍면을 적었으면 그 읍면이 먼저다. 이름이 바뀐 읍면일 수 있어, 없으면 빼고 찾는다.
+                for name in dict.fromkeys((emd, None)):
+                    rows = await conn.execute(_LOOKUP_ROAD_BY_SGG, {**params, "emd": name})
+                    found = [map_address(dict(r), address_type="road") for r in rows.mappings()]
+                    if found:
+                        break
+            if not found:
+                return await self._lookup_road_by_former_sgg(conn, parts, region_hint)
+            if parts.si is None:
+                # 시도 없이 "중구"라고 적으면 지금의 중구와 옛 인천 중구가 모두 맞는다.
+                seen = {row.bd_mgt_sn for row in found}
+                found += [
+                    row
+                    for row in await self._roads_in_former_sgg(conn, parts, region_hint)
+                    if row.bd_mgt_sn not in seen
+                ]
+            if len(found) == 1:
+                return found[0]
+            return _with_region_match(found[:_CANDIDATE_LIMIT], "ambiguous")
 
     @staticmethod
-    async def _lookup_road_by_former_sgg(
+    async def _roads_in_former_sgg(
         conn: AsyncConnection, parts: AddrParts, region_hint: RegionHint | None
-    ) -> AddressLookup | None:
-        """없어진 시군구로 적은 도로명 주소를 그 땅의 지금 시군구들에서 찾는다.
-
-        옛 시군구 하나가 여러 곳으로 나뉘었고(인천 중구 → 제물포구·영종구) 두 곳 이상에 같은
-        주소가 있으면 모호하다. 시도가 없으면 같은 이름의 시군구가 지금 다른 시도에 있을 수 있다.
-        """
+    ) -> list[AddressLookup]:
+        """없어진 시군구로 적은 도로명 주소를 그 땅의 지금 시군구들에서 찾는다."""
         found: list[AddressLookup] = []
         asked = _asked_region(parts, emd=parts.emd, li=None)
         for area in former_sgg_areas(asked, former_sido=parts.former_sido):
@@ -519,6 +561,17 @@ class GeocodeRepository:
             ).mappings().first()
             if row is not None:
                 found.append(map_address(dict(row), address_type="road"))
+        return found
+
+    async def _lookup_road_by_former_sgg(
+        self, conn: AsyncConnection, parts: AddrParts, region_hint: RegionHint | None
+    ) -> AddressLookup | None:
+        """지금 이름으로 찾지 못한 도로명 주소의 답을 없어진 시군구에서 찾는다.
+
+        옛 시군구 하나가 여러 곳으로 나뉘었고(인천 중구 → 제물포구·영종구) 두 곳 이상에 같은
+        주소가 있으면 모호하다. 시도가 없으면 같은 이름의 시군구가 지금 다른 시도에 있을 수 있다.
+        """
+        found = await self._roads_in_former_sgg(conn, parts, region_hint)
         if not found:
             return None
         if len(found) == 1 and (
@@ -539,6 +592,10 @@ class GeocodeRepository:
         """지번을 찾는다. 입력에 읍면이 있으면 리 이름이 같아도 다른 읍면의 답을 주지 않는다.
 
         행정구역을 하나로 정할 수 없으면 ``region_match='ambiguous'``와 나머지 후보를 싣는다.
+        시도와 시군구를 모두 적었으면 그 이름으로 바로 찾는다. 하나라도 빠졌거나 시나 구만 적었으면
+        이름에 맞는 법정동 코드를 먼저 찾고 그 코드로 번지를 찾는다. 번지가 한 곳에만 있어도 맞는
+        법정동이 둘 이상이면 모호하다. MV에는 건물이 있는 번지만 있기 때문이다.
+
         지금은 없는 이름이면 옛 법정동 표로 지금 법정동을 찾는다(``core.former_dongs``). 한 곳이면
         ``exact``, 여러 곳이면 모호하다(예: 충주시 가금면 → 중앙탑면, 양산시 웅상읍 용당리 → 용당동,
         인천 중구 운서동 → 영종구 운서동).
@@ -562,7 +619,7 @@ class GeocodeRepository:
             "mntn_yn": parts.mntn_yn,
             "mnnm": parts.mnnm,
             "slno": parts.slno,
-            "limit": _JIBUN_CANDIDATE_LIMIT,
+            "limit": _CANDIDATE_LIMIT,
         }
         async with self.engine.connect() as conn:
 
@@ -585,24 +642,35 @@ class GeocodeRepository:
             former = former_dongs(
                 _asked_region(parts, emd=emd, li=li), former_sido=parts.former_sido
             )
-            found = await lots(
-                _LOOKUP_JIBUN_SIDO_WITHOUT_SGG if parts.sido_without_sgg else _LOOKUP_JIBUN,
-                region,
-            )
-            if found:
-                ambiguous = len(found) > 1
-                if not ambiguous and not _is_one_legal_dong(
-                    parts, emd=emd, li=li, region_hint=region_hint
-                ):
-                    places = {row["bjd_cd"] for row in await legal_dongs(_JIBUN_LEGAL_DONGS)}
+            has_dong = emd is not None or li is not None
+            if _names_one_sgg(parts) or not has_dong:
+                found = await lots(
+                    _LOOKUP_JIBUN_SIDO_WITHOUT_SGG if parts.sido_without_sgg else _LOOKUP_JIBUN,
+                    region,
+                )
+                if found:
+                    ambiguous = len(found) > 1
+                    if not ambiguous and not _is_one_legal_dong(
+                        parts, emd=emd, li=li, region_hint=region_hint
+                    ):
+                        ambiguous = not has_dong or len(await legal_dongs(_JIBUN_LEGAL_DONGS)) > 1
+                    return _with_region_match(found, "ambiguous" if ambiguous else "exact")
+
+            in_use: list[str] = []
+            if has_dong:
+                in_use = [row["bjd_cd"] for row in await legal_dongs(_JIBUN_LEGAL_DONGS)]
+            if in_use and (not _names_one_sgg(parts) or _may_omit_ward(parts)):
+                found = await lots(
+                    _LOOKUP_JIBUN_IN_LEGAL_DONGS, {**region, **_ANY_NAME, "bjd_cds": in_use}
+                )
+                if found:
+                    places = set(in_use)
                     # 시도 없이 "중구 중앙동1가"라고 적으면 부산 중구와 옛 인천 중구가 모두 맞는다.
                     if parts.si is None and emd is not None:
                         places.update(await loaded(former))
-                    ambiguous = len(places) > 1
-                return _with_region_match(found, "ambiguous" if ambiguous else "exact")
+                    return _with_region_match(found, "ambiguous" if len(places) > 1 else "exact")
 
             if former_codes := await loaded(former):
-                in_use = await legal_dongs(_JIBUN_LEGAL_DONGS)
                 if in_use and _names_one_sgg(parts):
                     # 지금도 있는 법정동이다. 그곳에 이 번지가 없는 것이다.
                     return None

@@ -16,6 +16,13 @@ export const OPS_PATHS = {
   history: "/admin/ops/x/history"
 } as const;
 
+/** 상세와 부하 화면의 경로도 함께 넘겨야 해서 `OPS_PATHS`와 따로 둔다. */
+export const OPS_COLLECTION_LINKS = {
+  list: "/admin/ops/collections",
+  load: "/admin/ops/collections/load",
+  detail: (schedule: string) => `/admin/ops/collections/${encodeURIComponent(schedule)}`
+} as const;
+
 export function opsRequestHref(requestId: string): string | null {
   if (!isValidRequestId(requestId)) return null;
   return `${OPS_PATHS.logs}?request_id=${encodeURIComponent(requestId)}`;

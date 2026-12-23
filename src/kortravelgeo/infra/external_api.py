@@ -68,7 +68,7 @@ class ExternalGeocodeClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.settings = settings
-        #: 저장한 값을 읽지 못해 비워 둔 키 이름(``provider_keys.ProviderKeyStore.withheld``).
+        #: 저장한 값을 읽지 못해 비워 둔 키 이름(``provider_keys.effective_settings``).
         self.withheld: frozenset[str] = frozenset()
         self._http_client = http_client
         self._http_clients: dict[str, httpx.AsyncClient] = {}

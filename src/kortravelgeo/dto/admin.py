@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from kortravelcommon.geo_data_version import DATA_TOKEN_PATTERN
-from pydantic import Field, SecretStr
+from pydantic import Field
 
 from .common import FrozenModel
 
@@ -70,7 +70,6 @@ BackupProfile = Literal["serving-ready", "lean-serving", "forensic"]
 # expired by the janitor; ``scheduled`` marks cron-driven backups (respects keep_min).
 BackupRetentionClass = Literal["default", "scheduled", "pinned"]
 RestoreMode = Literal["new_database", "replace_current"]
-PublicApiKeyState = Literal["active", "revoked"]
 # T-265 (precursor to T-222): perf benchmark runs (T-138/T-141/T-146) registered as ops
 # artifacts so the Admin UI can surface them read-only. The benchmark sub-type lives in the
 # manifest ``kind`` field; the ops artifact_type is a single canonical value.
@@ -83,67 +82,6 @@ BenchmarkKind = Literal[
     "reverse_golden",
     "other",
 ]
-
-
-class PublicApiKeySummary(FrozenModel):
-    public_api_key_id: str
-    label: str | None = None
-    key_hint: str = Field(min_length=6, max_length=12)
-    state: PublicApiKeyState
-    created_at: datetime
-    created_by: str | None = None
-    revoked_at: datetime | None = None
-    revoked_by: str | None = None
-
-
-class PublicApiKeyCreateRequest(FrozenModel):
-    label: str | None = Field(default=None, min_length=1, max_length=80)
-
-
-class PublicApiKeyCreateResponse(FrozenModel):
-    key: str = Field(
-        min_length=32,
-        max_length=32,
-        pattern=r"^[0-9A-Za-z]{32}$",
-        description="생성 직후 한 번만 반환되는 VWorld 형식 공개 API 키",
-    )
-    item: PublicApiKeySummary
-
-
-class ProviderKeySecretStatus(FrozenModel):
-    configured: bool = False
-    hint: str | None = Field(default=None, max_length=4, description="끝 4자. 짧은 키면 없다")
-    error: Literal["SECRET_KEY_MISSING", "SECRET_DECRYPT_FAILED"] | None = Field(
-        default=None, description="저장한 값을 읽을 수 없는 까닭"
-    )
-
-
-class ProviderKeySetting(FrozenModel):
-    """외부 주소 서비스 API 키 하나의 상태. 값은 담지 않는다."""
-
-    key: str
-    label: str
-    env_var: str
-    source: Literal["db", "env", "none"] = Field(
-        description="지금 쓰는 값의 출처. 관리 화면에서 저장한 값(db)이 환경 변수(env)보다 먼저다"
-    )
-    status: ProviderKeySecretStatus
-    updated_at: datetime | None = None
-    updated_by: str | None = None
-
-
-class ProviderKeySettings(FrozenModel):
-    writable: bool = Field(description="false면 암호화 키가 없어 저장할 수 없다")
-    provider_keys: tuple[ProviderKeySetting, ...]
-
-
-class ProviderKeySettingsUpdate(FrozenModel):
-    provider_keys: dict[str, SecretStr | None] = Field(
-        default_factory=dict, description="저장할 값. 빈 값은 그대로 둔다"
-    )
-    clear_provider_keys: tuple[str, ...] = Field(
-        default=(), description="저장한 값을 지울 이름. 지우면 환경 변수 값을 쓴다"
-    )
 
 
 class TableStat(FrozenModel):

@@ -67,8 +67,8 @@ def stored_provider_keys(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """단위 시험의 DB에는 저장한 외부 API 키가 없다. 시험이 이 dict에 행을 넣어 바꾼다."""
     rows: dict[str, Any] = {}
 
-    async def load_rows(_engine: object) -> dict[str, Any]:
+    async def read(_keys: object) -> dict[str, Any]:
         return dict(rows)
 
-    monkeypatch.setattr("kortravelgeo.infra.provider_keys.load_rows", load_rows)
+    monkeypatch.setattr("kortravelcommon.provider_keys.AsyncProviderKeys._read", read)
     return rows

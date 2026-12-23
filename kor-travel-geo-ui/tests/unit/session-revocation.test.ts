@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSessionCookieValue,
-  hashAdminPasswordForEnv,
   revokeSessionCookieValue,
   verifySessionCookieValueNow
 } from "@/lib/auth";
@@ -20,10 +19,9 @@ import {
 
 const SESSION_SECRET = "0123456789abcdef0123456789abcdef";
 
-async function makeEnv() {
+function makeEnv() {
   return {
     KTG_UI_ADMIN_USERNAME: "admin",
-    KTG_UI_ADMIN_PASSWORD_HASH: await hashAdminPasswordForEnv("pw-for-tests"),
     KTG_UI_SESSION_SECRET: SESSION_SECRET
   };
 }
@@ -35,7 +33,7 @@ afterEach(() => {
 
 describe("세션 폐기(revocation) — Node 재검증 (#513)", () => {
   it("로그아웃한 쿠키는 Node 재검증에서 거부된다", async () => {
-    const env = await makeEnv();
+    const env = makeEnv();
     const source = new Headers({ "user-agent": "revocation-test" });
     const cookie = await createSessionCookieValue(source, env);
 
@@ -50,7 +48,7 @@ describe("세션 폐기(revocation) — Node 재검증 (#513)", () => {
   });
 
   it("한 세션을 폐기해도 다른 세션은 살아있다", async () => {
-    const env = await makeEnv();
+    const env = makeEnv();
     const source = new Headers({ "user-agent": "revocation-test" });
     const first = await createSessionCookieValue(source, env);
     const second = await createSessionCookieValue(source, env);

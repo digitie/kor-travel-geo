@@ -1350,7 +1350,8 @@ def to_process_safe_libpq_dsn(dsn: str) -> tuple[str, dict[str, str]]:
     url = make_url(dsn)
     if url.drivername.startswith("postgresql+"):
         url = url.set(drivername="postgresql")
-    env: dict[str, str] = {}
+    # DB 접속 목록에서 백업·복원을 API와 구분한다. 병렬 작업의 접속에도 모두 붙는다.
+    env = {"PGAPPNAME": "geo-backup"}
     if url.password:
         env["PGPASSWORD"] = url.password
         url = URL.create(

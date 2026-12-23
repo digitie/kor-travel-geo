@@ -362,7 +362,7 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
   철회, D2). 이 셋이 닫히면 상태 `accepted`(T-326b PR에서 한 줄). 추천안 수용이면 변경 0인 것 4건: §14-19 Track 1 전량 재계획
   수용(ADR-069 구현 뒤의 동작); §14-4 odroid plane 공개 host 이름; §14-7 geo 백업 off; §14-6 빌드 경로(odroid 현지 — D7 추천안 —
   vs 레지스트리) + Dagster base digest 처리(index 확인이 기대 결과; amd64일 때만 재핀 vs 태그 완화, D7) — 달리 결정되면 amendment.
-- (open) T-326a — odroid envelope 실측(D9) + n150 geo cs·PG anon 실측(D6·§14-14 입력) + 플립 전 현재 값 기록 1회(D2: active
+- (closed 2026-12-24, 소유자 결정: 부하 측정 대신 #728 배포 전후 24시간 응답 시간 비교로 갈음) T-326a — odroid envelope 실측(D9) + n150 geo cs·PG anon 실측(D6·§14-14 입력) + 플립 전 현재 값 기록 1회(D2: active
   키 수·Map 키 200/401, journal에) + base digest index 확인(D7) + T-055·T-108 정정(이번 PR에서 완료).
 - (open) T-326b — 빈 호스트 풀로드 실행(D3; 순서는 §11.2 8a 플립 PR·n150 geo cs stop·odroid 재설치 **뒤**의 8b) + standalone
   `mv_refresh` 1회 실측 → 상한 결정·코드(D4: `recovery.py:15` 또는 `policy_for_job` 매핑 `:21-27` +

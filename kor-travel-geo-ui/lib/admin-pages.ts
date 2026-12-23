@@ -1,5 +1,5 @@
-import { opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
-import { OPS_PATHS } from "@/lib/ops/links";
+import { OPS_COLLECTIONS_LABEL, opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
+import { OPS_COLLECTION_LINKS, OPS_PATHS } from "@/lib/ops/links";
 
 /**
  * Admin 페이지 계약 상수 — 경로/제목(h1·네비 라벨)/짧은 설명의 단일 소스.
@@ -17,6 +17,7 @@ export type AdminPageKey =
   | "opsDagster"
   | "opsFailures"
   | "opsSchedules"
+  | "opsCollections"
   | "opsResources"
   | "opsDatasets"
   | "opsCalls"
@@ -99,6 +100,12 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     path: OPS_PATHS.schedules,
     title: opsNavLabel("schedules"),
     description: "켜기·끄기 · 코드 기본값과 다른 상태 · tick 지연"
+  },
+  opsCollections: {
+    key: "opsCollections",
+    path: OPS_COLLECTION_LINKS.list,
+    title: OPS_COLLECTIONS_LABEL,
+    description: "백업·정리 일정의 다음 실행 · 겹침 · 부하"
   },
   opsResources: {
     key: "opsResources",
@@ -183,6 +190,7 @@ const opsGroups = opsMenuGroups({
   extensionsLabel: GEO_EXTENSIONS_LABEL,
   capabilities: ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"],
   routes: OPS_PATHS,
+  collections: OPS_COLLECTION_LINKS.list,
   extensions: extensions.map(id => {
     const page = ADMIN_PAGES[id];
     return { id, label: page.navLabel ?? page.title, href: page.path };

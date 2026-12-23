@@ -15,9 +15,17 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 import httpx
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse, ORJSONResponse, StreamingResponse
 from kortravelcommon.admin_checks import CheckRegistry
+from kortravelcommon.external_keys.api import (
+    PublicApiKeyIssue,
+    PublicApiKeyIssued,
+    PublicApiKeyItem,
+    PublicApiKeyUpdate,
+    PublicApiKeyUsageItem,
+)
+from kortravelcommon.provider_keys.api import ProviderKeySettings, ProviderKeyUpdate
 
 from kortravelgeo.api._cancel import cancel_load_job_converged
 from kortravelgeo.api._dagster_client import (
@@ -93,11 +101,6 @@ from kortravelgeo.dto.admin import (
     NormalizeResponse,
     OpsArtifact,
     PgStatStatementSnapshot,
-    ProviderKeySettings,
-    ProviderKeySettingsUpdate,
-    PublicApiKeyCreateRequest,
-    PublicApiKeyCreateResponse,
-    PublicApiKeySummary,
     RestoreCreateRequest,
     RestoreDryRunResult,
     RestoreHotSwapExecuteRequest,
@@ -409,81 +412,77 @@ async def get_provider_key_settings(
     response_model_exclude_none=True,
 )
 async def update_provider_key_settings(
-    req: ProviderKeySettingsUpdate,
+    req: ProviderKeyUpdate,
     request: Request,
     ctx: RequestContext = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN)),
     client: AsyncAddressClient = Depends(get_client),
 ) -> ProviderKeySettings:
     """외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
 
-    암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+    빈 값은 그대로 두고 ``null``은 저장한 값을 지운다. 암호화 키가 없으면 저장은 503
+    ``SECRET_KEY_MISSING``이다. 지우기는 된다.
     """
     return await client.update_provider_keys(
         req, actor=ctx.actor, audit=_audit_request(request)
     )
 
 
-@router.get(
-    "/public-api-keys",
-    response_model=list[PublicApiKeySummary],
-    response_model_exclude_none=True,
-)
+@router.get("/public-api-keys", response_model=list[PublicApiKeyItem])
 async def list_public_api_keys(
     limit: int = Query(default=100, ge=1, le=500),
     _ctx: RequestContext = _PUBLIC_API_KEY_VIEWER,
     client: AsyncAddressClient = Depends(get_client),
-) -> list[PublicApiKeySummary]:
+) -> list[PublicApiKeyItem]:
     return await client.list_public_api_keys(limit=limit)
 
 
-@router.post(
-    "/public-api-keys",
-    response_model=PublicApiKeyCreateResponse,
-    response_model_exclude_none=True,
-)
-async def create_public_api_key(
-    req: PublicApiKeyCreateRequest,
+@router.post("/public-api-keys", response_model=PublicApiKeyIssued)
+async def issue_public_api_key(
+    req: PublicApiKeyIssue,
+    request: Request,
+    response: Response,
+    ctx: RequestContext = _PUBLIC_API_KEY_MANAGER,
+    client: AsyncAddressClient = Depends(get_client),
+) -> PublicApiKeyIssued:
+    """키를 발급한다. 원문은 이 응답에만 있다. 한도의 ``null``은 제한 없음이다."""
+    response.headers["Cache-Control"] = "no-store"
+    return await client.issue_public_api_key(req, actor=ctx.actor, audit=_audit_request(request))
+
+
+@router.patch("/public-api-keys/{key_id}", response_model=PublicApiKeyItem)
+async def update_public_api_key(
+    key_id: str,
+    req: PublicApiKeyUpdate,
     request: Request,
     ctx: RequestContext = _PUBLIC_API_KEY_MANAGER,
     client: AsyncAddressClient = Depends(get_client),
-) -> PublicApiKeyCreateResponse:
-    result = await client.create_public_api_key(label=req.label, created_by=ctx.actor)
-    await client.record_audit_event(
-        action="public_api_key.create",
-        actor_type="ui",
-        actor_id=ctx.actor,
-        outcome="succeeded",
-        payload={"label": req.label, "key_hint": result.item.key_hint},
-        resource_type="public_api_key",
-        resource_id=result.item.public_api_key_id,
-        **_audit_request(request),
+) -> PublicApiKeyItem:
+    """한도, 만료일, 허용 사이트 가운데 보낸 것만 바꾼다. 폐기했거나 만료된 키는 409다."""
+    return await client.update_public_api_key(
+        key_id, req, actor=ctx.actor, audit=_audit_request(request)
     )
-    return result
 
 
-@router.delete(
-    "/public-api-keys/{public_api_key_id}",
-    response_model=PublicApiKeySummary,
-    response_model_exclude_none=True,
-)
+@router.delete("/public-api-keys/{key_id}", response_model=PublicApiKeyItem)
 async def revoke_public_api_key(
-    public_api_key_id: str,
+    key_id: str,
     request: Request,
     ctx: RequestContext = _PUBLIC_API_KEY_MANAGER,
     client: AsyncAddressClient = Depends(get_client),
-) -> PublicApiKeySummary:
-    result = await client.revoke_public_api_key(public_api_key_id, revoked_by=ctx.actor)
-    await client.record_audit_event(
-        action="public_api_key.revoke",
-        actor_type="ui",
-        actor_id=ctx.actor,
-        outcome="succeeded",
-        payload={"key_hint": result.key_hint},
-        resource_type="public_api_key",
-        resource_id=result.public_api_key_id,
-        **_audit_request(request),
+) -> PublicApiKeyItem:
+    return await client.revoke_public_api_key(
+        key_id, actor=ctx.actor, audit=_audit_request(request)
     )
-    return result
+
+
+@router.get("/public-api-keys/{key_id}/usage", response_model=list[PublicApiKeyUsageItem])
+async def get_public_api_key_usage(
+    key_id: str,
+    _ctx: RequestContext = _PUBLIC_API_KEY_VIEWER,
+    client: AsyncAddressClient = Depends(get_client),
+) -> list[PublicApiKeyUsageItem]:
+    """한국 날짜로 30일 치. 날짜와 경로마다 한 줄이다."""
+    return await client.public_api_key_usage(key_id)
 
 
 @router.post(

@@ -24,9 +24,10 @@
 브라우저와 VWorld 호환 클라이언트는 query parameter `key`, 서버 간 호출은
 `X-KTG-API-Key` header를 사용한다. 두 위치를 함께 보내면 값이 정확히 같아야 하며, 다르면
 요청을 거부한다. 이 header는 public endpoint 인증에만 쓰이고 Admin API 역할을 부여하지 않는다.
-Admin UI `/admin/settings`에서 랜덤 key를 생성하면 DB에는 SHA-256 hash만 저장되고 plaintext
-key는 생성 직후 한 번만 반환된다. 활성 DB key가 하나 이상 있으면 DB key만 유효하다. 아직 UI에서
-생성한 활성 DB key가 없으면 `KTG_VWORLD_API_KEY`가 기본 key로 쓰인다. Admin API와 같은 trusted
+관리 화면 `/admin/settings`에서 발급하면 DB에는 SHA-256만 저장되고 원문은 발급 직후 한 번만
+반환된다. 폐기하지 않은 DB key가 하나라도 있으면 DB key만 유효하고, 없으면 `KTG_VWORLD_API_KEY`가 기본 key로
+쓰인다. API는 key 목록을 메모리에 두고 5초마다 다시 읽으므로 주소 조회마다 DB에 묻지 않는다. 한도, 허용 사이트,
+만료는 [API key](../api-reference/operators/api-keys.md#공개-rest-api-key)에 있다. Admin API와 같은 trusted
 proxy identity가 확인된 요청은 로컬 운영 UI 호출로 보고 공개 API key 검증을 우회한다.
 
 ## vworld OpenAPI

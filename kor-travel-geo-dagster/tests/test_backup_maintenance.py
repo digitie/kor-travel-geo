@@ -78,6 +78,10 @@ class _FakeClient:
         self.calls["janitor"] = {"dry_run": dry_run, "keep_min_count": keep_min_count}
         return self._janitor
 
+    async def purge_collection_loads(self):
+        self.calls["purge"] = True
+        return 0
+
 
 def _verify_result(ok: bool):
     return SimpleNamespace(

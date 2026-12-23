@@ -1,56 +1,44 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 
-const { requestHasValidSession } = vi.hoisted(() => ({
-  requestHasValidSession: vi.fn().mockResolvedValue(false)
-}));
-
-vi.mock("@/lib/auth", () => ({
-  requestHasValidSession,
-  sanitizeLocalPath: (value: string | null) => value ?? "/admin"
-}));
-
+import { SESSION_COOKIE_NAME, createSessionCookieValue } from "@/lib/auth";
+import { PATHNAME_HEADER } from "@/lib/session-headers";
 import { config, proxy } from "@/proxy";
 
-function makeRequest(pathname: string, search = ""): NextRequest {
-  return {
-    nextUrl: { pathname, search, searchParams: new URLSearchParams(search) },
-    url: `http://ui.test${pathname}${search}`,
-    headers: new Headers()
-  } as unknown as NextRequest;
+function makeRequest(path: string, init: { method?: string; headers?: Record<string, string> } = {}): NextRequest {
+  return new NextRequest(`http://ui.test${path}`, init);
 }
+
+async function signedIn(): Promise<Record<string, string>> {
+  return { cookie: `${SESSION_COOKIE_NAME}=${await createSessionCookieValue()}` };
+}
+
+beforeEach(() => vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef0123456789abcdef"));
+afterEach(() => vi.unstubAllEnvs());
 
 const matches = (path: string) =>
   unstable_doesMiddlewareMatch({ config, url: `http://ui.test${path}` });
 
 describe("Next request auth gate", () => {
   it("Prometheus aggregate scrape path is public without opening Web Vitals ingestion", async () => {
-    requestHasValidSession.mockClear();
-
-    const response = await proxy(makeRequest("/api/metrics", "?scrape=1"));
+    const response = await proxy(makeRequest("/api/metrics?scrape=1"));
 
     expect(response.status).toBe(200);
-    expect(requestHasValidSession).not.toHaveBeenCalled();
   });
 
   it("keeps nested metrics paths behind the session gate", async () => {
-    requestHasValidSession.mockClear();
-
     const response = await proxy(makeRequest("/api/metrics/web-vitals"));
 
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(requestHasValidSession).toHaveBeenCalledOnce();
   });
 
   it("keeps the admin roles issue report path behind the session gate", async () => {
-    requestHasValidSession.mockClear();
-
     const response = await proxy(makeRequest("/api/metrics/admin-roles-issues"));
 
     expect(response.status).toBe(401);
-    expect(requestHasValidSession).toHaveBeenCalledOnce();
   });
 
   it("requires a session for API and page paths", async () => {
@@ -64,6 +52,22 @@ describe("Next request auth gate", () => {
       expect(matches(page)).toBe(true);
       expect((await proxy(makeRequest(page))).status).toBe(307);
     }
+  });
+
+  it("sends a page without a session to the login page and back", async () => {
+    const response = await proxy(makeRequest("/admin/ops?tab=runs"));
+    expect(response.headers.get("location")).toBe("http://ui.test/login?next=%2Fadmin%2Fops%3Ftab%3Druns");
+  });
+
+  it("passes the requested path down once the session is valid", async () => {
+    const response = await proxy(makeRequest("/admin/ops?tab=runs", { headers: await signedIn() }));
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)).toBe("/admin/ops?tab=runs");
+  });
+
+  it("refuses a state change from another site even with a session", async () => {
+    const headers = { ...(await signedIn()), origin: "https://other.example" };
+    expect((await proxy(makeRequest("/api/proxy/v1/admin/settings", { method: "PATCH", headers }))).status).toBe(403);
   });
 
   it("skips only the fixed public asset paths", () => {

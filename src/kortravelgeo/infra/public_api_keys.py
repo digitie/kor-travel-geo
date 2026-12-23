@@ -1,156 +1,159 @@
-"""Public API key persistence."""
+"""외부에 발급하는 공개 API 키.
+
+표, 확인, 한도, 사용량은 공용(``kortravelcommon.external_keys``)이 맡는다.
+"""
 
 from __future__ import annotations
 
-import hmac
-from collections.abc import Sequence
-from typing import Any, cast
-from uuid import UUID, uuid4
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
+from typing import Any
 
-from kortravelcommon.public_api_keys import (
-    generate_public_api_key as generate_public_api_key,
+from kortravelcommon.external_keys.api import (
+    PublicApiKeyIssue,
+    PublicApiKeyIssued,
+    PublicApiKeyItem,
+    PublicApiKeyUpdate,
+    PublicApiKeyUsageItem,
+    issued_item,
+    key_item,
+    usage_items,
 )
-from kortravelcommon.public_api_keys import (
-    hash_public_api_key as hash_public_api_key,
+from kortravelcommon.external_keys.runtime import PublicApiKeys
+from kortravelcommon.external_keys.store import (
+    KST,
+    PublicApiKeyNotEditable,
+    issue_public_api_key,
+    list_public_api_keys,
+    public_api_key_tables,
+    public_api_key_usage,
+    purge_public_api_key_usage,
+    revoke_public_api_key,
+    update_public_api_key,
 )
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from kortravelcommon.public_api_keys import hash_public_api_key
+from sqlalchemy import MetaData
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from kortravelgeo.dto.admin import (
-    PublicApiKeyCreateResponse,
-    PublicApiKeyState,
-    PublicApiKeySummary,
-)
-from kortravelgeo.exceptions import InvalidInputError, NotFoundError
+from kortravelgeo.exceptions import ConflictError, InvalidInputError, NotFoundError
+from kortravelgeo.infra.admin_repo import AdminRepository
+from kortravelgeo.settings import Settings
 
-PUBLIC_API_KEY_QUERY_PARAM = "key"
-
-_PUBLIC_API_KEY_SELECT = """
-SELECT public_api_key_id::text AS public_api_key_id,
-       label, key_hint, state, created_at, created_by, revoked_at, revoked_by
-  FROM ops.public_api_keys
-"""
+PUBLIC_API_KEY_TABLES = public_api_key_tables(MetaData(), schema="ops")
+#: 화면이 보이는 사용량 기간과 남겨 두는 기간(일, 한국 날짜).
+USAGE_SHOWN_DAYS = 30
+USAGE_KEPT_DAYS = 90
+_AUDITED = {"label", "key_hint", "scopes", "expires_at", "per_minute", "per_day", "sites"}
 
 
-def public_api_key_matches(api_key: str, key_hashes: frozenset[str]) -> bool:
-    key_hash = hash_public_api_key(api_key)
-    return any(hmac.compare_digest(key_hash, stored_hash) for stored_hash in key_hashes)
+def make_public_api_keys(engine: AsyncEngine, settings: Settings) -> PublicApiKeys:
+    """사용 중인 키가 하나도 없으면 환경 변수의 VWorld 키를 받는다.
+
+    관리 화면에서 저장한 VWorld 키는 받지 않는다.
+    """
+    default = settings.vworld_api_key.get_secret_value().strip() if settings.vworld_api_key else ""
+    return PublicApiKeys(
+        engine,
+        PUBLIC_API_KEY_TABLES,
+        fallback_sha256=[hash_public_api_key(default)] if default else [],
+    )
 
 
 class PublicApiKeyRepository:
+    """관리 API의 발급·바꾸기·폐기. 감사 기록과 같은 트랜잭션에서 쓴다."""
+
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
 
-    async def list_keys(self, *, limit: int = 100) -> list[PublicApiKeySummary]:
+    async def list_keys(self, *, limit: int = 100) -> list[PublicApiKeyItem]:
         async with self.engine.connect() as conn:
-            rows = (
-                await conn.execute(
-                    text(_PUBLIC_API_KEY_SELECT + " ORDER BY created_at DESC LIMIT :limit"),
-                    {"limit": limit},
-                )
-            ).mappings().all()
-        return [_map_public_api_key(row) for row in rows]
+            rows = await list_public_api_keys(conn, PUBLIC_API_KEY_TABLES, limit=limit)
+        return [key_item(row) for row in rows]
 
-    async def active_key_hashes(self) -> frozenset[str]:
+    async def usage(self, key_id: str) -> list[PublicApiKeyUsageItem]:
         async with self.engine.connect() as conn:
-            rows: Sequence[str] = (
-                await conn.execute(
-                    text(
-                        """
-SELECT key_hash
-  FROM ops.public_api_keys
- WHERE state = 'active'
-"""
-                    )
-                )
-            ).scalars().all()
-        return frozenset(str(row) for row in rows)
+            rows = await public_api_key_usage(
+                conn, PUBLIC_API_KEY_TABLES, since=_days_ago(USAGE_SHOWN_DAYS - 1), key_id=key_id
+            )
+        return usage_items(rows)
 
-    async def create_key(
-        self,
-        *,
-        label: str | None,
-        created_by: str | None,
-    ) -> PublicApiKeyCreateResponse:
-        normalized_label = label.strip() if label is not None else None
-        if normalized_label == "":
-            normalized_label = None
-        api_key = generate_public_api_key()
-        item_id = str(uuid4())
-        params = {
-            "public_api_key_id": item_id,
-            "key_hash": hash_public_api_key(api_key),
-            "key_hint": api_key[-6:],
-            "label": normalized_label,
-            "created_by": created_by,
-        }
+    async def purge_usage(self) -> int:
         async with self.engine.begin() as conn:
-            row = (
-                await conn.execute(
-                    text(
-                        """
-INSERT INTO ops.public_api_keys
-  (public_api_key_id, key_hash, key_hint, label, created_by)
-VALUES
-  (:public_api_key_id, :key_hash, :key_hint, :label, :created_by)
-RETURNING public_api_key_id::text AS public_api_key_id,
-          label, key_hint, state, created_at, created_by, revoked_at, revoked_by
-"""
-                    ),
-                    params,
-                )
-            ).mappings().one()
-        return PublicApiKeyCreateResponse(key=api_key, item=_map_public_api_key(row))
+            return await purge_public_api_key_usage(
+                conn, PUBLIC_API_KEY_TABLES, before=_days_ago(USAGE_KEPT_DAYS)
+            )
 
-    async def revoke_key(
-        self,
-        public_api_key_id: str,
-        *,
-        revoked_by: str | None,
-    ) -> PublicApiKeySummary:
-        # The id flows into a UUID column; reject a malformed id as a clean 404 instead of
-        # letting Postgres raise 'invalid input syntax for type uuid' (a DBAPIError → 500).
-        try:
-            UUID(public_api_key_id)
-        except ValueError as exc:
-            raise NotFoundError(
-                f"active public API key not found: {public_api_key_id}"
-            ) from exc
+    async def issue(
+        self, req: PublicApiKeyIssue, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyIssued:
         async with self.engine.begin() as conn:
-            row = (
-                await conn.execute(
-                    text(
-                        """
-UPDATE ops.public_api_keys
-   SET state = 'revoked',
-       revoked_at = now(),
-       revoked_by = :revoked_by
- WHERE public_api_key_id = :public_api_key_id
-   AND state = 'active'
-RETURNING public_api_key_id::text AS public_api_key_id,
-          label, key_hint, state, created_at, created_by, revoked_at, revoked_by
-"""
-                    ),
-                    {"public_api_key_id": public_api_key_id, "revoked_by": revoked_by},
+            try:
+                issued = await issue_public_api_key(
+                    conn, PUBLIC_API_KEY_TABLES, created_by=actor, **req.model_dump()
                 )
-            ).mappings().first()
-        if row is None:
-            raise NotFoundError(f"active public API key not found: {public_api_key_id}")
-        return _map_public_api_key(row)
+            except ValueError as exc:
+                raise InvalidInputError(str(exc)) from None
+            result = issued_item(issued)
+            detail = result.item.model_dump(mode="json", include=_AUDITED)
+            await self._audit(conn, "create", result.item.id, detail, actor, audit)
+        return result
+
+    async def update(
+        self, key_id: str, req: PublicApiKeyUpdate, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyItem:
+        async with self.engine.begin() as conn:
+            try:
+                change = await update_public_api_key(
+                    conn, PUBLIC_API_KEY_TABLES, key_id, req.changes
+                )
+            except PublicApiKeyNotEditable as exc:
+                raise ConflictError(str(exc)) from None
+            except ValueError as exc:
+                raise InvalidInputError(str(exc)) from None
+            if change is None:
+                raise _not_found()
+            detail = {"key_hint": change.after.key_hint, "changed": change.changed}
+            await self._audit(conn, "update", change.after.id, detail, actor, audit)
+        return key_item(change.after)
+
+    async def revoke(
+        self, key_id: str, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyItem:
+        async with self.engine.begin() as conn:
+            record = await revoke_public_api_key(
+                conn, PUBLIC_API_KEY_TABLES, key_id, revoked_by=actor
+            )
+            if record is None:
+                raise _not_found()
+            detail = {"key_hint": record.key_hint}
+            await self._audit(conn, "revoke", record.id, detail, actor, audit)
+        return key_item(record)
+
+    async def _audit(
+        self,
+        conn: AsyncConnection,
+        action: str,
+        key_id: str,
+        payload: dict[str, Any],
+        actor: str | None,
+        audit: Mapping[str, Any],
+    ) -> None:
+        await AdminRepository(self.engine).record_audit_event(
+            action=f"public_api_key.{action}",
+            actor_type="ui",
+            actor_id=actor,
+            outcome="succeeded",
+            payload=payload,
+            resource_type="public_api_key",
+            resource_id=key_id,
+            conn=conn,
+            **audit,
+        )
 
 
-def _map_public_api_key(row: Any) -> PublicApiKeySummary:
-    data = dict(row)
-    state_value = str(data["state"])
-    if state_value not in {"active", "revoked"}:
-        raise InvalidInputError(f"invalid public API key state: {state_value}")
-    return PublicApiKeySummary(
-        public_api_key_id=str(data["public_api_key_id"]),
-        label=str(data["label"]) if data.get("label") is not None else None,
-        key_hint=str(data["key_hint"]),
-        state=cast("PublicApiKeyState", state_value),
-        created_at=data["created_at"],
-        created_by=str(data["created_by"]) if data.get("created_by") is not None else None,
-        revoked_at=data.get("revoked_at"),
-        revoked_by=str(data["revoked_by"]) if data.get("revoked_by") is not None else None,
-    )
+def _days_ago(days: int) -> date:
+    return datetime.now(KST).date() - timedelta(days=days)
+
+
+def _not_found() -> NotFoundError:
+    return NotFoundError("사용 중인 공개 API 키를 찾지 못했습니다.")

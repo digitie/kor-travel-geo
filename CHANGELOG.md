@@ -1,3 +1,17 @@
+## 2026-12-23 — 수집 일정 화면
+
+관리 화면에 수집 일정 화면을 더했다. 백업, 복원 연습, 오래된 백업 정리의 다음 실행과 최근 실행, 같은 서버의 다른 앱과 겹치는 시간, 실행마다 쓴 CPU와 메모리를 본다. 주기는 바꾸지 못한다. API는 `GET /v1/ops/collections`와 그 아래 경로다.
+기존 DB에는 Alembic `0044_collection_screen`을 적용한다. 운영 콘솔이 별도 DB 역할을 쓰면 권한도 함께 준다. API와 관리 화면은 함께 바꾼다. 되돌릴 때는 이미지보다 DB를 먼저 `0041_provider_keys`까지 내린다([순서](docs/runbooks/stored-credentials.md#되돌리기)).
+DB 접속에 이름을 붙여 API, Dagster, 백업을 구분한다. 이름은 [구조 문서](docs/architecture/architecture.md)에 있다.
+관리자 비밀번호를 바꾸면 다른 기기의 로그인이 끝난다. 바꾼 기기는 새 로그인으로 이어진다.
+API 로그에서 키와 함께 찾은 주소, 좌표, 건물 관리 번호도 가린다. 구역 코드와 종류 같은 나머지 인자는 남긴다. Dagster 응답은 10초까지 기다린다.
+
+## 2026-12-23 — 공개 API 키의 한도와 사용량
+
+관리 화면의 설정에서 공개 API 키마다 분·하루 호출 한도, 허용 사이트, 만료를 정하고 날짜와 경로별 호출 수를 본다. 이미 발급한 키는 그대로 통한다. 새 키는 사이트를 적지 않으면 `X-KTG-API-Key` header로만 받는다. 한도를 넘으면 429와 `Retry-After`를 준다. 주소 조회마다 키를 DB에서 찾지 않는다.
+`/v1/admin/public-api-keys`의 응답이 바뀐다: `public_api_key_id` → `id`, `state` → `status`, 발급 응답의 `key` → `api_key`. 발급할 때 이름과 두 한도(`null`이면 제한 없음)를 꼭 보낸다. 뜻과 오류는 [API key](docs/api-reference/operators/api-keys.md#공개-rest-api-key)에 있다.
+기존 DB에는 Alembic `0043_public_api_key_limits`를 적용한다. 0042까지 내리려면 한도, 허용 사이트, 만료가 있는 키를 먼저 폐기한다. 옛 이미지가 그 키를 제한 없이 받기 때문이며, 남아 있으면 내리기가 멈춘다.
+
 ## 2026-12-23 — 외부 API 키를 관리 화면에서 저장
 
 VWorld·juso·우체국 키를 관리 화면의 설정에서 저장하고 바꾸고 지운다. 암호화해 저장하며 다시 보여 주지 않는다. 저장한 키가 환경 변수보다 먼저이고, 바꾼 키는 30초 안에 적용된다. 저장하지 않으면 전과 같다. RustFS 비밀 키도 같은 방식으로 저장한다. API는 `GET·PATCH /v1/admin/settings`다.

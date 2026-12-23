@@ -55,6 +55,7 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
   opsDagster: Workflow,
   opsFailures: BellRing,
   opsSchedules: CalendarClock,
+  opsCollections: CalendarClock,
   opsDatasets: Hourglass,
   opsResources: Cpu,
   opsCalls: ArrowRightLeft,

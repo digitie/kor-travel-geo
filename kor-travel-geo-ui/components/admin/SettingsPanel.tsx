@@ -5,19 +5,16 @@ import {
   AuthEventSection,
   SettingsBoundary,
   useSettingsQuery,
-  PublicApiKeyPanel,
   SecretField,
   SettingsSection,
   SettingsWorkspace,
   type AuthEventRow,
-  type PublicApiKeyCreateInput,
-  type PublicApiKeyRow,
   type SettingsNotice
 } from "@kor-travel/ui/settings";
 import { Eye, EyeOff, RotateCcw, Save } from "lucide-react";
-import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, Fragment, useEffect, useState } from "react";
+import { ExternalKeysSection } from "@/components/admin/ExternalKeysSection";
 import { ProviderKeysSection } from "@/components/admin/ProviderKeysSection";
-import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { RetentionDaysField } from "@kor-travel/ui/storage";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
@@ -27,23 +24,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAdminRuntime } from "@/lib/admin-runtime";
 import {
   AuditEvent,
   RustfsConnectionCheck,
   RustfsStorageConfig,
   RustfsStorageConfigPatch,
-  PublicApiKeyCreateResponse,
-  PublicApiKeySummary,
-  clearPublicApiKeyForRequestsByHint,
-  deleteJson,
   getErrorMessage,
   patchJson,
   postJson,
-  requestJson,
-  savePublicApiKeyForRequests
+  requestJson
 } from "@/lib/api";
-import { sessionHasAnyRole } from "@/lib/roles";
 import { httpUrlSchema, s3BucketSchema } from "@/lib/schemas";
 import { toast } from "@/lib/toast";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -55,14 +45,10 @@ const sourceLabels = {
   loading: "확인 중"
 };
 
-/** 공개 API 키 생성·폐기 API(`_PUBLIC_API_KEY_MANAGER`)가 받는 역할. 확인창 대신 구역 설명에 안내한다. */
-const PUBLIC_API_KEY_MANAGER_ROLES = ["source_file_manager", "destructive_admin"];
-/** 공개 API 키 라벨 최대 길이(백엔드 `PublicApiKeyCreateRequest.label` max_length). */
-const PUBLIC_API_KEY_LABEL_MAX_LENGTH = 80;
 const RUSTFS_FORM_ID = "rustfs-config-form";
 
 /**
- * 관리 화면 "설정". 공개 API 키·로그인 기록·RustFS 비밀값은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓰고,
+ * 관리 화면 "설정". 로그인 기록·RustFS 비밀값은 공용 설정 구역(`@kor-travel/ui/settings`)을 쓰고,
  * 저장·전송은 이 파일의 어댑터가 맡는다. VWorld 지도 키는 서버에 저장하지 않는 현재 탭 전용 값이라
  * Geo 고유 폼을 `SettingsSection` 안에 둔다.
  */
@@ -215,7 +201,7 @@ export function SettingsPanel() {
           )}
         </SettingsSection>
       ),
-      credentials: <PublicApiKeysSection />
+      credentials: <ExternalKeysSection />
     }} />
   );
 }
@@ -230,130 +216,6 @@ type RustfsDraft = {
   accessKey: string;
   secretKey: string;
 };
-
-function toPublicApiKeyRow(item: PublicApiKeySummary): PublicApiKeyRow {
-  return {
-    id: item.public_api_key_id,
-    label: item.label,
-    keyHint: item.key_hint,
-    state: item.state,
-    createdAt: item.created_at,
-    revokedAt: item.revoked_at
-  };
-}
-
-/**
- * 공개 API 키 어댑터. 발급한 키는 이 브라우저의 API 요청 키로 바로 적용하고, 폐기한 키는 요청 키에서 뺀다.
- * 화면에 원문이 떠 있는 키를 폐기하면(issue #515) 패널을 다시 만들어 원문을 지운다 — 공용 패널은 원문을
- * 외부에서 지울 수단이 없어 폐기 결과 안내는 이 구역이 대신 보인다.
- */
-function PublicApiKeysSection() {
-  const { sessionRoles } = useAdminRuntime();
-  // 세션 역할을 모르거나 형식이 틀리면 쓰기를 잠근다(AC-17 fail-closed). 권한 판정은 API가 한다.
-  const canEdit = sessionHasAnyRole(sessionRoles, PUBLIC_API_KEY_MANAGER_ROLES);
-  const [keys, setKeys] = useState<PublicApiKeySummary[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [panelGeneration, setPanelGeneration] = useState(0);
-  const [revokedShownKey, setRevokedShownKey] = useState(false);
-  /** 패널이 지금 원문을 보여 주는 키의 id. 폐기 대상과 id로 정확히 맞춘다. */
-  const shownKeyId = useRef<string | null>(null);
-  const revokedNoticeRef = useRef<HTMLParagraphElement>(null);
-
-  // 패널을 다시 만들면 폐기 버튼과 확인창이 사라지므로 결과 안내로 포커스를 옮긴다(body로 빠지지 않게).
-  // 확인창이 닫히며 포커스를 되돌리는 시점과 겹쳐도 한 번 더 바로잡는다.
-  useEffect(() => {
-    if (!revokedShownKey) return undefined;
-    const focus = () => revokedNoticeRef.current?.focus();
-    focus();
-    const timer = setTimeout(() => {
-      if (!document.activeElement || document.activeElement === document.body) focus();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [revokedShownKey]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setKeys(await requestJson<PublicApiKeySummary[]>("/admin/public-api-keys"));
-    } catch (loadError) {
-      setError(getErrorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function create({ label }: PublicApiKeyCreateInput) {
-    const result = await postJson<PublicApiKeyCreateResponse>("/admin/public-api-keys", {
-      label: label || null
-    });
-    savePublicApiKeyForRequests(result.key);
-    shownKeyId.current = result.item.public_api_key_id;
-    setRevokedShownKey(false);
-    setKeys((current) => [result.item, ...(current ?? [])]);
-    return { key: result.key };
-  }
-
-  async function revoke(publicApiKeyId: string) {
-    setRevokedShownKey(false);
-    const result = await deleteJson<PublicApiKeySummary>(`/admin/public-api-keys/${publicApiKeyId}`);
-    clearPublicApiKeyForRequestsByHint(result.key_hint);
-    setKeys((current) =>
-      (current ?? []).map((item) =>
-        item.public_api_key_id === result.public_api_key_id ? result : item
-      )
-    );
-    if (shownKeyId.current === result.public_api_key_id) {
-      shownKeyId.current = null;
-      setRevokedShownKey(true);
-      setPanelGeneration((generation) => generation + 1);
-    }
-  }
-
-  return (
-    <div className="grid min-w-0 gap-2">
-      <PublicApiKeyPanel
-        key={panelGeneration}
-        canEdit={canEdit}
-        description={
-          <>
-            <span>
-              키는 생성 직후 한 번만 표시되며, 새로 만든 키는 이 브라우저의 API 요청 키로 바로 적용됩니다. 폐기한
-              키는 즉시 거부되며 되돌릴 수 없습니다. DB에 활성 공개 API 키가 없으면 백엔드 환경변수{" "}
-              <code>KTG_VWORLD_API_KEY</code>가 기본 키로 사용됩니다. 위에서
-              저장한 VWorld 키는 기본 키로 쓰지 않습니다.
-            </span>
-            <RoleRequirementNote roles={PUBLIC_API_KEY_MANAGER_ROLES} note="키 생성·폐기" />
-          </>
-        }
-        error={error}
-        keys={keys?.map(toPublicApiKeyRow) ?? null}
-        labelMaxLength={PUBLIC_API_KEY_LABEL_MAX_LENGTH}
-        loading={loading}
-        onCreate={create}
-        onRetry={() => void load()}
-        onRevoke={revoke}
-      />
-      {revokedShownKey ? (
-        <p
-          ref={revokedNoticeRef}
-          role="status"
-          tabIndex={-1}
-          data-slot="settings-notice"
-          data-tone="success"
-          className="text-xs text-kt-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kt-focus"
-        >
-          공개 API 키를 폐기했습니다.
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 function loginEventToRow(event: AuditEvent): AuthEventRow {
   const payload = event.payload_redacted ?? {};

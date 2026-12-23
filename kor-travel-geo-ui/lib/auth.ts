@@ -1,26 +1,24 @@
-// 관리 UI 인증 경계. 세션 쿠키 발급·검증·폐기는 @kor-travel/ui/admin-session, 로그인 실패
-// 제한은 admin-login-limit, Origin 판정은 admin-request가 맡는다(원천: 이 파일의 옛 구현).
-// 여기에는 Geo 고유 값만 남는다: 환경 변수 이름·audience·쿠키 이름, 감사 행 기반 durable 제한,
-// 비밀번호 해시 생성 도구, 로그인 뒤 이동 경로 정리.
+// 관리 UI 인증 경계. 로그인·로그아웃·비밀번호 변경의 순서와 응답은 @kor-travel/ui/admin-auth, 세션 쿠키는
+// admin-session, Origin 판정은 admin-request가 맡는다. 여기에는 Geo 고유 값만 남는다: 환경 변수 이름·audience·쿠키
+// 이름, 감사 행 기반 durable 제한, 로그인 뒤 이동 경로 정리.
 import type { NextRequest } from "next/server";
+import { PasswordMisconfiguredError, type AdminAuthOptions } from "@kor-travel/ui/admin-auth";
 import { createPasswordRotation } from "@kor-travel/ui/admin-password-rotation";
 import {
-  constantTimeEqual,
   createAdminSession,
   createMemoryRevocationStore,
-  isStrongSessionSecret,
   type AdminSession,
   type SessionSource
 } from "@kor-travel/ui/admin-session";
 import {
-  createLoginGuard,
-  createMemoryLoginRateLimitStore,
-  type LoginLimitDecision,
-  type LoginRateLimitStore
+  createAdminLoginLimit,
+  type AdminLoginLimit,
+  type LoginLimitDecision
 } from "@kor-travel/ui/admin-login-limit";
-import { isSameOriginRequest, parseOriginList } from "@kor-travel/ui/admin-request";
+import { isSameOriginRequest, parseOriginList, type SameOriginOptions } from "@kor-travel/ui/admin-request";
 import { createLoginPathSanitizer } from "@kor-travel/ui/navigation";
-import { clientIpForThrottle, trustedClientIp } from "@/lib/request-ip";
+import { recordAuthEvent } from "@/lib/auth-audit";
+import { trustedProxyHops } from "@/lib/request-ip";
 
 export const SESSION_COOKIE_NAME = "ktg_ui_session";
 export const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -33,21 +31,14 @@ const ADMIN_PROXY_SECRET_ENV = "KTG_ADMIN_PROXY_SECRET";
 const PUBLIC_ORIGINS_ENV = "KTG_UI_PUBLIC_ORIGINS";
 const AUTH_AUDIT_ACTOR = "ui-auth-rate-limit";
 const AUTH_AUDIT_ROLES = "source_file_viewer";
-const PASSWORD_HASH_ALGORITHM = "pbkdf2_sha256";
-const PASSWORD_HASH_ITERATIONS = 310_000;
 // 이관 전 발급한 쿠키도 그대로 검증되도록 audience·version·쿠키 이름을 바꾸지 않는다.
 const SESSION_AUDIENCE = "kor-travel-geo-ui";
 const SESSION_VERSION = 1;
-const LOGIN_FAILURE_LIMIT = 5;
-const LOGIN_FAILURE_WINDOW_SECONDS = 10 * 60;
-const UNTRUSTED_BUCKET = "untrusted";
+const LOGIN_FAILURE_WINDOW = { limit: 5, windowSeconds: 10 * 60 };
 
 type Env = Record<string, string | undefined>;
 type HeaderReader = { get(name: string): string | null };
 type RequestLike = { headers: HeaderReader; url?: string };
-
-export type LoginVerification = "ok" | "invalid" | "misconfigured";
-export type LoginRateLimitResult = LoginLimitDecision;
 
 type AuditRow = {
   occurred_at?: string;
@@ -76,6 +67,8 @@ function adminSessionFor(env: Env = process.env, now: () => number = Date.now): 
     ttlSeconds: SESSION_TTL_SECONDS,
     version: SESSION_VERSION,
     expectedSubject: adminUsernameFromEnv(env),
+    // 비밀번호를 바꾸면 먼저 발급한 세션이 끝난다. 변경 기능을 켜지 않았거나 바꾼 적이 없으면 null이다.
+    validFrom: () => adminPasswordRotation(env).changedAt(),
     // 기존 Geo처럼 앞단 프록시의 x-forwarded-proto를 믿어 Secure를 정한다.
     https: { trustForwardedHeaders: true },
     revocations: createMemoryRevocationStore({ key: SESSION_AUDIENCE, now }),
@@ -92,37 +85,12 @@ export function adminPasswordRotation(env: Env = process.env) {
   });
 }
 
-export async function verifyAdminLogin(
-  input: { username: string; password: string },
-  env: Env = process.env
-): Promise<LoginVerification> {
-  const expectedUsername = adminUsernameFromEnv(env);
-  if (!isStrongSessionSecret(env[SESSION_SECRET_ENV]?.trim()) ||
-      (env.KTG_UI_PASSWORD_DB === undefined && !env[ADMIN_PASSWORD_HASH_ENV]?.trim())) {
-    return "misconfigured";
+/** 비밀번호만 확인한다. 저장소를 읽지 못하면 예외이고 로그인은 503이다. 실패 횟수에는 넣지 않는다. */
+export async function verifyConfiguredAdminPassword(password: string): Promise<boolean> {
+  if (process.env.KTG_UI_PASSWORD_DB === undefined && !process.env[ADMIN_PASSWORD_HASH_ENV]?.trim()) {
+    throw new PasswordMisconfiguredError();
   }
-  let passwordMatches: boolean;
-  try {
-    passwordMatches = await adminPasswordRotation(env).verify(input.password);
-  } catch {
-    return "misconfigured";
-  }
-  const usernameMatches = constantTimeEqual(input.username.trim(), expectedUsername);
-  return usernameMatches && passwordMatches ? "ok" : "invalid";
-}
-
-export async function hashAdminPasswordForEnv(
-  password: string,
-  salt: Uint8Array = randomBytes(16),
-  iterations = PASSWORD_HASH_ITERATIONS
-): Promise<string> {
-  const hash = await pbkdf2(password, salt, iterations);
-  return [
-    PASSWORD_HASH_ALGORITHM,
-    String(iterations),
-    base64UrlEncode(salt),
-    base64UrlEncode(hash)
-  ].join("$");
+  return adminPasswordRotation().verify(password);
 }
 
 export async function createSessionCookieValue(
@@ -176,14 +144,6 @@ export async function requestHasValidSession(
   return result.status === "valid";
 }
 
-export function sessionCookieOptions(request: RequestLike | null = null) {
-  return adminSessionFor().cookieOptions(request);
-}
-
-export function expiredSessionCookieOptions(request: RequestLike | null = null) {
-  return adminSessionFor().expiredCookieOptions(request);
-}
-
 /**
  * 상태를 바꾸는 요청의 CSRF 방어(로그인·로그아웃·BFF). Origin이 없으면 허용(기존 Geo 동작), 요청이 도착한 origin(앞단
  * 프록시의 x-forwarded-proto·host 포함) 또는 `KTG_UI_PUBLIC_ORIGINS`와 같으면 허용한다.
@@ -194,67 +154,66 @@ export function requestHasSameOrigin(
   env: Env = process.env,
   { requireOrigin = false }: { requireOrigin?: boolean } = {}
 ): boolean {
-  return isSameOriginRequest(request, {
+  return isSameOriginRequest(request, { ...originOptions(env), allowMissingOrigin: !requireOrigin });
+}
+
+/** 브라우저는 POST에 Origin을 항상 붙인다. 브라우저만 부르는 경로는 `requireOrigin`으로 Origin 없는 요청을 거절한다. */
+function originOptions(env: Env = process.env): SameOriginOptions {
+  return {
     publicOrigins: parseOriginList(env[PUBLIC_ORIGINS_ENV]),
-    // 브라우저는 POST에 Origin을 항상 붙인다. 브라우저만 부르는 경로는 `requireOrigin`으로 Origin 없는 요청을 거절한다.
-    allowMissingOrigin: !requireOrigin,
+    allowMissingOrigin: true,
     trustForwardedHeaders: true
-  });
+  };
 }
 
-/** 로그인 실패 제한 버킷. 신뢰한 클라이언트 IP, 없으면 공용 버킷 하나(lib/request-ip). */
-export function loginBucket(request: RequestLike, env: Env = process.env): string {
-  return clientIpForThrottle(request, env);
-}
-
-/**
- * 감사 행 기반 durable 제한을 공용 `LoginRateLimitStore`로 감싼다. 실패 기록은 로그인 route가
- * 남기는 `admin_auth.login` 감사 이벤트 자체이므로 `recordFailure`·`clear`는 할 일이 없다.
- * 백엔드를 읽지 못하면 기존처럼 이 저장소만 허용으로 보고 프로세스 메모리 제한에 맡긴다(fail-open).
- */
-const durableLoginRateLimitStore: LoginRateLimitStore = {
-  async check(bucket) {
-    const trustedIp = bucket === UNTRUSTED_BUCKET ? null : bucket;
-    return (await durableLoginDecision(trustedIp, process.env, Date.now())) ?? { allowed: true };
-  },
-  async recordFailure() {
-    return { allowed: true };
-  },
-  async clear() {}
+/** 로그인과 로그아웃이 함께 쓰는 설정. */
+export const adminAuthOptions: AdminAuthOptions = {
+  session: () => adminSessionFor(),
+  username: () => adminUsernameFromEnv(),
+  origin: () => originOptions(),
+  // 공용 해석은 옛 참·거짓 값도 읽는다. Geo는 정수만 받으므로 판정한 값을 넘긴다.
+  trustedProxyHops: () => String(trustedProxyHops()),
+  record: recordAuthEvent,
+  // 감사 행과 API 로그를 잇는 서버 발급 ID(브라우저 x-request-id는 믿지 않는다).
+  requestId: () => crypto.randomUUID()
 };
 
-/** 로그인 시도 가드: 프로세스 메모리 제한 + 감사 행 durable 제한. 같은 버킷의 동시 시도는 하나만 진행한다. */
-export const loginGuard = createLoginGuard({
-  stores: [
-    createMemoryLoginRateLimitStore({
-      key: SESSION_AUDIENCE,
-      limit: LOGIN_FAILURE_LIMIT,
-      windowSeconds: LOGIN_FAILURE_WINDOW_SECONDS
-    }),
-    durableLoginRateLimitStore
-  ]
+const memoryLoginLimit = createAdminLoginLimit({
+  key: SESSION_AUDIENCE,
+  client: LOGIN_FAILURE_WINDOW,
+  // 접속 주소를 모르는 요청에도 같은 한도를 쓴다.
+  shared: LOGIN_FAILURE_WINDOW
 });
 
-export async function checkDurableLoginRateLimit(
-  request: RequestLike,
-  env: Env = process.env,
-  nowMs = Date.now()
-): Promise<LoginRateLimitResult | null> {
-  return durableLoginDecision(trustedClientIp(request, env), env, nowMs);
-}
+/**
+ * 로그인 실패 제한: 감사 행(재시작해도 남음) 다음에 프로세스 메모리.
+ *
+ * 감사 행에는 주소 전체의 해시만 있다. 공용 저장소로 연결하면 IPv6는 `/64` 묶음으로 물어 와 해시가 하나도 맞지 않으므로
+ * 여기서 주소 전체로 먼저 센다. 감사 행을 읽지 못하면 메모리 제한만 쓴다.
+ */
+export const loginLimit: AdminLoginLimit = {
+  perAccount: false,
+  async attempt(clientIp, verify) {
+    const recorded = await durableLoginDecision(clientIp, process.env, Date.now());
+    if (recorded && !recorded.allowed) {
+      return { outcome: "limited", retryAfterSeconds: recorded.retryAfterSeconds };
+    }
+    return memoryLoginLimit.attempt(clientIp, verify);
+  }
+};
 
-async function durableLoginDecision(
+export async function durableLoginDecision(
   trustedIp: string | null,
   env: Env,
   nowMs: number
-): Promise<LoginRateLimitResult | null> {
+): Promise<LoginLimitDecision | null> {
   const rows = await fetchLoginAuditRows(env);
   if (rows === null) {
     return null;
   }
   const nowSeconds = Math.floor(nowMs / 1000);
   const bucketHash = trustedIp === null ? null : await sha256Hex(trustedIp);
-  const windowStart = nowSeconds - LOGIN_FAILURE_WINDOW_SECONDS;
+  const windowStart = nowSeconds - LOGIN_FAILURE_WINDOW.windowSeconds;
   let lastSuccessAt = 0;
   const failures: number[] = [];
 
@@ -277,50 +236,20 @@ async function durableLoginDecision(
   }
 
   const countedFailures = failures.filter((occurredAt) => occurredAt > lastSuccessAt);
-  if (countedFailures.length < LOGIN_FAILURE_LIMIT) {
+  if (countedFailures.length < LOGIN_FAILURE_WINDOW.limit) {
     return { allowed: true };
   }
   const oldestCountedFailure = Math.min(...countedFailures);
   return {
     allowed: false,
     retryAfterSeconds: Math.max(
-      oldestCountedFailure + LOGIN_FAILURE_WINDOW_SECONDS - nowSeconds,
+      oldestCountedFailure + LOGIN_FAILURE_WINDOW.windowSeconds - nowSeconds,
       1
     )
   };
 }
 
 export const sanitizeLocalPath = createLoginPathSanitizer({ decode: true, fallback: "/debug/geocode" });
-
-async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"]
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
-    key,
-    256
-  );
-  return new Uint8Array(bits);
-}
-
-function randomBytes(length: number): Uint8Array {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  return bytes;
-}
-
-function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-}
 
 async function fetchLoginAuditRows(env: Env): Promise<AuditRow[] | null> {
   const internalBase = env[INTERNAL_BASE_ENV]?.trim() || "http://localhost:12501";

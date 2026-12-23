@@ -18,6 +18,8 @@ const WEB_VITAL_STATIC_ROUTES = new Set([
   "/admin/files",
   "/admin/load",
   "/admin/ops",
+  "/admin/ops/collections",
+  "/admin/ops/collections/load",
   "/admin/ops/dagster",
   "/admin/ops/datasets",
   "/admin/ops/resources",
@@ -45,6 +47,9 @@ export function webVitalRoute(normalizedPath: string): string | null {
   if (parts.length === 3 && parts[0] === "admin" && parts[1] === "consistency") {
     return "/admin/consistency/:id";
   }
+  if (parts.length === 4 && parts[0] === "admin" && parts[1] === "ops" && parts[2] === "collections") {
+    return "/admin/ops/collections/:schedule";
+  }
   if (parts.length === 5 && parts[0] === "admin" && parts[1] === "ops" && parts[2] === "dagster") {
     if (parts[3] === "jobs") return "/admin/ops/dagster/jobs/:jobKey";
     if (parts[3] === "runs") return "/admin/ops/dagster/runs/:runId";
@@ -55,6 +60,9 @@ export function webVitalRoute(normalizedPath: string): string | null {
 /** BFF upstream 경로 라벨. 공용 정규화(UUID·ULID·숫자·긴 토큰)에 더해 기존 timeline 접기를 유지한다. */
 export function backendRoute(path: string): string {
   if (path.startsWith("/v1/ops/timeline/")) return "/v1/ops/timeline/:id";
+  // 일정 이름은 주소에 그대로 오므로 접는다. 고정 경로 둘은 남긴다.
+  const collection = /^\/v1\/ops\/collections\/(?!(?:timeline|live)$)[^/]+(\/preview)?$/.exec(path);
+  if (collection) return `/v1/ops/collections/:schedule${collection[1] ?? ""}`;
   return normalizeMetricRoute(path);
 }
 

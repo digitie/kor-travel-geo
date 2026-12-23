@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-import hashlib
-from typing import TYPE_CHECKING, Any, cast
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
-from kortravelcommon import public_api_keys as common_keys
+from fastapi.testclient import TestClient
+from kortravelcommon.public_api_keys import hash_public_api_key
+from kortravelcommon.testing.api_callers import assert_external_key_stays_outside
 from pydantic import SecretStr
 
 from kortravelgeo.api.app import create_app
@@ -15,12 +20,11 @@ from kortravelgeo.api.public_api_key import PUBLIC_API_KEY_HEADER, require_publi
 from kortravelgeo.api.responses import register_exception_handlers
 from kortravelgeo.api.security import ROLE_SOURCE_FILE_VIEWER, require_role
 from kortravelgeo.dto.v2 import GeocodeV2Input, GeocodeV2Response
-from kortravelgeo.exceptions import NotFoundError
-from kortravelgeo.infra import public_api_keys
+from kortravelgeo.infra.public_api_keys import make_public_api_keys
 from kortravelgeo.settings import Settings, get_settings, reset_settings, set_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncIterator, Iterator
 
 _VWORLD_DEFAULT_KEY = "vworld-default-key"
 _TRUSTED_HEADERS = {"X-KTG-Actor": "ui-admin", "X-KTG-Roles": "source_file_viewer"}
@@ -42,14 +46,30 @@ def _settings() -> Iterator[None]:
         reset_settings()
 
 
-def test_shared_keys_keep_existing_digests_and_revocation() -> None:
-    assert public_api_keys.generate_public_api_key is common_keys.generate_public_api_key
-    assert public_api_keys.hash_public_api_key is common_keys.hash_public_api_key
-    issued = public_api_keys.generate_public_api_key()
-    assert len(issued) == 32 and issued.isascii() and issued.isalnum()
-    active = frozenset({hashlib.sha256(issued.encode()).hexdigest()})
-    assert public_api_keys.public_api_key_matches(f" {issued} ", active)
-    assert not public_api_keys.public_api_key_matches(issued, frozenset())
+def _issued(value: str, **limits: Any) -> SimpleNamespace:
+    """``ops.public_api_keys``에서 읽은 한 줄. 아무것도 주지 않으면 이 기능 전에 발급한 키다."""
+    row = {"expires_at": None, "per_minute": None, "per_day": None, "sites": None, **limits}
+    return SimpleNamespace(
+        key_id=uuid4(), key_hash=hash_public_api_key(value), scopes=["public:read"], **row
+    )
+
+
+async def _accept(app: FastAPI, *rows: SimpleNamespace, settings: Settings | None = None) -> None:
+    """DB 없이 키 목록을 읽은 상태로 만든다."""
+
+    @asynccontextmanager
+    async def begin() -> AsyncIterator[Any]:
+        results = [None, rows, []]  # 시간 제한, 키 목록, 호출 수
+
+        async def execute(_statement: Any) -> Any:
+            return results.pop(0)
+
+        yield SimpleNamespace(execute=execute)
+
+    engine: Any = SimpleNamespace(begin=begin)
+    keys = make_public_api_keys(engine, settings or get_settings())
+    assert await keys.refresh()
+    app.state.public_api_keys = keys
 
 
 class _FakeV2Client:
@@ -60,6 +80,7 @@ class _FakeV2Client:
 @pytest.mark.asyncio
 async def test_v1_requires_key_query_parameter() -> None:
     app = create_app()
+    await _accept(app)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/v1/address/geocode", params={"address": "서울시청"})
@@ -74,6 +95,7 @@ async def test_v1_requires_key_query_parameter() -> None:
 @pytest.mark.asyncio
 async def test_v1_rejects_invalid_key_against_vworld_default() -> None:
     app = create_app()
+    await _accept(app)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get(
@@ -89,6 +111,7 @@ async def test_v1_rejects_invalid_key_against_vworld_default() -> None:
 @pytest.mark.asyncio
 async def test_v2_requires_key_query_parameter() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -104,6 +127,7 @@ async def test_v2_requires_key_query_parameter() -> None:
 @pytest.mark.asyncio
 async def test_v2_accepts_vworld_default_key_when_no_db_key_exists() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -120,6 +144,7 @@ async def test_v2_accepts_vworld_default_key_when_no_db_key_exists() -> None:
 @pytest.mark.asyncio
 async def test_v2_accepts_public_api_key_header_for_server_clients() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -166,6 +191,7 @@ def test_public_api_key_header_and_401_are_published_for_all_public_routes() -> 
 @pytest.mark.asyncio
 async def test_v2_rejects_conflicting_query_and_header_keys() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -186,6 +212,7 @@ async def test_v2_rejects_conflicting_query_and_header_keys() -> None:
 @pytest.mark.asyncio
 async def test_trusted_proxy_still_rejects_conflicting_public_keys() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -204,6 +231,7 @@ async def test_trusted_proxy_still_rejects_conflicting_public_keys() -> None:
 @pytest.mark.parametrize("duplicate_source", ["query", "header"])
 async def test_v2_rejects_duplicate_public_key_values(duplicate_source: str) -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     params: list[tuple[str, str]] = [("key", _VWORLD_DEFAULT_KEY)]
@@ -228,6 +256,7 @@ async def test_v2_rejects_duplicate_public_key_values(duplicate_source: str) -> 
 @pytest.mark.asyncio
 async def test_v2_non_ascii_dual_public_key_is_handled_without_500() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -244,6 +273,7 @@ async def test_v2_non_ascii_dual_public_key_is_handled_without_500() -> None:
 @pytest.mark.asyncio
 async def test_v2_header_shape_error_reports_header_location() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -282,6 +312,7 @@ async def test_public_api_key_header_does_not_authorize_admin_route() -> None:
 @pytest.mark.asyncio
 async def test_trusted_proxy_identity_bypasses_public_key_for_v2() -> None:
     app = create_app()
+    await _accept(app)
     app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -323,60 +354,109 @@ async def test_trusted_proxy_identity_bypasses_public_key_for_v1_dependency() ->
     assert response.json() == {"ok": True}
 
 
-@pytest.mark.asyncio
-async def test_db_active_key_overrides_vworld_default(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = 0
-
-    async def fake_hashes(_repo: Any) -> frozenset[str]:
-        nonlocal calls
-        calls += 1
-        return frozenset({public_api_keys.hash_public_api_key("db-generated-key")})
-
-    monkeypatch.setattr(
-        "kortravelgeo.api.public_api_key._engine_from_request",
-        lambda _req: object(),
-    )
-    monkeypatch.setattr(
-        "kortravelgeo.api.public_api_key.PublicApiKeyRepository.active_key_hashes",
-        fake_hashes,
-    )
-    app = FastAPI()
-    register_exception_handlers(app)
-    app.dependency_overrides[get_settings] = lambda: Settings(
-        _env_file=None,
-        vworld_api_key=SecretStr(_VWORLD_DEFAULT_KEY),
-    )
-
-    @app.get("/v1/address/geocode")
-    async def protected(_api_key: None = Depends(require_public_api_key)) -> dict[str, bool]:
-        return {"ok": True}
-
+async def _ask(app: FastAPI, **request: Any) -> httpx.Response:
+    app.dependency_overrides[get_client] = lambda: _FakeV2Client()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        fallback = await client.get(
-            "/v1/address/geocode",
-            params={"key": _VWORLD_DEFAULT_KEY},
-        )
-        generated = await client.get(
-            "/v1/address/geocode",
-            params={"key": "db-generated-key"},
-        )
-
-    assert fallback.status_code == 401
-    assert fallback.json()["response"]["error"]["code"] == "INVALID_KEY"
-    assert generated.status_code == 200
-    assert generated.json() == {"ok": True}
-    assert calls == 2
+        return await client.post("/v2/geocode", json={"query": "서울시청"}, **request)
 
 
 @pytest.mark.asyncio
-async def test_revoke_key_rejects_malformed_uuid_as_not_found() -> None:
-    # A non-UUID id must surface as NotFound (→ 404), not reach the UUID column and 500.
-    repo = public_api_keys.PublicApiKeyRepository(cast("Any", object()))
-    with pytest.raises(NotFoundError):
-        await repo.revoke_key("not-a-uuid", revoked_by="admin")
+async def test_key_issued_before_limits_works_in_header_and_url_and_replaces_the_default() -> None:
+    app = create_app()
+    await _accept(app, _issued("issued-long-ago"))
+
+    in_url = await _ask(app, params={"key": "issued-long-ago"})
+    in_header = await _ask(app, headers={PUBLIC_API_KEY_HEADER: "issued-long-ago"})
+    default = await _ask(app, params={"key": _VWORLD_DEFAULT_KEY})
+
+    assert (in_url.status_code, in_header.status_code) == (200, 200)
+    assert default.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_rejections_use_the_v2_error_format() -> None:
+    app = create_app()
+    await _accept(
+        app,
+        _issued("header-only", sites=[]),
+        _issued("one-site", sites=["https://map.example"]),
+        _issued("expired", expires_at=datetime.now(UTC) - timedelta(days=1)),
+        _issued("limited", per_day=1),
+    )
+    site = {"Origin": "https://map.example"}
+    assert (await _ask(app, headers={PUBLIC_API_KEY_HEADER: "header-only"})).status_code == 200
+    assert (await _ask(app, params={"key": "one-site"}, headers=site)).status_code == 200
+    assert (await _ask(app, params={"key": "limited"})).status_code == 200
+
+    for params, code in (
+        ({"key": "header-only"}, "E0403"),
+        ({"key": "one-site"}, "E0403"),
+        ({"key": "expired"}, "E0401"),
+        ({"key": "limited"}, "E0200"),
+    ):
+        refused = await _ask(app, params=params)
+        assert refused.json()["error"]["code"] == code
+        assert refused.status_code == {"E0403": 403, "E0401": 401, "E0200": 429}[code]
+        assert ("retry-after" in refused.headers) == (code == "E0200")
+
+
+@pytest.mark.asyncio
+async def test_keys_not_read_yet_are_temporarily_unavailable() -> None:
+    app = create_app()
+    app.state.public_api_keys = make_public_api_keys(SimpleNamespace(), get_settings())  # type: ignore[arg-type]
+    refused = await _ask(app, params={"key": _VWORLD_DEFAULT_KEY})
+    assert refused.status_code == 503 and int(refused.headers["retry-after"]) > 0
+    assert refused.json()["error"]["code"] == "E0500"
+
+
+@pytest.mark.asyncio
+async def test_metrics_count_checks_without_key_ids() -> None:
+    app = create_app()
+    row = _issued("issued-long-ago")
+    await _accept(app, row)
+    await _ask(app, params={"key": "issued-long-ago"})
+    await _ask(app, params={"key": "wrong"})
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        metrics = (await client.get("/metrics")).text
+    assert 'ktg_public_api_key_checks_total{result="accepted"} 1' in metrics
+    assert 'ktg_public_api_key_checks_total{result="invalid"} 1' in metrics
+    assert "ktg_public_api_key_ready 1" in metrics
+    assert str(row.key_id) not in metrics
+
+
+@pytest.mark.asyncio
+async def test_issued_key_opens_nothing_but_the_address_api() -> None:
+    # 실시간 채널을 켠다. 꺼 두면 ticket 경로가 권한을 보기 전에 404로 답한다.
+    set_settings(
+        get_settings().model_copy(update={"ops_live_allowed_origins": ("https://admin.example",)})
+    )
+    app = create_app()
+    await _accept(app, _issued("issued-long-ago"))
+    addresses = ("/v1/address/", "/v2/")
+    open_to_all = {"/metrics", "/v1/healthz", "/v1/readyz", "/v1/openapi.json"}
+
+    def public(_method: str, path: str) -> bool:
+        return path.startswith((*addresses, "/v1/docs", "/docs/", "/redoc")) or path in open_to_all
+
+    # `with`로 열지 않는다. 앱이 시작하면 DB에서 키를 다시 읽어 위에서 넣은 목록이 사라진다.
+    client = TestClient(app, raise_server_exceptions=False, client=("127.0.0.1", 40000))
+    count = assert_external_key_stays_outside(
+        client,
+        app,
+        "issued-long-ago",
+        public=public,
+        carriers=[
+            PUBLIC_API_KEY_HEADER,
+            "X-KTG-Actor",
+            "X-KTG-Roles",
+            "X-KTG-Admin-Proxy-Secret",
+        ],
+        queries=["key"],
+    )
+    assert count > 100
 
 
 def _proxy_secret_settings() -> Settings:

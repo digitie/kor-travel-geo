@@ -150,6 +150,12 @@ query KtOpsGeoRunTail($runId: ID!, $afterCursor: String, $limit: Int!) {
 }
 
 
+#: Dagster 응답을 기다리는 전체 시간. httpx는 따로 정하지 않으면 5초 무응답에 먼저 끊으므로
+#: client에도 `DAGSTER_HTTP_TIMEOUT`을 준다.
+DAGSTER_TIMEOUT_SECONDS = 10.0
+DAGSTER_HTTP_TIMEOUT = httpx.Timeout(DAGSTER_TIMEOUT_SECONDS, connect=5.0)
+
+
 class GeoDagsterGraphQL:
     """common 명명 operation 레지스트리 + geo operation만 보내는 GraphQL 클라이언트.
 
@@ -174,7 +180,7 @@ class GeoDagsterGraphQL:
                 self._url,
                 json={"query": document, "variables": dict(variables), "operationName": operation},
                 max_response_bytes=4 * 1024 * 1024,
-                total_timeout_seconds=10.0,
+                total_timeout_seconds=DAGSTER_TIMEOUT_SECONDS,
             )
         except httpx.HTTPError as exc:
             raise DagsterUnavailable(type(exc).__name__) from exc
@@ -510,7 +516,7 @@ class OpsBridge:
         self.settings = settings
         self.engine = engine
         urls = _dagster_urls(settings)
-        self.http = httpx.AsyncClient(follow_redirects=False)
+        self.http = httpx.AsyncClient(follow_redirects=False, timeout=DAGSTER_HTTP_TIMEOUT)
         self.graphql = GeoDagsterGraphQL(self.http, urls.graphql_url)
         self.sender = TelegramAlertSender(settings)
         self.leader_engine = create_async_engine(

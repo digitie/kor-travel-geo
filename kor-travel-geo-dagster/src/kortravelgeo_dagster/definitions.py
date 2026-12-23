@@ -24,6 +24,7 @@ from .backup_maintenance import (
     BACKUP_MAINTENANCE_SCHEDULES,
     backup_verify_job,
 )
+from .collection_screen import start_sampler
 from .consistency_execute import CONSISTENCY_JOBS
 from .db_restore_execute import DB_RESTORE_JOBS
 from .full_load_execute import FULL_LOAD_JOBS
@@ -98,3 +99,5 @@ defs = Definitions(
     },
 )
 """``dagster dev -m kortravelgeo_dagster.definitions`` entrypoint."""
+
+start_sampler()

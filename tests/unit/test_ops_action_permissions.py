@@ -61,7 +61,7 @@ def test_capabilities_follow_role_changes(api: tuple[TestClient, Mock]) -> None:
         assert response.status_code == 200
         data = response.json()["data"]
         assert data["actions"] == expected
-        screens = {"dagster", "datasets", "failures", "overview"}
+        screens = {"collections", "dagster", "datasets", "failures", "overview"}
         if role != _VIEWER:
             screens.update(("logs", "calls", "resources"))
         assert set(data["capabilities"]) - {"live"} == screens

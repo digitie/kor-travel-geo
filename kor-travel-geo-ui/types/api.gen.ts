@@ -969,15 +969,18 @@ export interface paths {
         /** List Public Api Keys */
         get: operations["list_public_api_keys_v1_admin_public_api_keys_get"];
         put?: never;
-        /** Create Public Api Key */
-        post: operations["create_public_api_key_v1_admin_public_api_keys_post"];
+        /**
+         * Issue Public Api Key
+         * @description 키를 발급한다. 원문은 이 응답에만 있다. 한도의 ``null``은 제한 없음이다.
+         */
+        post: operations["issue_public_api_key_v1_admin_public_api_keys_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/public-api-keys/{public_api_key_id}": {
+    "/v1/admin/public-api-keys/{key_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -988,7 +991,31 @@ export interface paths {
         put?: never;
         post?: never;
         /** Revoke Public Api Key */
-        delete: operations["revoke_public_api_key_v1_admin_public_api_keys__public_api_key_id__delete"];
+        delete: operations["revoke_public_api_key_v1_admin_public_api_keys__key_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Public Api Key
+         * @description 한도, 만료일, 허용 사이트 가운데 보낸 것만 바꾼다. 폐기했거나 만료된 키는 409다.
+         */
+        patch: operations["update_public_api_key_v1_admin_public_api_keys__key_id__patch"];
+        trace?: never;
+    };
+    "/v1/admin/public-api-keys/{key_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Api Key Usage
+         * @description 한국 날짜로 30일 치. 날짜와 경로마다 한 줄이다.
+         */
+        get: operations["get_public_api_key_usage_v1_admin_public_api_keys__key_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1159,7 +1186,8 @@ export interface paths {
          * Update Provider Key Settings
          * @description 외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
          *
-         *     암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+         *     빈 값은 그대로 두고 ``null``은 저장한 값을 지운다. 암호화 키가 없으면 저장은 503
+         *     ``SECRET_KEY_MISSING``이다. 지우기는 된다.
          */
         patch: operations["update_provider_key_settings_v1_admin_settings_patch"];
         trace?: never;
@@ -2171,6 +2199,91 @@ export interface paths {
         };
         /** 운영 콘솔 제공 화면·topic·동작 */
         get: operations["ops_capabilities_v1_ops_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 수집 목록 */
+        get: operations["ops_read_collections_v1_ops_collections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/collections/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 지금 도는 수집 */
+        get: operations["ops_read_collection_live_v1_ops_collections_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/collections/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 하루 시간표 */
+        get: operations["ops_read_collection_timeline_v1_ops_collections_timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/collections/{schedule}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 수집 상세 */
+        get: operations["ops_read_collection_v1_ops_collections__schedule__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/collections/{schedule}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 주기를 바꾸기 전 확인 */
+        get: operations["ops_read_collection_preview_v1_ops_collections__schedule__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4853,6 +4966,255 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
         };
+        /** OpsCollection */
+        OpsCollection: {
+            /** Allowed Actions */
+            allowed_actions: components["schemas"]["OpsAllowedAction"][];
+            /** Applied */
+            applied: boolean;
+            /** Cadence */
+            cadence: ("retry" | "resume" | "check") | null;
+            crowd: components["schemas"]["OpsCollectionCrowd"] | null;
+            /** Crowded Runs */
+            crowded_runs: number | null;
+            current: components["schemas"]["OpsCronView"];
+            default: components["schemas"]["OpsCronView"];
+            edit: components["schemas"]["OpsCollectionEdit"];
+            /** Enabled */
+            enabled: boolean | null;
+            /** Kind */
+            kind: string;
+            /** Kind Label */
+            kind_label: string;
+            /** Label */
+            label: string;
+            last_load: components["schemas"]["OpsCollectionLoad"] | null;
+            last_run: components["schemas"]["OpsCollectionRun"] | null;
+            /** Matches Recommended */
+            matches_recommended: boolean;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Next Run May Skip */
+            next_run_may_skip: boolean;
+            /** Problem */
+            problem: string | null;
+            /** Provides */
+            provides: string;
+            /** Recent Together */
+            recent_together: number | null;
+            recommended: components["schemas"]["OpsRecommendedCron"];
+            /** Revision */
+            revision: number;
+            /** Schedule */
+            schedule: string;
+            /** Seasonal */
+            seasonal: boolean;
+        };
+        /**
+         * OpsCollectionAbout
+         * @description 수집 설명. 정본은 앱의 `CollectionSpec`이다.
+         */
+        OpsCollectionAbout: {
+            apply: components["schemas"]["OpsCollectionLink"];
+            docs: components["schemas"]["OpsCollectionLink"];
+            quota: components["schemas"]["OpsCollectionQuota"];
+            /** Source */
+            source: string | null;
+            /** Source Update */
+            source_update: string | null;
+            /** Terms */
+            terms: string | null;
+            /** To Confirm */
+            to_confirm: string[];
+        };
+        /** OpsCollectionChange */
+        OpsCollectionChange: {
+            /** Actor */
+            actor: string;
+            /** After */
+            after: string | null;
+            /** Applied */
+            applied: boolean | null;
+            /** At */
+            at: string;
+            /** Before */
+            before: string | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
+         * OpsCollectionCrowd
+         * @description 많이 겹치는 회차. 가장 많이 겹치는 회차의 수와 상대를 적는다.
+         */
+        OpsCollectionCrowd: {
+            /** At */
+            at: string[];
+            /** Others */
+            others: string[];
+            /** Together */
+            together: number;
+        };
+        /**
+         * OpsCollectionDetail
+         * @description `GET {ops}/collections/{schedule}`의 `data`.
+         */
+        OpsCollectionDetail: {
+            about: components["schemas"]["OpsCollectionAbout"];
+            /** Calls Yesterday */
+            calls_yesterday: number | null;
+            /** Changes */
+            changes: components["schemas"]["OpsCollectionChange"][];
+            collection: components["schemas"]["OpsCollection"];
+            /** Loads */
+            loads: components["schemas"]["OpsCollectionLoad"][];
+            /** Recommended Crowded Runs */
+            recommended_crowded_runs: number | null;
+            /** Usual */
+            usual: components["schemas"]["OpsCollectionUsual"][];
+        };
+        /** OpsCollectionEdit */
+        OpsCollectionEdit: {
+            /** Editable */
+            editable: ("interval" | "time" | "switch")[];
+            /** Locked Reason */
+            locked_reason: string | null;
+            /** Max Interval Seconds */
+            max_interval_seconds: number | null;
+            /** Min Interval Seconds */
+            min_interval_seconds: number | null;
+        };
+        /** OpsCollectionLink */
+        OpsCollectionLink: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "url" | "not_required" | "to_confirm" | "none";
+            /** Url */
+            url: string | null;
+        };
+        /**
+         * OpsCollectionList
+         * @description `GET {ops}/collections`의 `data`.
+         */
+        OpsCollectionList: {
+            /** Items */
+            items: components["schemas"]["OpsCollection"][];
+        };
+        /**
+         * OpsCollectionLive
+         * @description `GET {ops}/collections/live`의 `data`. `server`는 서버 전체, `db`는 이 앱의 DB다.
+         */
+        OpsCollectionLive: {
+            db: components["schemas"]["OpsLiveDatabase"] | null;
+            /** Runs */
+            runs: components["schemas"]["OpsLiveRun"][];
+            server: components["schemas"]["OpsLiveServer"] | null;
+        };
+        /**
+         * OpsCollectionLoad
+         * @description 실행 하나가 쓴 자원. DB 값은 이 실행의 연결만 센 추정이다.
+         */
+        OpsCollectionLoad: {
+            /** Cpu Seconds */
+            cpu_seconds: number;
+            /** Db Active Seconds */
+            db_active_seconds: number;
+            /** Db Lock Seconds */
+            db_lock_seconds: number;
+            /** Db Read Bytes */
+            db_read_bytes: number;
+            /** Db Wal Bytes */
+            db_wal_bytes: number;
+            /** Peak Rss Bytes */
+            peak_rss_bytes: number;
+            /** Read Bytes */
+            read_bytes: number;
+            /** Run Id */
+            run_id: string;
+            /** Seconds */
+            seconds: number;
+            /** Started At */
+            started_at: string;
+            /** Together */
+            together?: number | null;
+            /** Unusual */
+            unusual: string[];
+            /** Write Bytes */
+            write_bytes: number;
+        };
+        /**
+         * OpsCollectionPreview
+         * @description `GET {ops}/collections/{schedule}/preview`의 `data`. 아무것도 바꾸지 않는다.
+         */
+        OpsCollectionPreview: {
+            after: components["schemas"]["OpsPreviewSide"] | null;
+            before: components["schemas"]["OpsPreviewSide"];
+            /** Blockers */
+            blockers: components["schemas"]["OpsScheduleIssue"][];
+            /** Daily Share */
+            daily_share: number | null;
+            /** Revision */
+            revision: number;
+            timeline: components["schemas"]["OpsCollectionTimeline"] | null;
+            timeline_before: components["schemas"]["OpsTimelineRow"] | null;
+            /** Warnings */
+            warnings: components["schemas"]["OpsScheduleIssue"][];
+        };
+        /** OpsCollectionQuota */
+        OpsCollectionQuota: {
+            /** Daily Limit */
+            daily_limit: number | null;
+            /** Daily Share */
+            daily_share: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "known" | "not_required" | "to_confirm" | "none";
+        };
+        /** OpsCollectionRun */
+        OpsCollectionRun: {
+            /** Run Id */
+            run_id: string;
+            /** Seconds */
+            seconds: number | null;
+            /** Started At */
+            started_at: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
+         * OpsCollectionTimeline
+         * @description `GET {ops}/collections/timeline`의 `data`. 하루(00~24시)다.
+         */
+        OpsCollectionTimeline: {
+            /** Counts */
+            counts: components["schemas"]["OpsTimelineCount"][];
+            /** Crowd Limit */
+            crowd_limit: number | null;
+            /** End */
+            end: string;
+            /** Missing */
+            missing: string[];
+            /** Now */
+            now: string;
+            /** Recent Max */
+            recent_max: number | null;
+            /** Rows */
+            rows: components["schemas"]["OpsTimelineRow"][];
+            /** Start */
+            start: string;
+        };
+        /** OpsCollectionUsual */
+        OpsCollectionUsual: {
+            /** Field */
+            field: string;
+            /** High */
+            high: number;
+            /** Typical */
+            typical: number;
+        };
         /** OpsConcurrency */
         OpsConcurrency: {
             /** Active */
@@ -4914,6 +5276,18 @@ export interface components {
             state: string | null;
             /** Status Text */
             status_text?: string | null;
+        };
+        /**
+         * OpsCronView
+         * @description 화면에 보일 주기. `text`를 크게, `notes`(다른 계절, 실제 실행 시각)를 아래 줄에 적는다.
+         */
+        OpsCronView: {
+            /** Cron */
+            cron: string;
+            /** Notes */
+            notes: string[];
+            /** Text */
+            text: string;
         };
         /** OpsDagsterCatalog */
         OpsDagsterCatalog: {
@@ -5042,6 +5416,31 @@ export interface components {
         /** OpsEnvelope[OpsCapabilities] */
         OpsEnvelope_OpsCapabilities_: {
             data: components["schemas"]["OpsCapabilities"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCollectionDetail] */
+        OpsEnvelope_OpsCollectionDetail_: {
+            data: components["schemas"]["OpsCollectionDetail"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCollectionList] */
+        OpsEnvelope_OpsCollectionList_: {
+            data: components["schemas"]["OpsCollectionList"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCollectionLive] */
+        OpsEnvelope_OpsCollectionLive_: {
+            data: components["schemas"]["OpsCollectionLive"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCollectionPreview] */
+        OpsEnvelope_OpsCollectionPreview_: {
+            data: components["schemas"]["OpsCollectionPreview"];
+            meta: components["schemas"]["OpsMeta"];
+        };
+        /** OpsEnvelope[OpsCollectionTimeline] */
+        OpsEnvelope_OpsCollectionTimeline_: {
+            data: components["schemas"]["OpsCollectionTimeline"];
             meta: components["schemas"]["OpsMeta"];
         };
         /** OpsEnvelope[OpsDagsterCatalog] */
@@ -5185,6 +5584,8 @@ export interface components {
         };
         /** OpsHost */
         OpsHost: {
+            /** Cpu Count */
+            cpu_count?: number | null;
             /** Cpu Pct */
             cpu_pct: number | null;
             /** Disks */
@@ -5265,6 +5666,13 @@ export interface components {
             /** Success Rate */
             success_rate?: number | null;
         };
+        /** OpsLiveDatabase */
+        OpsLiveDatabase: {
+            /** Active */
+            active: number;
+            /** Waiting */
+            waiting: number;
+        };
         /**
          * OpsLiveEvent
          * @description 이벤트 envelope. 휘발 topic은 `seq`가 null.
@@ -5325,6 +5733,56 @@ export interface components {
             reason: "window_exceeded" | "backpressure";
             /** Sub Id */
             sub_id: string;
+        };
+        /** OpsLiveRun */
+        OpsLiveRun: {
+            /** App */
+            app: string;
+            /** Label */
+            label: string;
+            load: components["schemas"]["OpsLiveRunLoad"] | null;
+            /** Long Seconds */
+            long_seconds: number | null;
+            /** Own */
+            own: boolean;
+            /** Run Id */
+            run_id: string;
+            /** Schedule */
+            schedule: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Typical Seconds */
+            typical_seconds: number | null;
+        };
+        /** OpsLiveRunLoad */
+        OpsLiveRunLoad: {
+            /** Cpu Cores */
+            cpu_cores: number;
+            /** Db Active */
+            db_active: number;
+            /** Db Sessions */
+            db_sessions: number;
+            /** Db Waiting */
+            db_waiting: number;
+            /** Read Per Second */
+            read_per_second: number;
+            /** Rss Bytes */
+            rss_bytes: number;
+            /** Write Per Second */
+            write_per_second: number;
+        };
+        /** OpsLiveServer */
+        OpsLiveServer: {
+            /** Cpu Count */
+            cpu_count: number | null;
+            /** Cpu Pct */
+            cpu_pct: number | null;
+            /** Io Wait Pct */
+            io_wait_pct: number | null;
+            /** Mem Total Bytes */
+            mem_total_bytes: number | null;
+            /** Mem Used Bytes */
+            mem_used_bytes: number | null;
         };
         /**
          * OpsLiveTicket
@@ -5530,6 +5988,18 @@ export interface components {
             /** Mem Some Pct 2M */
             mem_some_pct_2m?: number | null;
         };
+        /** OpsPreviewSide */
+        OpsPreviewSide: {
+            /** Calls Per Day */
+            calls_per_day: number | null;
+            /** Crowded */
+            crowded: string[];
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Runs Per Day */
+            runs_per_day: number;
+            view: components["schemas"]["OpsCronView"];
+        };
         /**
          * OpsProblem
          * @description M3 problem+json + 운영 확장 멤버 `result`·`action_id`(§4.9).
@@ -5577,6 +6047,19 @@ export interface components {
             resets_at?: string | null;
             /** Used */
             used: number;
+        };
+        /** OpsRecommendedCron */
+        OpsRecommendedCron: {
+            /** Cron */
+            cron: string;
+            /** Decided By Owner */
+            decided_by_owner: boolean;
+            /** Notes */
+            notes: string[];
+            /** Reason */
+            reason: string;
+            /** Text */
+            text: string;
         };
         /**
          * OpsResources
@@ -5783,6 +6266,13 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /** OpsScheduleIssue */
+        OpsScheduleIssue: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** OpsScheduleItem */
         OpsScheduleItem: {
             /** Allowed Actions */
@@ -5892,6 +6382,15 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** OpsTimelineCount */
+        OpsTimelineCount: {
+            /** Count */
+            count: number;
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
+        };
         /** OpsTimelineHttp */
         OpsTimelineHttp: {
             /** Duration Ms */
@@ -5926,6 +6425,36 @@ export interface components {
             ref: string;
             /** Summary */
             summary: string;
+        };
+        /** OpsTimelineRow */
+        OpsTimelineRow: {
+            /** App */
+            app: string;
+            /** Cadence */
+            cadence: ("retry" | "resume" | "check") | null;
+            /** Label */
+            label: string;
+            /** Long Seconds */
+            long_seconds: number;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Own */
+            own: boolean;
+            /** Runs */
+            runs: components["schemas"]["OpsTimelineRun"][];
+            /** Schedule */
+            schedule: string;
+            /** Seasonal */
+            seasonal: boolean;
+            /** Typical Seconds */
+            typical_seconds: number;
+        };
+        /** OpsTimelineRun */
+        OpsTimelineRun: {
+            /** May Skip */
+            may_skip: boolean;
+            /** Start */
+            start: string;
         };
         /** OpsTransaction */
         OpsTransaction: {
@@ -6101,38 +6630,25 @@ export interface components {
             /** Lon */
             lon: number;
         };
-        /** ProviderKeySecretStatus */
-        ProviderKeySecretStatus: {
-            /**
-             * Configured
-             * @default false
-             */
-            configured: boolean;
-            /**
-             * Error
-             * @description 저장한 값을 읽을 수 없는 까닭
-             */
-            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
-            /**
-             * Hint
-             * @description 끝 4자. 짧은 키면 없다
-             */
-            hint?: string | null;
-        };
         /**
-         * ProviderKeySetting
-         * @description 외부 주소 서비스 API 키 하나의 상태. 값은 담지 않는다.
+         * ProviderKeyItem
+         * @description 외부 API 키 하나의 상태.
          */
-        ProviderKeySetting: {
+        ProviderKeyItem: {
             /** Env Var */
             env_var: string;
+            /**
+             * Env Visible
+             * @description API가 이 환경 변수를 볼 수 있는가. 거짓이면 `none`은 저장하지 않았다는 뜻이다.
+             */
+            env_visible: boolean;
             /** Key */
             key: string;
             /** Label */
             label: string;
             /**
              * Source
-             * @description 지금 쓰는 값의 출처. 관리 화면에서 저장한 값(db)이 환경 변수(env)보다 먼저다
+             * @description 쓰는 값의 출처. `db`는 관리 화면에서 저장한 값, `env`는 환경 설정이다.
              * @enum {string}
              */
             source: "db" | "env" | "none";
@@ -6142,70 +6658,150 @@ export interface components {
             /** Updated By */
             updated_by?: string | null;
         };
-        /** ProviderKeySettings */
+        /**
+         * ProviderKeySecretStatus
+         * @description 저장한 값의 상태. 값은 담지 않는다.
+         */
+        ProviderKeySecretStatus: {
+            /** Configured */
+            configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 풀 수 없는 까닭. 이때 환경 설정의 값으로 대신하지 않는다.
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
+            /**
+             * Hint
+             * @description 끝 네 글자
+             */
+            hint?: string | null;
+        };
+        /**
+         * ProviderKeySettings
+         * @description 관리 화면의 응답. 순서는 앱이 정한 허용 목록의 순서다.
+         */
         ProviderKeySettings: {
             /** Provider Keys */
-            provider_keys: components["schemas"]["ProviderKeySetting"][];
+            provider_keys: components["schemas"]["ProviderKeyItem"][];
             /**
              * Writable
-             * @description false면 암호화 키가 없어 저장할 수 없다
+             * @description 암호화 키가 있어 새 값을 저장할 수 있는가. 지우기는 거짓이어도 된다.
              */
             writable: boolean;
         };
-        /** ProviderKeySettingsUpdate */
-        ProviderKeySettingsUpdate: {
-            /**
-             * Clear Provider Keys
-             * @description 저장한 값을 지울 이름. 지우면 환경 변수 값을 쓴다
-             * @default []
-             */
-            clear_provider_keys: string[];
+        /**
+         * ProviderKeyUpdate
+         * @description 이름별 값. 빠진 이름과 빈 값은 그대로 두고 ``null``은 저장한 값을 지운다.
+         *
+         *     형식이 틀리면 받은 값을 뺀 오류를 낸다. FastAPI의 기본 422 응답은 오류의 ``input``을 그대로
+         *     싣기 때문에, 이름을 잘못 적은 요청의 키가 응답과 로그에 남을 수 있다.
+         */
+        ProviderKeyUpdate: {
             /**
              * Provider Keys
-             * @description 저장할 값. 빈 값은 그대로 둔다
+             * @description 이름 → 값. 빈 값은 그대로 두고 `null`은 저장한 값을 지운다.
              */
-            provider_keys?: {
+            provider_keys: {
                 [key: string]: string | null;
             };
         };
-        /** PublicApiKeyCreateRequest */
-        PublicApiKeyCreateRequest: {
+        /**
+         * PublicApiKeyIssue
+         * @description 발급 요청. 한도는 반드시 보내며 ``null``은 제한 없음이다.
+         */
+        PublicApiKeyIssue: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Label */
-            label?: string | null;
+            label: string;
+            /** Per Day */
+            per_day: number | null;
+            /** Per Minute */
+            per_minute: number | null;
+            /** Scopes */
+            scopes?: string[];
+            /** Sites */
+            sites?: string[];
         };
-        /** PublicApiKeyCreateResponse */
-        PublicApiKeyCreateResponse: {
-            item: components["schemas"]["PublicApiKeySummary"];
-            /**
-             * Key
-             * @description 생성 직후 한 번만 반환되는 VWorld 형식 공개 API 키
-             */
-            key: string;
+        /** PublicApiKeyIssued */
+        PublicApiKeyIssued: {
+            /** Api Key */
+            api_key: string;
+            item: components["schemas"]["PublicApiKeyItem"];
         };
-        /** PublicApiKeySummary */
-        PublicApiKeySummary: {
+        /**
+         * PublicApiKeyItem
+         * @description 목록의 한 줄. ``sites``가 ``null``이면 받는 방법에 제한이 없는 예전 키다.
+         */
+        PublicApiKeyItem: {
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
             /** Created By */
-            created_by?: string | null;
+            created_by: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Id */
+            id: string;
             /** Key Hint */
             key_hint: string;
             /** Label */
-            label?: string | null;
-            /** Public Api Key Id */
-            public_api_key_id: string;
+            label: string | null;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Per Day */
+            per_day: number | null;
+            /** Per Minute */
+            per_minute: number | null;
             /** Revoked At */
-            revoked_at?: string | null;
+            revoked_at: string | null;
             /** Revoked By */
-            revoked_by?: string | null;
+            revoked_by: string | null;
+            /** Scopes */
+            scopes: string[];
+            /** Sites */
+            sites: string[] | null;
             /**
-             * State
+             * Status
              * @enum {string}
              */
-            state: "active" | "revoked";
+            status: "active" | "expired" | "revoked";
+            /** Today Limited */
+            today_limited: number;
+            /** Today Requests */
+            today_requests: number;
+        };
+        /**
+         * PublicApiKeyUpdate
+         * @description 발급한 뒤 바꾸는 요청. 보낸 항목만 바꾼다. ``null``은 제한 없음이나 만료 없음이다.
+         */
+        PublicApiKeyUpdate: {
+            /** Expires At */
+            expires_at?: string | null;
+            /** Per Day */
+            per_day?: number | null;
+            /** Per Minute */
+            per_minute?: number | null;
+            /** Sites */
+            sites?: string[] | null;
+        };
+        /** PublicApiKeyUsageItem */
+        PublicApiKeyUsageItem: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Key Id */
+            key_id: string;
+            /** Limited */
+            limited: number;
+            /** Operation */
+            operation: string;
+            /** Requests */
+            requests: number;
         };
         /** ReadinessComponent */
         ReadinessComponent: {
@@ -10974,7 +11570,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicApiKeySummary"][];
+                    "application/json": components["schemas"]["PublicApiKeyItem"][];
                 };
             };
             /** @description Legacy validation error envelope */
@@ -10988,7 +11584,7 @@ export interface operations {
             };
         };
     };
-    create_public_api_key_v1_admin_public_api_keys_post: {
+    issue_public_api_key_v1_admin_public_api_keys_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -10997,7 +11593,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PublicApiKeyCreateRequest"];
+                "application/json": components["schemas"]["PublicApiKeyIssue"];
             };
         };
         responses: {
@@ -11007,7 +11603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicApiKeyCreateResponse"];
+                    "application/json": components["schemas"]["PublicApiKeyIssued"];
                 };
             };
             /** @description Legacy validation error envelope */
@@ -11021,12 +11617,12 @@ export interface operations {
             };
         };
     };
-    revoke_public_api_key_v1_admin_public_api_keys__public_api_key_id__delete: {
+    revoke_public_api_key_v1_admin_public_api_keys__key_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                public_api_key_id: string;
+                key_id: string;
             };
             cookie?: never;
         };
@@ -11038,7 +11634,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicApiKeySummary"];
+                    "application/json": components["schemas"]["PublicApiKeyItem"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_public_api_key_v1_admin_public_api_keys__key_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicApiKeyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicApiKeyItem"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_public_api_key_usage_v1_admin_public_api_keys__key_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicApiKeyUsageItem"][];
                 };
             };
             /** @description Legacy validation error envelope */
@@ -11266,7 +11928,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProviderKeySettingsUpdate"];
+                "application/json": components["schemas"]["ProviderKeyUpdate"];
             };
         };
         responses: {
@@ -12959,6 +13621,256 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_read_collections_v1_ops_collections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCollectionList_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_read_collection_live_v1_ops_collections_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCollectionLive_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_read_collection_timeline_v1_ops_collections_timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCollectionTimeline_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_read_collection_v1_ops_collections__schedule__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCollectionDetail_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ops_read_collection_preview_v1_ops_collections__schedule__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsEnvelope_OpsCollectionPreview_"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

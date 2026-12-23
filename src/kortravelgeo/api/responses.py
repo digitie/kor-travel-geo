@@ -179,7 +179,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(KorTravelGeoError)
     async def handle_ktg_error(request: Request, exc: KorTravelGeoError) -> ORJSONResponse:
         return ORJSONResponse(
-            error_payload(exc, path=request.url.path), status_code=exc.http_status
+            error_payload(exc, path=request.url.path),
+            status_code=exc.http_status,
+            headers=None if exc.retry_after is None else {"Retry-After": str(exc.retry_after)},
         )
 
     @app.exception_handler(StarletteHTTPException)

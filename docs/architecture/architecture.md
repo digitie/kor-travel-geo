@@ -338,6 +338,10 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
   **일시 추가**: hot-swap·blue-green·복원 같은 관리 작업 중에는 짧게 쓰는 엔진이 연결 1~3개를 더 연다(교체·복원 중에만).
   geo API는 uvicorn 단일 프로세스다 — 프로세스를 늘리면 위 합이 프로세스 수만큼 곱해지므로 공용 instance의 `max_connections` 예산
   (Manager 정본)과 함께 늘린다. 단위 시험 `test_ops_console_db_pools_stay_inside_the_budget`이 배선을 고정한다.
+- **DB 접속 이름**: `pg_stat_activity.application_name`으로 어느 쪽 접속인지 구분한다. API `geo-api`(브리지 leader는
+  `kor-travel-geo-ops-bridge`), 실행 중인 Dagster 작업 `dagster-run:<run_id 앞 8자>`, 그 밖의 Dagster 접속 `geo-dagster`,
+  수집 화면의 일정 읽기와 부하 기록 `geo-collection-screen`, 백업·복원 명령 `geo-backup`. 기본 이름은 이미지의 `PGAPPNAME`이다.
+- **수집 화면의 접속**: code server가 코드를 읽을 때와, 작업이 도는 동안 부하를 적을 때(15초마다) 하나를 열고 바로 닫는다.
 - **지표**: 호스트·컨테이너는 Prometheus — geo는 odroid라 Manager가 마련할 n150 Prometheus 질의 경로가 선행이다. DB 활동은 Manager가 geo DB에 만든
   `ops_monitor` `SECURITY DEFINER` 함수(앱 역할에 `pg_read_all_stats` 없음).
 - **경보**: 다섯 앱 공용 Telegram 운영 bot·그룹 하나(메시지에 앱 이름, 비밀은 Manager 주입).

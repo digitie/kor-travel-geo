@@ -17,11 +17,12 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from kortravelcommon.web.access_log import SecretQueryLogFilter
 from uvicorn.logging import AccessFormatter
 
 from kortravelgeo.api.app import create_app
 from kortravelgeo.api.log_redaction import (
-    SecretQueryParamFilter,
+    REDACTOR,
     install_log_redaction,
     redact_log_text,
 )
@@ -112,6 +113,16 @@ def test_shipped_api_cmd_access_log_masks_query_api_key(tmp_path: Path) -> None:
                 json={"query": "서울특별시 중구 세종대로 110"},
                 timeout=30,
             )
+            httpx.get(
+                f"{base_url}/v1/address/reverse",
+                params={"x": "126.977961", "y": "37.566536", "type": "road", "key": _SECRET},
+                timeout=30,
+            )
+            httpx.get(
+                f"{base_url}/v1/address/geocode",
+                params={"address": "세종대로 110", "token": _SECRET, "key": _SECRET},
+                timeout=30,
+            )
         finally:
             _stop(process)
 
@@ -120,6 +131,16 @@ def test_shipped_api_cmd_access_log_masks_query_api_key(tmp_path: Path) -> None:
     access_lines = [line for line in output.splitlines() if '"POST /v2/geocode?' in line]
     assert len(access_lines) == 1, output
     assert '"POST /v2/geocode?key=[REDACTED] HTTP/1.1"' in access_lines[0]
+    assert (
+        '"GET /v1/address/reverse?x=[REDACTED]&y=[REDACTED]&type=road&key=[REDACTED] HTTP/1.1"'
+        in output
+    )
+    assert (
+        '"GET /v1/address/geocode?address=[REDACTED]&token=[REDACTED]&key=[REDACTED] HTTP/1.1"'
+        in output
+    )
+    for place in ("126.977961", "37.566536", "세종대로", "%EC%84%B8"):
+        assert place not in output
 
 
 _LOGGER_NAMES = ("uvicorn", "uvicorn.access", "uvicorn.error", "httpx", "httpcore")
@@ -177,7 +198,7 @@ def _capture(logger_name: str, formatter: logging.Formatter) -> io.StringIO:
 def test_redact_log_text_masks_value_and_keeps_name(name: str) -> None:
     text = f"/v2/geocode?address=seoul&{name}={_SECRET}&type=road"
 
-    expected = f"/v2/geocode?address=seoul&{name}=[REDACTED]&type=road"
+    expected = f"/v2/geocode?address=[REDACTED]&{name}=[REDACTED]&type=road"
     assert redact_log_text(text) == expected
 
 
@@ -215,13 +236,36 @@ def test_redact_log_text_examples(text: str, expected: str) -> None:
     "text",
     [
         "/v1/healthz",
-        "/v1/address/search?query=key%3Dvalue&keyword=seoul&page=1&size=10",
-        "/v2/geocode?address=key&type=road",
+        "/v1/address/search?type=road&sig_cd=11110&bjd_cd=1111010100&page=1&size=10",
+        "/v1/address/reverse?crs=EPSG:4326&radius_m=50",
         "keyword=only-a-fragment-without-separator",
     ],
 )
 def test_redact_log_text_keeps_non_secret_text(text: str) -> None:
     assert redact_log_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("/v1/address/geocode?address=%EC%84%B8%EC%A2%85%EB%8C%80%EB%A1%9C+110&type=road",
+         "/v1/address/geocode?address=[REDACTED]&type=road"),
+        ("/v1/address/search?query=%EC%84%B8%EC%A2%85&page=2",
+         "/v1/address/search?query=[REDACTED]&page=2"),
+        ("/v1/address/reverse?x=126.97796&y=37.566536&crs=EPSG:4326",
+         "/v1/address/reverse?x=[REDACTED]&y=[REDACTED]&crs=EPSG:4326"),
+        ("/v1/address/zipcode?bd_mgt_sn=1111010100&include_bulk=false",
+         "/v1/address/zipcode?bd_mgt_sn=[REDACTED]&include_bulk=false"),
+        # 우리 API에 없는 이름으로 보내 422가 나도 값은 남지 않는다.
+        ("/v1/address/reverse?lat=37.566536&lon=126.97796&road_address=%EC%84%B8%EC%A2%85",
+         "/v1/address/reverse?lat=[REDACTED]&lon=[REDACTED]&road_address=[REDACTED]"),
+        ("https://api.vworld.invalid/req/address?point=126.97%2C37.56&crs=epsg:4326",
+         "https://api.vworld.invalid/req/address?point=[REDACTED]&crs=epsg:4326"),
+    ],
+)
+def test_looked_up_place_is_masked(target: str, expected: str) -> None:
+    """찾은 주소와 좌표는 가리고, 원인을 찾는 데 쓰는 나머지 인자는 남긴다."""
+    assert redact_log_text(target) == expected
 
 
 def test_access_log_line_is_masked_through_uvicorn_formatter(restore_loggers: None) -> None:
@@ -242,7 +286,8 @@ def test_access_log_line_is_masked_through_uvicorn_formatter(restore_loggers: No
     )
 
     assert stream.getvalue() == (
-        '127.0.0.1:50000 - "GET /v2/reverse?x=127&y=37&KEY=[REDACTED] HTTP/1.1" 200 OK\n'
+        '127.0.0.1:50000 - "GET /v2/reverse?x=[REDACTED]&y=[REDACTED]&KEY=[REDACTED] HTTP/1.1"'
+        " 200 OK\n"
     )
 
 
@@ -311,8 +356,8 @@ def test_httpx_request_log_is_quiet_and_masked(restore_loggers: None) -> None:
 
     output = stream.getvalue()
     assert _SECRET not in output
-    assert "GET https://api.vworld.invalid/req/address?key=[REDACTED]&address=seoul" in output
-    assert "addrLinkApi.do?confmKey=[REDACTED]&keyword=seoul" in output
+    assert "GET https://api.vworld.invalid/req/address?key=[REDACTED]&address=[REDACTED]" in output
+    assert "addrLinkApi.do?confmKey=[REDACTED]&keyword=[REDACTED]" in output
 
 
 def test_operator_configured_httpx_level_is_kept(restore_loggers: None) -> None:
@@ -357,7 +402,7 @@ def test_create_app_installs_redaction_once(restore_loggers: None) -> None:
 
     for name in ("uvicorn.access", "uvicorn.error", "httpx"):
         filters = logging.getLogger(name).filters
-        assert sum(isinstance(item, SecretQueryParamFilter) for item in filters) == 1, name
+        assert sum(isinstance(item, SecretQueryLogFilter) for item in filters) == 1, name
 
 
 def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
@@ -365,13 +410,13 @@ def test_log_text_applies_common_rules_and_the_geo_suffix_rule() -> None:
 
     from kortravelgeo.api.log_redaction import redact_log_text
 
-    line = f"GET /v2/reverse?client_key={_SECRET}&x=1 Authorization: Bearer {_SECRET}"
+    line = f"GET /v2/reverse?client_key={_SECRET}&page=1 Authorization: Bearer {_SECRET}"
     # Common 1.7.0(#228)부터 Common 규칙도 `…_key` 이름을 가린다. Geo 추가 규칙은 그 이전 Common과의
     # 호환용으로 남고, 결과는 같다.
     assert f"client_key={_SECRET}" not in redact_text(line)
     masked = redact_log_text(line)
     assert _SECRET not in masked
-    assert "client_key=[REDACTED]&x=1" in masked
+    assert "client_key=[REDACTED]&page=1" in masked
     # Bearer 토큰은 Common 규칙이 가린다.
     assert "Bearer [REDACTED]" in masked
 
@@ -402,7 +447,7 @@ def test_filter_masks_with_common_rules(restore_loggers: None) -> None:
         "uvicorn.error", logging.ERROR, __file__, 1, "upstream said %s",
         (f"Bearer {_SECRET}",), None,
     )
-    SecretQueryParamFilter().filter(record)
+    SecretQueryLogFilter(REDACTOR).filter(record)
     assert _SECRET not in record.getMessage()
 
 
@@ -412,7 +457,7 @@ def test_filter_keeps_a_format_string_whose_placeholder_common_would_mask(
     record = logging.LogRecord(
         "uvicorn.error", logging.ERROR, __file__, 1, "token=%s user %s", (_SECRET, "u"), None,
     )
-    SecretQueryParamFilter().filter(record)
+    SecretQueryLogFilter(REDACTOR).filter(record)
     message = record.getMessage()  # 자리표시자가 남아 있어야 형식화가 깨지지 않는다
     assert message.endswith(" user u")
     assert _SECRET not in message
@@ -425,6 +470,6 @@ def test_filter_handles_mapping_args_whose_placeholder_common_would_mask(
         "uvicorn.error", logging.ERROR, __file__, 1, "token=%(t)s user %(u)s", (), None,
     )
     record.args = {"t": _SECRET, "u": "u"}
-    SecretQueryParamFilter().filter(record)
+    SecretQueryLogFilter(REDACTOR).filter(record)
     message = record.getMessage()
     assert message == "token=[REDACTED] user u"

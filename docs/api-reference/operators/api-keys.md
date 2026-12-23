@@ -28,9 +28,28 @@ v1/v2 public endpoint는 Admin 역할과 분리된 공개 API key를 요구한�
 함께 보내면 값이 같아야 하고, 같은 위치에 반복한 key는 값이 같더라도 거부된다. key는 1~128자다.
 header는 public endpoint 인증만 수행하며 Admin/ops 권한을 부여하지 않는다.
 
-공개 key는 Admin UI 또는 `/v1/admin/public-api-keys`에서 생성·폐기한다. 평문은 생성 응답에서
-한 번만 반환되고 DB에는 hash와 hint만 남는다. 활성 DB key가 없을 때만 `KTG_VWORLD_API_KEY`가
-기본 공개 key로 동작한다.
+공개 key는 관리 화면의 설정 또는 `/v1/admin/public-api-keys`에서 발급하고 바꾸고 폐기한다. 원문은 발급 응답에서
+한 번만 반환되고 DB에는 SHA-256과 끝 6자만 남는다. 폐기하지 않은 DB key가 없을 때만 `KTG_VWORLD_API_KEY`가
+기본 공개 key로 동작한다. 만료된 key도 폐기하기 전에는 기본 key를 막는다.
+
+| 항목 | 뜻 |
+|---|---|
+| `label` | 이름. 꼭 적는다 |
+| `per_minute`, `per_day` | 분·하루(KST 자정부터) 호출 한도. 꼭 적고, 제한이 없으면 `null`이다 |
+| `sites` | 브라우저에서 쓸 사이트(`https://map.example.kr`). 넣으면 그 사이트의 요청만 받고 `key` query로 보낼 수 있다. 비우면 서버용이라 header로만 받는다 |
+| `expires_at` | 만료 시각. 없으면 만료하지 않는다 |
+
+한도, 사이트, 만료가 없던 때 발급한 key는 그대로 통하고 `key` query로도 받는다.
+
+| 응답 | 뜻 |
+|---|---|
+| 401 | 없는 key, 폐기했거나 만료된 key |
+| 403 | 서버용 key를 `key` query로 보냄, 허용하지 않은 사이트 |
+| 429 | 호출 한도를 넘음. `Retry-After` 초 뒤에 다시 보낸다 |
+| 503 | key 목록을 1분 넘게 읽지 못해 확인할 수 없음 |
+
+발급·변경·폐기는 다른 API 프로세스에도 약 5초 안에 적용된다. DB를 읽지 못하면 마지막 목록을 1분까지 쓴다. key마다 날짜와 경로별 호출 수를
+`GET /v1/admin/public-api-keys/{id}/usage`로 본다. 최근 30일을 보이고 90일 동안 보관한다.
 
 ## v2 설계 참고 API
 

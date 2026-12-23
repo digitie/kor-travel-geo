@@ -995,7 +995,7 @@ CREATE TABLE IF NOT EXISTS ops.consistency_case_inputs (
   PRIMARY KEY (consistency_case_code, category)
 );
 
--- Keep in sync with alembic 0022_public_api_keys and infra/sql.py SCHEMA_SQL.
+-- Keep in sync with alembic 0022_public_api_keys, 0043_public_api_key_limits and infra/sql.py SCHEMA_SQL.
 CREATE TABLE IF NOT EXISTS ops.public_api_keys (
   public_api_key_id UUID PRIMARY KEY,
   key_hash          TEXT NOT NULL UNIQUE CHECK (key_hash ~ '^[0-9a-f]{64}$'),
@@ -1006,19 +1006,97 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys (
   created_by        TEXT,
   revoked_at        TIMESTAMPTZ,
   revoked_by        TEXT,
+  scopes            TEXT[] NOT NULL DEFAULT ARRAY['public:read'],
+  expires_at        TIMESTAMPTZ,
+  per_minute        INTEGER,
+  per_day           INTEGER,
+  sites             TEXT[],
   CHECK (
     (state = 'active' AND revoked_at IS NULL AND revoked_by IS NULL)
     OR (state = 'revoked' AND revoked_at IS NOT NULL)
-  )
+  ),
+  CONSTRAINT ck_public_api_keys_scopes CHECK (
+    array_to_string(scopes, ',', '') ~ '^public:[a-z0-9:._-]{1,57}(,public:[a-z0-9:._-]{1,57})*$'),
+  CONSTRAINT ck_public_api_keys_limits CHECK (per_minute > 0 AND per_day > 0)
 );
 
--- Keep in sync with alembic 0041_provider_keys. Ciphertext only (Fernet tokens start with gAAAAA).
+-- Keep in sync with alembic 0043_public_api_key_limits. Written by the API, not by admins.
+CREATE TABLE IF NOT EXISTS ops.public_api_keys_counters (
+  key_id        UUID PRIMARY KEY,
+  last_used_at  TIMESTAMPTZ NOT NULL,
+  day           DATE NOT NULL,
+  day_count     BIGINT NOT NULL,
+  minute        TIMESTAMPTZ NOT NULL,
+  minute_count  INTEGER NOT NULL
+) WITH (fillfactor = 50);
+
+CREATE TABLE IF NOT EXISTS ops.public_api_keys_usage (
+  key_id     UUID NOT NULL,
+  day        DATE NOT NULL,
+  operation  TEXT NOT NULL,
+  requests   BIGINT NOT NULL,
+  limited    BIGINT NOT NULL,
+  PRIMARY KEY (key_id, day, operation)
+) WITH (fillfactor = 80);
+
+-- Keep in sync with alembic 0044_collection_screen. Columns come from kortravelcommon.
+CREATE TABLE IF NOT EXISTS ops.dagster_schedule_settings (
+  schedule_name     VARCHAR(200) PRIMARY KEY,
+  cron              VARCHAR(120),
+  base_cron         VARCHAR(500) NOT NULL,
+  revision          INTEGER NOT NULL,
+  applied_cron      VARCHAR(500),
+  applied_revision  INTEGER,
+  applied_at        TIMESTAMPTZ,
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by        VARCHAR(200) NOT NULL,
+  reason            VARCHAR(500) NOT NULL,
+  CONSTRAINT dagster_schedule_settings_revision_check CHECK (revision >= 1),
+  CONSTRAINT dagster_schedule_settings_applied_revision_check CHECK (
+    applied_revision IS NULL OR applied_revision <= revision),
+  CONSTRAINT dagster_schedule_settings_applied_shape_check CHECK (
+    (applied_revision IS NULL) = (applied_at IS NULL)
+    AND (applied_revision IS NULL) = (applied_cron IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS ops.collection_run_load (
+  run_id                VARCHAR(36) PRIMARY KEY,
+  job_name              VARCHAR(200) NOT NULL,
+  started_at            TIMESTAMPTZ NOT NULL,
+  sampled_at            TIMESTAMPTZ NOT NULL,
+  finished              BOOLEAN NOT NULL,
+  samples               INTEGER NOT NULL,
+  cpu_seconds           DOUBLE PRECISION NOT NULL,
+  peak_rss_bytes        BIGINT NOT NULL,
+  read_bytes            BIGINT NOT NULL,
+  write_bytes           BIGINT NOT NULL,
+  db_active_seconds     DOUBLE PRECISION NOT NULL,
+  db_lock_seconds       DOUBLE PRECISION NOT NULL,
+  db_read_bytes         BIGINT NOT NULL,
+  db_wal_bytes          BIGINT NOT NULL,
+  now_cpu_cores         DOUBLE PRECISION NOT NULL,
+  now_rss_bytes         BIGINT NOT NULL,
+  now_read_per_second   DOUBLE PRECISION NOT NULL,
+  now_write_per_second  DOUBLE PRECISION NOT NULL,
+  now_db_sessions       INTEGER NOT NULL,
+  now_db_active         INTEGER NOT NULL,
+  now_db_waiting        INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ops.collection_run_load_watch (
+  id     SMALLINT PRIMARY KEY,
+  until  TIMESTAMPTZ NOT NULL,
+  CONSTRAINT collection_run_load_watch_one_row_check CHECK (id = 1)
+);
+
+-- Keep in sync with alembic 0042_provider_keys_common. Ciphertext only (Fernet: gAAAAA...).
 CREATE TABLE IF NOT EXISTS ops.provider_keys (
-  name        TEXT PRIMARY KEY,
-  ciphertext  TEXT NOT NULL CHECK (ciphertext LIKE 'gAAAAA%'),
-  hint        TEXT CHECK (char_length(hint) = 4),
+  key         VARCHAR(64) PRIMARY KEY,
+  ciphertext  TEXT NOT NULL,
+  hint        VARCHAR(8),
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_by  TEXT
+  updated_by  VARCHAR(200),
+  CONSTRAINT ck_provider_keys_ciphertext CHECK (ciphertext LIKE 'gAAAAA%')
 );
 
 -- 공용 운영 콘솔 원장·저장 표(T-329: ops.ops_event·ops_event_watermark·ops_event_pending·

@@ -9,6 +9,7 @@ import Job from "@/app/admin/ops/dagster/jobs/[jobKey]/page";
 import Run from "@/app/admin/ops/dagster/runs/[runId]/page";
 import Failures from "@/app/admin/ops/failures/page";
 import Datasets from "@/app/admin/ops/datasets/page";
+import Collections from "@/app/admin/ops/collections/page";
 import Schedules from "@/app/admin/ops/schedules/page";
 import History from "@/app/admin/ops/x/history/page";
 import LoadLogs from "@/app/admin/ops/x/load-logs/page";
@@ -49,7 +50,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it.each([
-  ["개요", Overview], ["카탈로그", Catalog], ["스케줄", Schedules], ["데이터셋", Datasets],
+  ["개요", Overview], ["카탈로그", Catalog], ["스케줄", Schedules], ["데이터셋", Datasets], ["수집 일정", Collections],
   ["이력", History], ["적재 로그", LoadLogs],
   ["실패", () => Failures({ searchParams: Promise.resolve({}) })],
   ["job", () => Job({ params: Promise.resolve({ jobKey: "geo:sample" }) })],

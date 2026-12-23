@@ -664,7 +664,7 @@ async def test_async_client_geocode_skips_supplements_when_input_matches_refined
         ({"query": "테헤란 152"}, "테헤란 152", "road"),
         ({"query": "서울특별시 강남구 123"}, "서울특별시 강남구 123", "road"),
         ({"query": "삼평동 681"}, "삼평동 681", "road"),
-        ({"query": "성남시 분당구 삼평동 681"}, "성남시 분당구 삼평동 681", "road"),
+        ({"query": "성남시 분당구 삼평동 681"}, "성남시 분당구 삼평동 681", "parcel"),
         ({"query": "서울특별시 태평로1가 31"}, "서울특별시 태평로1가 31", "road"),
         (
             {"query": "존재하지않는엉터리주소zzqqxx9999"},
@@ -758,8 +758,6 @@ async def test_async_client_geocode_skips_supplements_for_jibun_query(
         "테헤란 152",
         "서울특별시 강남구 123",
         "삼평동 681",
-        "성남시 분당구 삼평동 681",
-        "중구 태평로1가 31",
         "서울특별시 태평로1가 31",
         "존재하지않는엉터리주소zzqqxx9999",
         # T-320: 시군구가 없는 시도는 세종특별자치시뿐이다 — 다른 시도에서 시군구를 빠뜨린
@@ -775,8 +773,40 @@ def test_geocode_lookup_type_keeps_anchorless_jibun_query_on_road(query: str) ->
     parts = parse_address(query)
     assert parts.is_road is False
     assert parts.mnnm is not None
-    assert not (parts.si and parts.sgg and (parts.emd or parts.li))
+    assert not (parts.sgg and (parts.emd or parts.li))
     assert AsyncAddressClient._geocode_lookup_type(GeocodeV2Input(query=query)) == "road"
+
+
+@pytest.mark.parametrize(("region_match", "collects"), [(None, True), ("ambiguous", False)])
+def test_ambiguous_road_answer_gets_no_supplements(region_match: Any, collects: bool) -> None:
+    """모호한 후보는 0.5를 넘지 않는다. 신뢰도가 더 높은 도로 대표점을 섞지 않는다."""
+    address = "남구 희망로 5"
+    response = GeocodeResponse(
+        service=ServiceMeta(name="kor-travel-geo", operation="geocode"),
+        status="OK",
+        input=GeocodeInput(address=address),
+        x_extension=GeocodeExtension(source="local", confidence=0.5, region_match=region_match),
+    )
+    assert (
+        AsyncAddressClient._should_collect_geocode_supplements(
+            GeocodeV2Input(query=address), response, address, "road"
+        )
+        is collects
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "성남시 분당구 삼평동 681",
+        "중구 태평로1가 31",
+        "충주시 중앙탑면 탑평리 54-1",
+        "수원시 인계동 1111",
+        "팔달구 인계동 1111",
+    ],
+)
+def test_geocode_lookup_type_sends_jibun_without_sido_to_parcel(query: str) -> None:
+    assert AsyncAddressClient._geocode_lookup_type(GeocodeV2Input(query=query)) == "parcel"
 
 
 # T-317 2차 리뷰 입력 중 읍면동(리) 바로 다음에 번지가 없는 query. 옛 parser는 마지막 숫자(층·

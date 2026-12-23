@@ -10,6 +10,23 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any, Literal, Self, TypeVar
 
+from kortravelcommon.external_keys.api import (
+    PublicApiKeyIssue,
+    PublicApiKeyIssued,
+    PublicApiKeyItem,
+    PublicApiKeyUpdate,
+    PublicApiKeyUsageItem,
+)
+from kortravelcommon.external_keys.runtime import PublicApiKeys
+from kortravelcommon.provider_keys import AsyncProviderKeys
+from kortravelcommon.provider_keys.api import (
+    PROVIDER_KEY_ERRORS,
+    ProviderKeySettings,
+    ProviderKeyUpdate,
+)
+from kortravelcommon.provider_keys.api import (
+    provider_key_settings as shown_provider_keys,
+)
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -68,10 +85,6 @@ from .dto.admin import (
     OpsArtifact,
     OpsAuditOutcome,
     PgStatStatementSnapshot,
-    ProviderKeySettings,
-    ProviderKeySettingsUpdate,
-    PublicApiKeyCreateResponse,
-    PublicApiKeySummary,
     RestoreCreateRequest,
     RestoreDrillResult,
     RestoreDryRunResult,
@@ -147,6 +160,7 @@ from .dto.zipcode import ZipcodeResponse
 from .exceptions import GeometryTimeoutError, InvalidAddressError, NotFoundError
 from .infra.admin_repo import AdminRepository
 from .infra.cache import GeoCacheRepository, make_cache_key
+from .infra.credentials import credential_cipher
 from .infra.dataset_ref import DatasetRefCache
 from .infra.db_capabilities import db_lifecycle_capabilities, require_db_lifecycle
 from .infra.engine import make_async_engine
@@ -156,8 +170,14 @@ from .infra.geocode_repo import GeocodeRepository
 from .infra.geometry_repo import GeometryRepository
 from .infra.hotswap import inspect_restore_hot_swap_plan, validate_maintenance_database
 from .infra.pobox_repo import PoboxRepository
-from .infra.provider_keys import ProviderKeyStore, normalize_update
-from .infra.public_api_keys import PublicApiKeyRepository
+from .infra.provider_keys import (
+    REQUEST_AUDIT,
+    effective_settings,
+    make_provider_keys,
+    provider_key_failure,
+    unreadable_provider_keys_error,
+)
+from .infra.public_api_keys import PublicApiKeyRepository, make_public_api_keys
 from .infra.result_cache import CacheService, MemoryResultCache
 from .infra.reverse_repo import ReverseRepository
 from .infra.search_repo import SearchRepository
@@ -180,7 +200,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
 # geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석. 4: 옛 법정동 표.
-_GEOCODE_CACHE_RULES = 4
+# 5: 시도나 시군구를 빼거나 시·구 한쪽만 적은 주소.
+_GEOCODE_CACHE_RULES = 5
 
 
 def _external_answer(
@@ -289,7 +310,10 @@ class AsyncAddressClient:
         self.closed = True
         self._dataset_ref_cache = DatasetRefCache()
         self._memory_result_cache = MemoryResultCache(self.settings.cache_memory_max_bytes)
-        self._provider_keys = ProviderKeyStore(self.settings)
+        # 암호화 키의 형식이 틀리면 여기서 실패해 앱이 뜨지 않는다.
+        self._credential_cipher = credential_cipher(self.settings)
+        self._provider_keys: AsyncProviderKeys | None = None
+        self._public_api_keys: PublicApiKeys | None = None
         self._external = ExternalGeocodeClient(self.settings)
         self._former_sido_lookup = FormerSidoLookup(self.settings, self._external)
 
@@ -562,18 +586,16 @@ class AsyncAddressClient:
         """v2 입력을 내부 v1 lookup type으로 정한다.
 
         명시 필드(road_address/jibun_address)는 호출자가 고른 type을 그대로 따른다. 자유 텍스트
-        ``query``만 파싱해서 시도·시군구·읍면동(리)을 모두 갖춘 지번 주소면 곧바로 parcel로
-        보낸다(T-317). 지번 파싱 결과에는 도로명이 없어 road lookup은 SQL 없이 NOT_FOUND가
-        되므로 road 선행 후 parcel 재시도는 캐시 왕복만 늘린다.
+        ``query``만 파싱해서 시군구와 읍면동(리)을 갖춘 지번 주소면 곧바로 parcel로 보낸다(T-317).
+        지번 파싱 결과에는 도로명이 없어 road lookup은 SQL 없이 NOT_FOUND가 되므로 road 선행 후
+        parcel 재시도는 캐시 왕복만 늘린다. 시도는 없어도 된다(``중구 태평로1가 31``). 그런 지번은
+        법정동 코드를 먼저 찾으므로 전국 지번 색인을 훑지 않는다.
 
-        행정구역 anchor가 모자란 지번 파싱(``코엑스 123``, ``삼평동 681``, ``중구 태평로1가
-        31``)은 parcel로 보내지 않는다. 번호만 있는 텍스트도 지번으로 파싱되므로 읍면동·리가
-        없으면 임의 동의 같은 번지를 OK로 돌려주고, 시도+시군구가 없으면
-        ``idx_mv_jibun_name_exact(si_nm, sgg_nm, ...)``를 못 타 전국 지번 index 전체
-        스캔(운영 cold 수~수십 초, API statement_timeout 5초 초과 → 503)이 된다. 이런 입력과
-        국가지점번호·파싱 불가 입력은 기존처럼 road 경로에 맡긴다(core geocode가
-        국가지점번호를 type과 무관하게 먼저 처리하고, 나머지는 SQL 없는 NOT_FOUND 뒤 도로
-        geometry/행정구역 후보 fallback으로 이어진다).
+        시군구나 읍면동이 없는 지번 파싱(``코엑스 123``, ``삼평동 681``)은 parcel로 보내지 않는다.
+        번호만 있는 텍스트도 지번으로 파싱되므로 읍면동·리가 없으면 임의 동의 같은 번지를 OK로
+        돌려준다. 이런 입력과 국가지점번호·파싱 불가 입력은 기존처럼 road 경로에 맡긴다(core
+        geocode가 국가지점번호를 type과 무관하게 먼저 처리하고, 나머지는 SQL 없는 NOT_FOUND 뒤
+        도로 geometry/행정구역 후보 fallback으로 이어진다).
 
         번지 위치는 ``parse_address``가 정한다(T-320). 읍면동(리)가 있는 지번 파싱은 그 바로
         다음 토큰을 번지로 잡고, 그 자리에 번지가 없으면(``역삼동 스타벅스 2층``·``관악구
@@ -593,7 +615,7 @@ class AsyncAddressClient:
         except InvalidAddressError:
             return "road"
         has_sgg = parts.sgg is not None or parts.sido_without_sgg
-        if parts.is_road or not (parts.si and has_sgg and (parts.li or parts.emd)):
+        if parts.is_road or not (has_sgg and (parts.li or parts.emd)):
             return "road"
         return "parcel"
 
@@ -611,6 +633,9 @@ class AsyncAddressClient:
         if lookup_type == "parcel":
             return False
         if response.x_extension and response.x_extension.national_point_number:
+            return False
+        # 모호한 답에는 0.5를 넘는 도로 대표점을 섞지 않는다. 고를 것은 같은 주소의 후보뿐이다.
+        if response.x_extension and response.x_extension.region_match == "ambiguous":
             return False
         source = response.x_extension.source if response.x_extension else "local"
         if source not in {"local", "cache"}:
@@ -1194,64 +1219,110 @@ class AsyncAddressClient:
 
     async def _refresh_provider_keys(self) -> None:
         """외부에 묻기 직전에 부른다. 관리 화면에서 바꾼 키를 정해진 시간 안에 쓰게 한다."""
-        await self._provider_keys.refresh(self._engine())
-        self._use_provider_keys()
+        keys = self._provider_key_store()
+        await keys.refresh()
+        self._use_provider_keys(keys)
 
-    def _use_provider_keys(self) -> None:
+    def _provider_key_store(self) -> AsyncProviderKeys:
+        if self._provider_keys is None:
+            self._provider_keys = make_provider_keys(
+                self._engine(), self.settings, self._credential_cipher
+            )
+        return self._provider_keys
+
+    def _use_provider_keys(self, keys: AsyncProviderKeys) -> None:
         before = self._external.settings.vworld_api_key
-        self._external.settings = self._provider_keys.effective
-        self._external.withheld = self._provider_keys.withheld
+        self._external.settings, self._external.withheld = effective_settings(keys, self.settings)
         if self._external.settings.vworld_api_key != before:
             self._former_sido_lookup.reset()
 
     async def epost_settings(self) -> Settings:
         """우체국 파일을 내려받을 때 쓸 설정. 관리 화면에서 저장한 키가 먼저다."""
         await self._refresh_provider_keys()
-        return self._provider_keys.require("epost_api_key")
+        if "epost_api_key" in self._external.withheld:
+            raise unreadable_provider_keys_error()
+        return self._external.settings
 
     async def provider_key_settings(self) -> ProviderKeySettings:
-        result = await self._provider_keys.describe(self._engine())
-        self._use_provider_keys()
-        return result
+        keys = self._provider_key_store()
+        try:
+            statuses = await keys.statuses()
+        except PROVIDER_KEY_ERRORS as exc:
+            raise provider_key_failure(exc) from None
+        self._use_provider_keys(keys)
+        return shown_provider_keys(keys, statuses)
 
     async def update_provider_keys(
         self,
-        req: ProviderKeySettingsUpdate,
+        req: ProviderKeyUpdate,
         *,
         actor: str | None,
         audit: Mapping[str, Any],
     ) -> ProviderKeySettings:
-        writes, clear = normalize_update(req.provider_keys, req.clear_provider_keys)
-        result = await self._provider_keys.update(
-            self._engine(), writes=writes, clear=clear, actor=actor, audit=audit
-        )
-        self._use_provider_keys()
-        return result
+        keys = self._provider_key_store()
+        token = REQUEST_AUDIT.set(audit)
+        try:
+            statuses = await keys.save(req.provider_keys, actor=actor)
+        except PROVIDER_KEY_ERRORS as exc:
+            raise provider_key_failure(exc) from None
+        finally:
+            REQUEST_AUDIT.reset(token)
+        self._use_provider_keys(keys)
+        return shown_provider_keys(keys, statuses)
 
-    async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeySummary]:
+    @property
+    def public_api_keys(self) -> PublicApiKeys:
+        """발급한 키를 확인하는 저장소. API가 시작할 때 ``start()``, 끝날 때 ``stop()``을 부른다."""
+        if self._public_api_keys is None:
+            self._public_api_keys = make_public_api_keys(self._engine(), self.settings)
+        return self._public_api_keys
+
+    async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeyItem]:
         return await PublicApiKeyRepository(self._engine()).list_keys(limit=limit)
 
-    async def create_public_api_key(
-        self,
-        *,
-        label: str | None = None,
-        created_by: str | None = None,
-    ) -> PublicApiKeyCreateResponse:
-        return await PublicApiKeyRepository(self._engine()).create_key(
-            label=label,
-            created_by=created_by,
+    async def purge_collection_loads(self) -> int:
+        """보관 기간이나 작업별 개수를 넘은 수집 실행 기록을 지운다."""
+        from kortravelcommon.collection_load import delete_old_loads
+
+        from kortravelgeo.infra.collection_catalog import COLLECTION_LOAD_TABLES
+
+        total = 0
+        while True:
+            async with self._engine().begin() as conn:
+                deleted = await conn.run_sync(
+                    lambda sync: delete_old_loads(sync, COLLECTION_LOAD_TABLES)
+                )
+            total += deleted
+            if not deleted:
+                return total
+
+    async def public_api_key_usage(self, key_id: str) -> list[PublicApiKeyUsageItem]:
+        return await PublicApiKeyRepository(self._engine()).usage(key_id)
+
+    async def issue_public_api_key(
+        self, req: PublicApiKeyIssue, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyIssued:
+        result = await PublicApiKeyRepository(self._engine()).issue(req, actor=actor, audit=audit)
+        await self.public_api_keys.refresh()
+        return result
+
+    async def update_public_api_key(
+        self, key_id: str, req: PublicApiKeyUpdate, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyItem:
+        result = await PublicApiKeyRepository(self._engine()).update(
+            key_id, req, actor=actor, audit=audit
         )
+        await self.public_api_keys.refresh()
+        return result
 
     async def revoke_public_api_key(
-        self,
-        public_api_key_id: str,
-        *,
-        revoked_by: str | None = None,
-    ) -> PublicApiKeySummary:
-        return await PublicApiKeyRepository(self._engine()).revoke_key(
-            public_api_key_id,
-            revoked_by=revoked_by,
+        self, key_id: str, *, actor: str | None, audit: Mapping[str, Any]
+    ) -> PublicApiKeyItem:
+        result = await PublicApiKeyRepository(self._engine()).revoke(
+            key_id, actor=actor, audit=audit
         )
+        await self.public_api_keys.refresh()
+        return result
 
     async def recent_logs(self, *, limit: int = 200) -> list[str]:
         return await AdminRepository(self._engine()).recent_log_lines(limit=limit)

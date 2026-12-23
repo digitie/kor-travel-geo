@@ -352,6 +352,11 @@ raw SQL 상수(`_LOOKUP_ROAD`, `_LOOKUP_JIBUN`, `_FUZZY_ROADS` 등)를 `text(...
 
 자세한 SQL은 첨부 §7.3 참조 (`mv_geocode_target`을 단일 lookup 대상으로).
 
+시도나 시군구를 뺀 지번은 경계 표에서 법정동 코드를 먼저 찾고 `idx_mv_jibun(bjd_cd, …)`로 번지를 찾는다. `_LOOKUP_JIBUN`은
+시도와 시군구가 모두 있을 때 `idx_mv_jibun_name_exact(si_nm, sgg_nm, …)`를 앞에서부터 쓴다. 예외는 읍면동과 리가 모두 없는
+지번(v1 `type=parcel`의 `중구 5`)이다. 이 조회만 앞 열 없이 같은 색인을 쓰므로 **PostgreSQL 18의 색인 건너뛰기(skip scan)에
+기댄다**. 17 이하에서는 표 전체를 읽는다. 새 조회를 더할 때는 앞 열을 채운다.
+
 T-057 region hint filter는 geocode/search/reverse repository에 공통 바인드 파라미터로 들어간다.
 
 | 입력 | SQL 적용 |

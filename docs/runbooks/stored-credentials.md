@@ -37,8 +37,11 @@ python3 -c 'import base64, os; print("KTG_CREDENTIAL_ENCRYPTION_KEY=" + base64.u
 1. 새 키를 앞에 붙여 `새키,옛키`로 두고 API를 다시 만든다. 새로 저장하는 값은 새 키로 암호화한다.
 2. API 컨테이너에서 `ktgctl provider-keys rotate`를 돌린다. 저장한 값을 모두 새 키로 다시 암호화한다. 하나라도 풀지 못하면
    바꾸지 않고 실패한다. 끝날 때까지 화면에서 키나 RustFS 설정을 저장하지 않는다.
-3. 화면에서 모든 키의 상태가 정상인지 본다.
+3. `ktgctl provider-keys rotate --check`의 끝값이 0인지, 화면에서 모든 키의 상태가 정상인지 본다.
 4. 옛 키를 빼고 API를 다시 만든다. 옛 키로 만든 백업을 아직 쓸 수 있어야 하면 옛 키도 그 백업만큼 보관한다.
+
+화면을 쓸 수 없을 때는 `ktgctl provider-keys status`로 상태를 보고 `ktgctl provider-keys clear <이름>`으로 저장한 키를 지운다.
+값은 나오지 않는다.
 
 ## API를 다시 만들거나 백업을 복원한 뒤
 
@@ -57,12 +60,20 @@ RustFS 비밀 키는 지우는 단추가 없다. 암호화 키를 잃었으면 R
 
 ## 되돌리기
 
-표는 Alembic `0041_provider_keys`가 만든다. 새 이미지로 되돌릴 이미지의 head까지 내린 뒤 옛 이미지로 바꾼다. 명령이
-entrypoint에 묻히지 않게 `--entrypoint`로 준다.
+표는 Alembic `0041_provider_keys`가 만들고 `0042_provider_keys_common`이 열 이름(`name` → `key`)과 길이를 바꾼다. 열
+이름이 다르므로 앞뒤 이미지를 함께 띄우지 않는다. API와 관리 화면은 함께 바꾼다. 백업이 도는 동안에는 DB를 올리지도 내리지도
+않는다. 잠긴 표를 만나면 5초 뒤에 실패하고 바뀐 것은 남지 않으니, 백업이 끝난 뒤 다시 한다.
+
+되돌리는 순서를 바꾸지 않는다. 이미지만 먼저 되돌리면 옛 API가 저장한 키를 새로 읽지 못한다.
+
+1. 제한이 있는 공개 API 키를 폐기한다(`0043_public_api_key_limits`를 내릴 때).
+2. 새 API와 관리 화면을 멈춘다.
+3. 새 이미지로 DB를 되돌릴 이미지의 head까지 내린다. 명령이 entrypoint에 묻히지 않게 `--entrypoint`로 준다.
+4. 옛 이미지로 API와 관리 화면을 함께 띄운다.
 
 ```bash
 docker run --rm --network host --env-file <DSN 파일> --entrypoint alembic <새 API 이미지> downgrade <되돌릴 이미지의 head>
 ```
 
-저장한 키가 사라지므로 필요한 키는 먼저 환경 변수에 넣는다. RustFS 비밀 키를 저장했으면 옛 이미지는 암호문을 읽지 못하니
-이것도 환경 변수에 넣는다.
+`0041_provider_keys`까지만 내리면 저장한 키가 그대로 남는다. 그보다 더 내리면 저장한 키가 사라지므로 필요한 키는 먼저
+환경 변수에 넣는다. RustFS 비밀 키를 저장했으면 옛 이미지는 암호문을 읽지 못하니 이것도 환경 변수에 넣는다.

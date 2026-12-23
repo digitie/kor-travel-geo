@@ -143,7 +143,7 @@ worktree가 없으면 `docs/codegraph-worktree.md` §3 "최초 setup". CodeGraph
 - WSL에서 Playwright headless Chromium은 공유 라이브러리 누락으로 실패한다
 
 ## 차단 사유 / 결정 대기
-- T-063 N150/Odroid 실측은 실제 장비가 준비되면 진행 (하드웨어 보류)
+- 없음
 ```
 
 ## 6. tasks.md / tasks-done.md

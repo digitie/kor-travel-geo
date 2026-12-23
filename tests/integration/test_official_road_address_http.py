@@ -97,6 +97,8 @@ async def test_official_juso_rows_survive_loader_mv_and_v2_http(
         app.dependency_overrides[get_settings] = lambda: settings
         async with AsyncAddressClient(settings, engine=engine) as client:
             app.state.client = client
+            app.state.public_api_keys = client.public_api_keys
+            assert await client.public_api_keys.refresh()
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://owned-geo.test",

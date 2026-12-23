@@ -26,6 +26,8 @@ from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.rustfs import RustfsClient, load_rustfs_config
 from kortravelgeo.settings import Settings
 
+from .collection_screen import mark_run
+
 __all__ = [
     "ACTOR_HEADER",
     "ADMIN_PROXY_SECRET_HEADER",
@@ -247,6 +249,7 @@ def client_resource(context: InitResourceContext) -> Iterator[AsyncAddressClient
     it does NOT own the engine (its ``close()`` will not dispose it) — so the engine is
     disposed here on teardown.
     """
+    mark_run(context)
     settings = Settings()
     engine = make_async_engine(
         _maintenance_engine_settings(settings),
@@ -305,7 +308,7 @@ def settings_resource(_context: InitResourceContext) -> Settings:
         "(KTG_DAGSTER_ADMIN_API_URL + optional KTG_ADMIN_PROXY_SECRET)."
     )
 )
-def admin_api_resource(_context: InitResourceContext) -> DagsterAdminApiClient:
+def admin_api_resource(context: InitResourceContext) -> DagsterAdminApiClient:
     """Default Dagster ``admin_api`` resource for API-backed orchestration onramps.
 
     Deployment prerequisite (peer-trust / GeoIP): onramp calls reach the geo admin API
@@ -315,6 +318,7 @@ def admin_api_resource(_context: InitResourceContext) -> DagsterAdminApiClient:
     network CIDR is added to ``KTG_ADMIN_TRUSTED_PROXY_CIDRS``. The actual CIDR is
     applied at M2 deploy (see docs/architecture/dagster-boundary.md §7).
     """
+    mark_run(context)
     return DagsterAdminApiClient.from_settings(Settings())
 
 

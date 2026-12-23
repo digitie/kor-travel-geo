@@ -3,15 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SecurityPanel } from "@/components/admin/SecurityPanel";
 import { LoginHistorySection, SettingsPanel } from "@/components/admin/SettingsPanel";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
-import type { AuditEvent, PublicApiKeySummary } from "@/lib/api";
+import type { ExternalKey } from "@kor-travel/ui/public-api-keys";
+import type { AuditEvent } from "@/lib/api";
 
 const api = vi.hoisted(() => ({
   requestJson: vi.fn(),
   postJson: vi.fn(),
   deleteJson: vi.fn(),
-  patchJson: vi.fn(),
-  savePublicApiKeyForRequests: vi.fn(),
-  clearPublicApiKeyForRequestsByHint: vi.fn()
+  patchJson: vi.fn()
 }));
 
 vi.mock("@/lib/vworld-key", () => ({ useVWorldApiKey: () => ({ loading: true }) }));
@@ -20,19 +19,31 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...api
 }));
 
-const KEY: PublicApiKeySummary = {
-  public_api_key_id: "key-1",
+/** 한도 기능 전에 발급한 키. */
+const KEY: ExternalKey = {
+  id: "key-1",
   label: "운영 연동",
   key_hint: "abcd12",
-  state: "active",
-  created_at: "2026-12-17T01:00:00+00:00"
+  status: "active",
+  scopes: ["public:read"],
+  created_at: "2026-12-17T01:00:00+00:00",
+  created_by: "admin",
+  expires_at: null,
+  revoked_at: null,
+  revoked_by: null,
+  per_minute: null,
+  per_day: null,
+  sites: null,
+  last_used_at: null,
+  today_requests: 0,
+  today_limited: 0
 };
 
 function audit(partial: Partial<AuditEvent> & Pick<AuditEvent, "audit_event_id" | "occurred_at">): AuditEvent {
   return { actor_type: "ui", action: "admin_auth.login", outcome: "succeeded", ...partial };
 }
 
-function routeRequests({ keys = [] as PublicApiKeySummary[], logins = [] as AuditEvent[], logouts = [] as AuditEvent[] } = {}) {
+function routeRequests({ keys = [] as ExternalKey[], logins = [] as AuditEvent[], logouts = [] as AuditEvent[] } = {}) {
   api.requestJson.mockImplementation(async (path: string) => {
     if (path === "/admin/public-api-keys") return keys;
     if (path === "/admin/settings") return { writable: true, provider_keys: [] };
@@ -72,66 +83,54 @@ afterEach(() => {
 });
 
 describe("설정 — 공용 설정 구역 어댑터", () => {
-  it("공개 API 키를 만들면 요청 키로 적용하고, 원문이 떠 있는 키를 폐기하면 원문을 지운다(issue #515)", async () => {
-    routeRequests();
-    api.postJson.mockResolvedValue({ key: "ktg_live_secret_value_0001", item: { ...KEY } });
-    api.deleteJson.mockResolvedValue({ ...KEY, state: "revoked", revoked_at: "2026-12-17T02:00:00+00:00" });
+  it("키를 발급하면 값은 창에서 한 번만 보이고, 바꾸기와 폐기는 그 키의 주소로 보낸다", async () => {
+    const keys: ExternalKey[] = [];
+    routeRequests({ keys });
+    api.postJson.mockImplementation(async () => {
+      keys.push(KEY);
+      return { api_key: "issued-key-value-0001", item: KEY };
+    });
     renderAsManager();
-    const panel = (await screen.findByText("발급한 공개 API 키가 없습니다.")).closest<HTMLElement>(
-      '[data-slot="public-api-key-panel"]'
-    )!;
-    const label = within(panel).getByLabelText("라벨");
-    expect(label).toHaveAttribute("maxLength", "80");
-    fireEvent.change(label, { target: { value: "운영 연동" } });
-    fireEvent.click(within(panel).getByRole("button", { name: "랜덤 생성" }));
+    await screen.findByText("발급한 키가 없습니다.");
+    fireEvent.click(screen.getByRole("button", { name: "키 발급" }));
+    fireEvent.change(await screen.findByLabelText("이름"), { target: { value: "운영 연동" } });
+    fireEvent.click(screen.getByRole("button", { name: "발급" }));
+    expect(await screen.findByText("issued-key-value-0001")).toBeInTheDocument();
+    expect(api.postJson).toHaveBeenCalledWith("/admin/public-api-keys", expect.objectContaining({
+      label: "운영 연동", scopes: ["public:read"], sites: [], per_minute: 60, per_day: 10_000
+    }));
+    fireEvent.click(screen.getAllByRole("button", { name: "닫기" })[0]!);
+    await waitFor(() => expect(screen.queryByText("issued-key-value-0001")).toBeNull());
 
-    await waitFor(() => expect(document.querySelector('[data-slot="public-api-key-value"]')).toHaveTextContent(
-      "ktg_live_secret_value_0001"
-    ));
-    expect(api.postJson).toHaveBeenCalledWith("/admin/public-api-keys", { label: "운영 연동" });
-    expect(api.savePublicApiKeyForRequests).toHaveBeenCalledWith("ktg_live_secret_value_0001");
+    fireEvent.click((await screen.findAllByRole("button", { name: "운영 연동 키 바꾸기" }))[0]!);
+    fireEvent.change(await screen.findByLabelText("하루 한도(회)"), { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(api.patchJson).toHaveBeenCalledWith("/admin/public-api-keys/key-1", { per_day: 500 }));
 
-    fireEvent.click(screen.getByRole("button", { name: "운영 연동 키 폐기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: "운영 연동 키 폐기" })[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "폐기" }));
-
-    await waitFor(() => expect(document.querySelector('[data-slot="public-api-key-value"]')).toBeNull());
-    expect(api.deleteJson).toHaveBeenCalledWith("/admin/public-api-keys/key-1");
-    expect(api.clearPublicApiKeyForRequestsByHint).toHaveBeenCalledWith("abcd12");
-    expect(screen.getByText("공개 API 키를 폐기했습니다.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("공개 API 키를 폐기했습니다.")).toHaveFocus());
-    expect(document.querySelector('[data-slot="public-api-key-row"]')).toHaveAttribute("data-state", "revoked");
+    await waitFor(() => expect(api.deleteJson).toHaveBeenCalledWith("/admin/public-api-keys/key-1"));
   });
 
-  it("빈 라벨은 이름 없는 키(null)로 보낸다", async () => {
-    routeRequests();
-    api.postJson.mockResolvedValue({ key: "ktg_live_secret_value_0002", item: { ...KEY, label: null } });
-    renderAsManager();
-    fireEvent.click(await screen.findByRole("button", { name: "랜덤 생성" }));
-    await waitFor(() => expect(api.postJson).toHaveBeenCalledWith("/admin/public-api-keys", { label: null }));
-  });
-
-  it("키 관리 역할이 없는 세션은 생성·폐기를 막고 필요 역할을 안내한다", async () => {
+  it("키 관리 역할이 없는 세션은 보기만 하고 필요 역할을 안내한다", async () => {
     routeRequests({ keys: [KEY] });
     render(
       <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], sessionRolesError: null, opsLiveUrl: "" }}>
         <SettingsPanel />
       </AdminRuntimeProvider>
     );
-    const row = await screen.findByText("운영 연동");
-    const panel = row.closest<HTMLElement>('[data-slot="public-api-key-panel"]')!;
-    expect(within(panel).getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
-    expect(within(panel).queryByRole("button", { name: "운영 연동 키 폐기" })).toBeNull();
-    expect(within(panel).getByText(/필요 역할: source_file_manager \(원천 파일 관리\)/)).toBeInTheDocument();
-    expect(within(panel).getByText(/현재 세션에는 이 역할이 없습니다/)).toBeInTheDocument();
+    expect((await screen.findAllByText("운영 연동")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "키 발급" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "운영 연동 키 폐기" })).toBeNull();
+    expect(screen.getAllByText(/필요 역할: source_file_manager \(원천 파일 관리\)/).length).toBeGreaterThan(0);
   });
 
-  it("세션 역할을 모르면(레이아웃 밖) 키 생성을 잠근다(AC-17 fail-closed)", async () => {
+  it("세션 역할을 모르면(레이아웃 밖) 키 발급을 잠근다(AC-17 fail-closed)", async () => {
     routeRequests();
     render(<SettingsPanel />);
-    const panel = (await screen.findByText("발급한 공개 API 키가 없습니다.")).closest<HTMLElement>(
-      '[data-slot="public-api-key-panel"]'
-    )!;
-    expect(within(panel).getByRole("button", { name: "랜덤 생성" })).toBeDisabled();
+    await screen.findByText("발급한 키가 없습니다.");
+    expect(screen.queryByRole("button", { name: "키 발급" })).toBeNull();
   });
 
   it("로그인·로그아웃 감사 기록을 합쳐 최신순 공용 로그인 기록으로 보인다", async () => {
@@ -163,7 +162,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(rows[1]).toHaveTextContent("로그아웃");
     expect(rows[2]).toHaveTextContent("실패");
     expect(rows[2]).toHaveTextContent("mallory");
-    expect(rows[2]).toHaveTextContent("invalid_credentials");
+    expect(rows[2]).toHaveTextContent("아이디나 비밀번호가 틀림");
     expect(rows[2]).toHaveTextContent("ip:0123456789 · ua:-");
   });
 
@@ -182,7 +181,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     const groups = [...document.querySelectorAll("[data-section]")];
     expect(groups.map(group => group.getAttribute("data-section"))).toEqual(["providers", "storage", "credentials"]);
     expect(groups[1]).toContainElement(access);
-    expect(groups[2].querySelector('[data-slot="public-api-key-panel"]')).not.toBeNull();
+    expect(groups[2].querySelector('[data-slot="external-keys"]')).not.toBeNull();
     const section = access.closest<HTMLElement>('[data-slot="settings-section"]')!;
     expect(within(section).getByText("····wxyz")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Secret key"), { target: { value: "  new-secret-value  " } });
