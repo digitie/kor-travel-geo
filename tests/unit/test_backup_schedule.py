@@ -14,6 +14,7 @@ import pytest
 
 from kortravelgeo.infra.backup_schedule import (
     SCHEDULED_RETENTION_CLASS,
+    backup_stale_after,
     decide_scheduled_backup,
     scheduled_backup_payload,
     scheduled_failure_backoff,
@@ -173,3 +174,28 @@ def test_not_due_wins_over_backoff_inside_the_interval() -> None:
         last_failed_at=_NOW - timedelta(minutes=1),
     )
     assert status.reason == "not_due"
+
+
+@pytest.mark.parametrize(
+    ("interval_hours", "stale_hours"),
+    [(12, 24), (24, 48), (72, 144), (720, 792)],
+)
+def test_stale_threshold_grows_by_at_most_three_days(
+    interval_hours: float, stale_hours: float
+) -> None:
+    assert backup_stale_after(timedelta(hours=interval_hours)) == timedelta(hours=stale_hours)
+
+
+def test_monthly_interval_just_under_thirty_days_keeps_the_time_of_day() -> None:
+    """run-due is called every 15 minutes and the artifact row appears shortly after the tick."""
+    tick = _NOW
+    for _ in range(6):
+        created_at = tick + timedelta(minutes=2)
+        probe = created_at
+        while True:
+            probe += timedelta(minutes=15)
+            at = probe - timedelta(minutes=2)
+            if _decide(last_scheduled_at=created_at, interval_hours=719.75, now=at).due:
+                break
+        assert at - tick == timedelta(days=30)
+        tick = at

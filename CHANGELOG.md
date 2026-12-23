@@ -1,3 +1,8 @@
+## 2026-12-23 — 오래된 백업 경보
+
+마지막으로 쓸 수 있는 DB 백업이 너무 오래되면 `GeoBackupStale` 경보가 울린다. 기준은 정기 백업 간격에 여유(간격만큼, 최대 3일)를 더한 것이다. 관리 화면의 `stale`도 같은 기준으로 바뀐다. 간격이 3일 이하면 전과 같고, 더 길면 더 일찍 표시된다. 새 지표는 `ktg_backup_latest_available_timestamp_seconds`와 `ktg_backup_schedule_interval_seconds`다.
+배포 전후에 Dagster 일정이 그대로인지 `scripts/dagster_schedule_state.py`로 확인할 수 있다. 백업의 디스크 사전 점검 값은 manifest의 `disk_preflight`에 남는다.
+
 ## 2026-12-23 — 행정구역 이름 조회 개선
 
 행정구역 이름 검색(`/v2/geocode`, `/v1/address/search`와 `/v2/search`의 `district`)이 이름이 통째로 맞는 구역을 부분 일치보다 먼저 준다. `부산`은 부산광역시, `강남`은 강남구가 첫 후보다. `충북`, `부산시`처럼 이름에 그대로 들어 있지 않은 줄임말과 `서울 중구`처럼 줄임말로 시작하는 검색어도 찾는다. 낱말 가운데에서 끝 글자만 같은 것(`대구` → 해운대구)은 0.95가 아니라 0.85다.

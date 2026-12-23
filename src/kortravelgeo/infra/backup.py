@@ -13,7 +13,7 @@ import secrets
 import shutil
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic
@@ -204,6 +204,7 @@ async def run_backup_job(
         callback_state="pending" if callback_url else None,
     )
     failure_stage = BACKUP_FAILURE_STAGE_PREFLIGHT
+    disk_preflight: dict[str, Any] | None = None
     try:
         await progress(progress=0.02, stage="preflight", message="backup preflight 시작")
         _preflight_backup_tools()
@@ -223,6 +224,7 @@ async def run_backup_job(
                 reference=reference,
                 force_database_size=await _last_backup_failed_after_preflight(engine),
             )
+            disk_preflight = asdict(estimate)
             await progress(
                 progress=0.03,
                 stage="preflight",
@@ -270,6 +272,10 @@ async def run_backup_job(
             jobs=jobs,
             compression_level=compression_level,
         )
+        if disk_preflight is not None:
+            # load_jobs.log_tail keeps only the last lines, so the dump's size messages push the
+            # preflight line out long before the backup ends (T-328).
+            manifest["disk_preflight"] = disk_preflight
         dump_cmd = build_pg_dump_command(
             settings.pg_dsn,
             dump_dir,

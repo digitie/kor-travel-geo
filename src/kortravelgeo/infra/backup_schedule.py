@@ -33,6 +33,10 @@ from kortravelgeo.settings import Settings
 
 SCHEDULED_RETENTION_CLASS = "scheduled"
 
+# T-337: how late the newest usable backup may be before it counts as stale. One interval for
+# short schedules, but at most three days, so a missed monthly backup shows up within days.
+BACKUP_STALE_GRACE_MAX = timedelta(days=3)
+
 # T-328: wait after the n-th consecutive failed scheduled attempt (the last entry repeats).
 # Failed artifacts do not count as "last scheduled", so without this a persistent failure
 # was re-enqueued by every 15-minute run-due call (odroid 2026-12-03: 63 failed runs) — and
@@ -102,6 +106,11 @@ def decide_scheduled_backup(
     return status(due=True, reason="due")
 
 
+def backup_stale_after(interval: timedelta) -> timedelta:
+    """Age at which the newest usable backup is stale (also the ``GeoBackupStale`` alert)."""
+    return interval + min(interval, BACKUP_STALE_GRACE_MAX)
+
+
 def scheduled_backup_payload(settings: Settings) -> dict[str, Any]:
     """Build the ``db_backup`` job payload for a cron-triggered scheduled backup.
 
@@ -136,6 +145,28 @@ SELECT created_at
     if not isinstance(value, datetime):
         return None
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+async def latest_available_backup_at(engine: AsyncEngine) -> datetime | None:
+    """created_at of the newest backup whose archive can still be used (T-337).
+
+    Scheduled and manual backups both count. ``created_at`` is close to the ``pg_dump`` snapshot,
+    so its age is how much data a restore would lose. Expired/deleted archives are gone and do
+    not count.
+    """
+    async with engine.connect() as conn:
+        value = await conn.scalar(
+            text(
+                """
+SELECT max(created_at)
+  FROM ops.artifacts
+ WHERE artifact_type = :artifact_type
+   AND state = 'available'
+"""
+            ),
+            {"artifact_type": BACKUP_ARTIFACT_TYPE},
+        )
+    return value if isinstance(value, datetime) else None
 
 
 async def _scheduled_failures_since(
