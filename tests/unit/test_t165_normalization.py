@@ -133,6 +133,24 @@ def test_parse_road_variants_keep_exact_lookup_parts(
     assert parts.slno == slno
 
 
+@pytest.mark.parametrize(
+    ("raw", "sgg"),
+    [
+        ("부산 진구 중앙대로 1", "부산진구"),
+        ("부산광역시 진구 부전동 1", "부산진구"),
+        ("부산 부산진구 중앙대로 1", "부산진구"),
+        ("경남 합포구 월영로 1", "마산합포구"),
+        ("경상남도 회원구 양덕로 1", "마산회원구"),
+        # 시도가 없으면 광진구 같은 다른 구를 줄여 적은 것일 수 있다.
+        ("진구 중앙대로 1", "진구"),
+        # 지금은 없는 마산시의 구 이름은 옛 법정동 표가 다룬다.
+        ("경상남도 마산시 합포구 월영동 1", "마산시 합포구"),
+    ],
+)
+def test_parse_joins_ward_names_split_by_a_space(raw: str, sgg: str) -> None:
+    assert parse_address(raw).sgg == sgg
+
+
 @pytest.mark.parametrize("raw", ["올림픽로35길", "서울 송파구 올림픽로35길"])
 def test_parse_road_name_only_does_not_consume_branch_road_number(raw: str) -> None:
     with pytest.raises(InvalidAddressError):

@@ -13,8 +13,8 @@ from kortravelgeo.core.former_dongs import (
     FormerDong,
     Region,
     former_dongs,
+    former_road_areas,
     former_sgg_areas,
-    former_sgg_codes,
 )
 from kortravelgeo.core.normalize import AddrParts, former_sido_sgg
 from kortravelgeo.core.protocols import AddressLookup, SppnAreaLookup
@@ -234,7 +234,9 @@ _NAMED_AREAS = text(
     f"""
 WITH sig AS MATERIALIZED (
   SELECT s.sig_cd,
-         coalesce(starts_with(s.sig_kor_nm, CAST(:sgg AS text) || ' '), false) AS is_city
+         -- 도로명은 일반구("창원시 성산구")를 시로 묶는다. 코드의 끝자리를 0으로 바꾸면 시 코드다.
+         CASE WHEN s.sig_kor_nm LIKE '% %' THEN left(s.sig_cd, 4) || '0'
+              ELSE s.sig_cd END AS city_cd
     FROM tl_scco_sig s
     JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
    WHERE (CAST(:si AS text) IS NULL OR c.ctp_kor_nm = CAST(:si AS text))
@@ -247,16 +249,15 @@ WITH sig AS MATERIALIZED (
 {_former_sido_filter("s.sig_kor_nm")}
 ),
 emd AS MATERIALIZED (
-  SELECT e.emd_cd
+  SELECT e.emd_cd, sig.city_cd
     FROM tl_scco_emd e
     JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
    WHERE e.emd_kor_nm = ANY(CAST(:emds AS text[]))
 )
--- 구를 뺀 시("창원시")는 구가 여럿이어도 한 곳이다. 일반구 코드의 끝자리를 0으로 바꾸면 시 코드다.
-SELECT CASE WHEN is_city THEN left(sig_cd, 4) || '0' ELSE sig_cd END AS code
-  FROM sig WHERE CAST(:emds AS text[]) IS NULL
+SELECT city_cd AS area FROM sig WHERE CAST(:emds AS text[]) IS NULL
 UNION
-SELECT emd_cd FROM emd WHERE CAST(:li AS text) IS NULL
+SELECT CASE WHEN CAST(:is_road AS boolean) THEN city_cd ELSE emd_cd || '00' END
+  FROM emd WHERE CAST(:li AS text) IS NULL
 UNION
 SELECT li.li_cd
   FROM tl_scco_li li
@@ -434,7 +435,12 @@ def _named_area_params(
         promoted = emd.endswith(_EUP_MYEON_SUFFIXES)
         emds = [emd[:-1] + suffix for suffix in _EUP_MYEON_SUFFIXES] if promoted else [emd]
     return {
-        **_former_sido_params(parts), "si": parts.si, "sgg": parts.sgg, "emds": emds, "li": li,
+        **_former_sido_params(parts),
+        "si": parts.si,
+        "sgg": parts.sgg,
+        "emds": emds,
+        "li": li,
+        "is_road": parts.is_road,
     }
 
 
@@ -625,9 +631,9 @@ class GeocodeRepository:
     async def count_named_areas(self, parts: AddrParts) -> Literal["none", "one", "many"]:
         """적은 이름의 행정구역이 몇 곳인가. 외부에 묻기 전에 본다.
 
-        지번은 법정동, 도로명 주소는 시군구를 센다. 옛 이름 표에만 있는 이름도 센다. 하나도 없으면
-        주소가 아닌 말(사람 이름 등)이거나 잘못 적은 것이라 외부에 보내지 않는다. 여러 곳이면 외부
-        답은 그중 하나일 뿐이다.
+        지번은 법정동을, 도로명 주소는 시·군·자치구를 센다(일반구는 시로 묶는다). 옛 이름 표에만
+        있는 이름도 센다. 하나도 없으면 주소가 아닌 말(사람 이름 등)이거나 잘못 적은 것이라 외부에
+        보내지 않는다. 여러 곳이면 외부 답은 그중 하나일 뿐이다.
         """
         if parts.is_road:
             emd = parts.emd if (parts.emd or "").endswith(_EUP_MYEON_SUFFIXES) else None
@@ -636,16 +642,14 @@ class GeocodeRepository:
             emd, li = _jibun_region_names(parts)
         async with self.engine.connect() as conn:
             rows = await conn.execute(_NAMED_AREAS, _named_area_params(parts, emd=emd, li=li))
-            codes = list(rows.scalars())
-        if not codes or parts.si is None:
+            areas = set(rows.scalars())
+        if not areas or parts.si is None:
+            # 옛 이름이 지금 이름과 같은 구역을 가리킬 수 있어 같은 단위의 코드로 합친다.
             asked = _asked_region(parts, emd=emd, li=li)
-            if parts.is_road and emd is None:
-                codes += former_sgg_codes(asked, former_sido=parts.former_sido)
+            if parts.is_road:
+                areas |= former_road_areas(asked, former_sido=parts.former_sido)
             else:
-                codes += [r.code for r in former_dongs(asked, former_sido=parts.former_sido)]
-        # 옛 이름과 지금 이름이 같은 구역을 가리킬 수 있다. 도로명은 시군구(5자리), 지번은 법정동
-        # (10자리)으로 맞춰 센다. 경계 표의 읍면동 코드(8자리)는 리가 없는 동이다.
-        areas = {code[:5] if parts.is_road else code.ljust(10, "0") for code in codes}
+                areas |= {r.code for r in former_dongs(asked, former_sido=parts.former_sido)}
         if not areas:
             return "none"
         return "one" if len(areas) == 1 else "many"

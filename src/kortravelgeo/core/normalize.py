@@ -113,6 +113,12 @@ _SIDO_SUFFIXES = ("특별시", "광역시", "특별자치시", "특별자치도"
 # 시군구 없이 시도 바로 아래에 읍면동이 오는 시도. MV ``sgg_nm``이 NULL이다(T-320).
 _SIDO_WITHOUT_SGG = frozenset({"세종특별자치시"})
 _SGG_SUFFIXES = ("시", "군", "구")
+# 앞에 도시 이름이 붙은 구를 "부산 진구"처럼 띄어 적으면 시도 이름과 겹쳐 뒤쪽만 남는다.
+_SPLIT_WARDS = {
+    ("부산광역시", "진구"): "부산진구",
+    ("경상남도", "합포구"): "마산합포구",
+    ("경상남도", "회원구"): "마산회원구",
+}
 _DONG_SUFFIXES = ("읍", "면", "동", "가", "리")
 
 
@@ -290,6 +296,7 @@ def _pop_region(
     si, former_sido, idx = _pop_sido(tokens)
     if idx < len(tokens) and tokens[idx].endswith(_SGG_SUFFIXES):
         sgg = tokens[idx]
+        sgg = _SPLIT_WARDS.get((si or "", sgg), sgg)
         idx += 1
         if idx < len(tokens) and tokens[idx].endswith("구") and (sgg.endswith("시")):
             sgg = f"{sgg} {tokens[idx]}"

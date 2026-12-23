@@ -107,9 +107,18 @@ def former_sgg_areas(asked: Region, *, former_sido: str | None = None) -> tuple[
     return tuple(dict.fromkeys(Region(row.now.si, row.now.sgg, None, None) for row in rows))
 
 
-def former_sgg_codes(asked: Region, *, former_sido: str | None = None) -> tuple[str, ...]:
-    """``former_sgg_areas``와 같은 곳의 시군구 코드(5자리)."""
-    return tuple(dict.fromkeys(row.code[:5] for row in _rows_of_former_sgg(asked, former_sido)))
+def former_road_areas(asked: Region, *, former_sido: str | None = None) -> set[str]:
+    """도로명 주소에 적은 옛 시군구나 옛 읍·면이 지금 속한 시군구 코드(5자리).
+
+    일반구는 시로 묶는다. 옛 땅이 한 시의 여러 구에 걸쳐도 같은 시의 주소다.
+    """
+    if asked.emd is None:
+        rows: Sequence[FormerDong] = _rows_of_former_sgg(asked, former_sido)
+    else:
+        rows = former_dongs(asked, former_sido=former_sido)
+    return {
+        f"{row.code[:4]}0" if " " in (row.now.sgg or "") else row.code[:5] for row in rows
+    }
 
 
 def _rows_of_former_sgg(asked: Region, former_sido: str | None) -> list[FormerDong]:
