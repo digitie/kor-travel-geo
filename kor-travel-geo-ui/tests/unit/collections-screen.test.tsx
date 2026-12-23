@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-describe("정기 작업 화면", () => {
+describe("수집 일정 화면", () => {
   it("조회 역할로 일정을 보고 주기를 바꾸는 단추는 없다", async () => {
     fetchMock.mockImplementation(async (path: string) => {
       if (path === "/api/auth/session") return json({ roles: ["source_file_viewer"], revision: "one" });

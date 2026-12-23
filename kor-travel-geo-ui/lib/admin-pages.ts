@@ -1,4 +1,4 @@
-import { opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
+import { OPS_COLLECTIONS_LABEL, opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
 import { OPS_COLLECTION_LINKS, OPS_PATHS } from "@/lib/ops/links";
 
 /**
@@ -104,7 +104,7 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
   opsCollections: {
     key: "opsCollections",
     path: OPS_COLLECTION_LINKS.list,
-    title: "정기 작업",
+    title: OPS_COLLECTIONS_LABEL,
     description: "백업·정리 일정의 다음 실행 · 겹침 · 부하"
   },
   opsResources: {
@@ -190,6 +190,7 @@ const opsGroups = opsMenuGroups({
   extensionsLabel: GEO_EXTENSIONS_LABEL,
   capabilities: ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"],
   routes: OPS_PATHS,
+  collections: OPS_COLLECTION_LINKS.list,
   extensions: extensions.map(id => {
     const page = ADMIN_PAGES[id];
     return { id, label: page.navLabel ?? page.title, href: page.path };
@@ -210,7 +211,6 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   { id: "data", title: "데이터 관리", keys: ["consistency"] },
   ...opsGroups.map(group => {
     const keys = group.items.map(item => byPath.get(item.href!)!);
-    if (group.id === "ops-pipeline") keys.splice(keys.indexOf("opsSchedules") + 1, 0, "opsCollections");
     if (group.id === "ops-monitoring") keys.push("tables");
     return { id: group.id, title: group.label!, keys };
   }),

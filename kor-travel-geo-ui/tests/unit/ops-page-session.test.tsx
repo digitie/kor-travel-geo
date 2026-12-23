@@ -50,7 +50,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it.each([
-  ["개요", Overview], ["카탈로그", Catalog], ["스케줄", Schedules], ["데이터셋", Datasets], ["정기 작업", Collections],
+  ["개요", Overview], ["카탈로그", Catalog], ["스케줄", Schedules], ["데이터셋", Datasets], ["수집 일정", Collections],
   ["이력", History], ["적재 로그", LoadLogs],
   ["실패", () => Failures({ searchParams: Promise.resolve({}) })],
   ["job", () => Job({ params: Promise.resolve({ jobKey: "geo:sample" }) })],

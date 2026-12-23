@@ -153,7 +153,7 @@ describe("AppShell — Common AdminShell 연결", () => {
       "Dagster 카탈로그",
       "실패 알림",
       "스케줄·센서",
-      "정기 작업",
+      "수집 일정",
       "데이터셋 신선도",
       "자원·실시간 지표",
       "API 호출",

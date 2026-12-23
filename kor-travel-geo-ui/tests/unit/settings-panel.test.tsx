@@ -162,7 +162,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(rows[1]).toHaveTextContent("로그아웃");
     expect(rows[2]).toHaveTextContent("실패");
     expect(rows[2]).toHaveTextContent("mallory");
-    expect(rows[2]).toHaveTextContent("invalid_credentials");
+    expect(rows[2]).toHaveTextContent("아이디나 비밀번호가 틀림");
     expect(rows[2]).toHaveTextContent("ip:0123456789 · ua:-");
   });
 
