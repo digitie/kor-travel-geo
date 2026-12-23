@@ -13,6 +13,7 @@ from typing import Any, Literal, Self, TypeVar
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .core.confidence import external_geocode_confidence
 from .core.consistency_definitions import CASE_DEFINITIONS
 from .core.geocoder import geocode as core_geocode
 from .core.normalize import AddrParts, parse_address, provider_address
@@ -174,8 +175,21 @@ from .settings import Settings, get_settings
 _LOGGER = logging.getLogger(__name__)
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
-# geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석.
-_GEOCODE_CACHE_RULES = 3
+# geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석. 4: 옛 법정동 표.
+_GEOCODE_CACHE_RULES = 4
+
+
+def _external_answer(
+    response: GeocodeResponse, areas: Literal["none", "one", "many"]
+) -> GeocodeResponse:
+    """적은 이름의 구역이 여러 곳이면 외부의 첫 답은 그중 하나일 뿐이므로 모호하다고 표시한다."""
+    extension = response.x_extension
+    if areas != "many" or extension is None:
+        return response
+    confidence = external_geocode_confidence(extension.source, region_match="ambiguous")
+    return response.model_copy(update={"x_extension": extension.model_copy(
+        update={"confidence": confidence, "region_match": "ambiguous"}
+    )})
 
 
 def _metadata_str(value: object | None) -> str | None:
@@ -462,15 +476,17 @@ class AsyncAddressClient:
                 response = await local("off")
                 if response.status == "NOT_FOUND":
                     parts, outbound = ask_vworld
-                    external = await self._former_sido_lookup.lookup(
-                        GeocodeInput(
-                            address=address, type="road" if parts.is_road else "parcel"
-                        ),
-                        parts,
-                        outbound,
-                    )
-                    if external.response is not None:
-                        response = external.response
+                    areas = await GeocodeRepository(self._engine()).count_named_areas(parts)
+                    if areas != "none":
+                        external = await self._former_sido_lookup.lookup(
+                            GeocodeInput(
+                                address=address, type="road" if parts.is_road else "parcel"
+                            ),
+                            parts,
+                            outbound,
+                        )
+                    if external is not None and external.response is not None:
+                        response = _external_answer(external.response, areas)
                     elif lookup_type == "road":
                         response = await local("local_only")
         except InvalidAddressError:
@@ -755,8 +771,23 @@ class AsyncAddressClient:
             response = _cached_geocode_response(response)
         if fallback != "api" or response.status != "NOT_FOUND" or region_hint is not None:
             return response
-        external = await self._external.geocode(inp)
-        return external or response
+        return await self._ask_external(inp) or response
+
+    async def _ask_external(self, inp: GeocodeInput) -> GeocodeResponse | None:
+        """``fallback='api'``. 실제로 있는 행정구역의 온전한 주소만 외부에 묻는다."""
+        self._external.require_provider()
+        try:
+            parts = parse_address(inp.address)
+        except InvalidAddressError:
+            return None
+        outbound = provider_address(parts)
+        if outbound is None:
+            return None
+        areas = await GeocodeRepository(self._engine()).count_named_areas(parts)
+        if areas == "none":
+            return None
+        answer = await self._external.geocode(inp, parts, outbound)
+        return None if answer is None else _external_answer(answer, areas)
 
     async def geocode_many(
         self,
@@ -1675,6 +1706,12 @@ class AsyncAddressClient:
             base_database=base_database,
             jobs=jobs,
         )
+
+    async def latest_available_backup_at(self) -> datetime | None:
+        """Start time of the newest usable backup, for the /metrics feed (T-337)."""
+        from .infra.backup_schedule import latest_available_backup_at
+
+        return await latest_available_backup_at(self._engine())
 
     async def scheduled_backup_status(
         self, *, now: datetime | None = None

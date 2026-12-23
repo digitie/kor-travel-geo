@@ -99,7 +99,9 @@ class _MetricsClient:
         calls: int = 7,
         cache_error: BaseException | None = None,
         capacity_hangs: bool = False,
+        latest_backup_at: datetime | None = None,
     ) -> None:
+        self.latest_backup_at = latest_backup_at
         self.entries = entries
         self.total_bytes = total_bytes
         self.calls = calls
@@ -122,6 +124,9 @@ class _MetricsClient:
 
     async def source_upload_session_state_counts(self) -> dict[str, int]:
         return {"uploading": 1}
+
+    async def latest_available_backup_at(self) -> datetime | None:
+        return self.latest_backup_at
 
     async def list_pg_stat_statement_snapshots(
         self, *, limit: int = 20
@@ -220,10 +225,32 @@ async def test_refresh_sets_db_backed_gauges_and_success_timestamps() -> None:
         == 410
     )
     assert client.pg_stat_limits == [9]
-    for source in ("cache_load_jobs", "source_registry", "pg_stat_statements"):
+    for source in ("cache_load_jobs", "source_registry", "backup", "pg_stat_statements"):
         assert (
             _sample("ktg_metrics_db_refresh_last_success_timestamp_seconds", source=source) or 0
         ) > 0
+
+
+async def test_refresh_sets_backup_age_inputs() -> None:
+    latest = datetime(2026, 1, 2, tzinfo=UTC)
+    await app_module._refresh_db_metrics_once(
+        _MetricsClient(latest_backup_at=latest),  # type: ignore[arg-type]
+        Settings(
+            _env_file=None,
+            backup_schedule_enabled=True,
+            backup_schedule_interval_hours=12,
+        ),
+    )
+    assert _sample("ktg_backup_latest_available_timestamp_seconds") == latest.timestamp()
+    assert _sample("ktg_backup_schedule_interval_seconds") == 12 * 3600
+
+    # No usable backup and scheduling off: 0 is what the GeoBackupStale rule keys on.
+    await app_module._refresh_db_metrics_once(
+        _MetricsClient(),  # type: ignore[arg-type]
+        Settings(_env_file=None, backup_schedule_enabled=False),
+    )
+    assert _sample("ktg_backup_latest_available_timestamp_seconds") == 0
+    assert _sample("ktg_backup_schedule_interval_seconds") == 0
 
 
 async def test_refresh_failure_keeps_last_good_values_and_is_counted() -> None:

@@ -12,7 +12,7 @@
 | `apply_patch`가 `/mnt/f/...` 파일을 못 찾음 | patch helper가 mount 경로를 일관되게 해석하지 못함 | 같은 방식 반복 금지. 작은 범위 치환 또는 파일 단위 재시도 후 즉시 재확인 |
 | `"\n"`, regex backslash가 코드 안에서 깨짐 | inline shell/Python 멀티라인 편집에서 escape가 여러 번 해석됨 | bulk rewrite 대신 line-oriented edit + `sed` 재확인 + lint/type-check |
 | WSL에서 `node: command not found` | Linux Node가 PATH에 없거나 Windows npm/node shim이 먼저 잡힘 | `source ~/.nvm/nvm.sh` 또는 `source scripts/agent_env.sh` |
-| `npm run start --hostname ...`가 인자를 못 받음 | npm script 인자는 `--` 뒤에만 하위 명령으로 전달됨 | `npm run start -- --hostname 0.0.0.0 --port 12505` |
+| `npm run dev --hostname ...`가 인자를 못 받음 | npm script 인자는 `--` 뒤에만 하위 명령으로 전달됨 | `npm run dev -- --hostname 0.0.0.0 --port 12505` |
 | n150 Playwright가 실행 불가 | n150 브라우저/권한/네트워크/secret 준비가 안 됨 | 사유를 기록하고 Windows Playwright fallback 실행 |
 | `codegraph status`가 sync 직후에도 pending | `codegraph sync`가 끝나기 전에 status를 봄 | sync 종료를 기다린 뒤 status 실행. `impact`는 file path가 아니라 symbol 이름 전달 |
 | `next-env.d.ts`가 `.next/dev/types/routes.d.ts`로 바뀜 | Next dev/build가 자동 생성 reference를 로컬 실행 모드에 맞게 고침 | 커밋 전 tracked 기준으로 되돌리고 generated reference 변경은 제외 |
@@ -110,13 +110,11 @@ npm script에 전달할 Next.js 옵션은 반드시 `--` 뒤에 둔다.
 cd <wsl-test-mirror>/kor-travel-geo-ui
 source ~/.nvm/nvm.sh
 npm run dev -- --hostname 0.0.0.0 --port 12505
-npm run start -- --hostname 0.0.0.0 --port 12505
 ```
 
 다음 형태는 쓰지 않는다.
 
 ```bash
-npm run start --hostname 0.0.0.0 --port 12505
 npm run dev --hostname 0.0.0.0 --port 12505
 ```
 

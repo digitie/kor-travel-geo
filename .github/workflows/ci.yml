@@ -342,7 +342,7 @@ jobs:
               "test_polygon_address_links": 1,
               "test_full_road_address_search": 11,
               "test_district_search_sql": 128,
-              "test_jibun_region_match": 35,
+              "test_jibun_region_match": 85,
               "test_official_road_address_http": 1,
               "test_serving_coordinate_quality": 13,
               "test_consistency_c1_selection": 3,
@@ -351,7 +351,7 @@ jobs:
               "test_region_radius_lock_timeout": 3,
               "test_region_radius_swap": 11,
               "test_dead_client_statement_cancel": 2,
-              "test_backup_size_reference": 5,
+              "test_backup_size_reference": 6,
           }
           for module, floor in floors.items():
               assert ran[module] >= floor, f"{module}: {ran[module]} ran, expected >= {floor}"

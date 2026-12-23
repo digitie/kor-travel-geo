@@ -13,7 +13,8 @@ PointSource = Literal["entrance", "centroid"]
 LOCAL_EXACT_CONFIDENCE = 1.0
 CENTROID_CONFIDENCE_CAP = 0.82
 # 지번 조회가 행정구역을 하나로 정하지 못했거나(ambiguous), 바뀐 읍면 이름을 추정했을 때의 상한.
-# 이름만으로는 바뀐 이름과 잘못 적은 이름을 가를 수 없어 지도 핀 기준(0.9)보다 낮게 둔다.
+# 이름만으로는 바뀐 이름과 잘못 적은 이름을 가를 수 없어 지도 핀 기준(0.9)보다 낮게 둔다. 외부
+# 공급자의 답도 적은 행정구역이 여러 곳이면 ambiguous다.
 JIBUN_REGION_CONFIDENCE_CAPS: dict[JibunRegionMatch, float] = {
     "ambiguous": 0.5,
     "eup_myeon_changed": 0.7,
@@ -56,12 +57,16 @@ def sppn_reverse_confidence() -> float:
     return SPPN_GRID_CONFIDENCE
 
 
-def external_geocode_confidence(source: ResultSource) -> float:
-    if source == "api_vworld":
-        return VWORLD_FALLBACK_CONFIDENCE
-    if source == "api_juso":
-        return JUSO_FALLBACK_CONFIDENCE
-    return LOCAL_EXACT_CONFIDENCE
+def external_geocode_confidence(
+    source: ResultSource, *, region_match: JibunRegionMatch | None = None
+) -> float:
+    confidence = {
+        "api_vworld": VWORLD_FALLBACK_CONFIDENCE,
+        "api_juso": JUSO_FALLBACK_CONFIDENCE,
+    }.get(source, LOCAL_EXACT_CONFIDENCE)
+    if region_match is not None:
+        confidence = min(confidence, JIBUN_REGION_CONFIDENCE_CAPS.get(region_match, 1.0))
+    return confidence
 
 
 def reverse_distance_confidence(distance_m: float | int | None, radius_m: float | int) -> float:

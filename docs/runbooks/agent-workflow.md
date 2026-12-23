@@ -109,19 +109,18 @@ T-213처럼 후속 benchmark의 기준 입력이 되는 live run 산출물은 �
 
 ## 5. 프론트엔드 서버와 Playwright
 
-Next.js 서버 옵션은 `--` 뒤에 둔다.
+개발 서버의 옵션은 `--` 뒤에 둔다. 빌드한 화면은 배포 이미지와 같은 방식으로 띄운다([명령](../live-e2e.md)의 3번).
+standalone 빌드에는 `npm run start`를 쓰지 않는다.
 
 ```bash
 cd ~/dev/kor-travel-geo-codex-test/kor-travel-geo-ui
 source ~/.nvm/nvm.sh
-npm run build
-npm run start -- --hostname 0.0.0.0 --port 12505
+npm run dev -- --hostname 0.0.0.0 --port 12505
 ```
 
 다음 형태는 인자가 npm script로 전달되지 않으므로 쓰지 않는다.
 
 ```bash
-npm run start --hostname 0.0.0.0 --port 12505
 npm run dev --hostname 0.0.0.0 --port 12505
 ```
 

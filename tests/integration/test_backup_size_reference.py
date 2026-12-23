@@ -32,7 +32,10 @@ from kortravelgeo.infra.backup import (
     _last_backup_failed_after_preflight,
     _query_backup_size_reference,
 )
-from kortravelgeo.infra.backup_schedule import _scheduled_failures_since
+from kortravelgeo.infra.backup_schedule import (
+    _scheduled_failures_since,
+    latest_available_backup_at,
+)
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.settings import Settings
 from tests.integration._pg_guard import require_disposable_database
@@ -251,3 +254,19 @@ async def test_scheduled_failures_are_counted_since_the_last_good_one(engine: As
 
     count_all, _ = await _scheduled_failures_since(engine, None)
     assert count_all >= 4  # no good backup yet → every failed scheduled attempt counts
+
+
+@pytest.mark.asyncio
+async def test_latest_available_backup_ignores_archives_that_cannot_be_restored(
+    engine: AsyncEngine,
+) -> None:
+    """T-337: the backup-age metric must only see a backup that could still be used."""
+    usable = _BASE + timedelta(days=1)
+    await _insert(engine, created_at=_BASE, state="available", size_bytes=1)
+    await _insert(engine, created_at=usable, state="available", size_bytes=1)
+    for days, state in ((2, "expired"), (3, "failed"), (4, "creating"), (5, "deleted")):
+        await _insert(
+            engine, created_at=_BASE + timedelta(days=days), state=state, size_bytes=None
+        )
+
+    assert await latest_available_backup_at(engine) == usable

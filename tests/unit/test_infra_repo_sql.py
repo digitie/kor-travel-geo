@@ -543,11 +543,14 @@ class _FakeMvResult:
     def all(self) -> list[dict[str, Any]]:
         return self.rows
 
+    def scalars(self) -> list[Any]:
+        return [next(iter(row.values())) for row in self.rows]
+
 
 class _FakeMvEngine:
     """``mv_geocode_target`` 행으로 지번 lookup SQL의 WHERE·DISTINCT ON·ORDER BY를 흉내 낸다.
 
-    경계 표 조회(``_JIBUN_LEGAL_DONGS``·``_JIBUN_MISSING_EUP_MYEON``)는 빈 결과다. 그 판정은
+    경계 표 조회(``_JIBUN_LEGAL_DONGS``·``_LOADED_LEGAL_DONGS`` 등)는 빈 결과다. 그 판정은
     실제 PostGIS에서 도는 ``tests/integration/test_jibun_region_match.py``가 본다.
     """
 
@@ -571,6 +574,7 @@ class _FakeMvEngine:
         if params is None or statement in (
             geocode_repo._JIBUN_LEGAL_DONGS,
             geocode_repo._JIBUN_MISSING_EUP_MYEON,
+            geocode_repo._LOADED_LEGAL_DONGS,
         ):
             return _FakeMvResult([])
         self.statements.append(statement)

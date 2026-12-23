@@ -148,6 +148,7 @@ from kortravelgeo.api.ops_models import (
     OpsStepAttempt,
 )
 from kortravelgeo.api.security import resolve_request_context
+from kortravelgeo.infra.backup_schedule import backup_stale_after
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
@@ -1917,6 +1918,7 @@ _NO_FLAGS = {"quarantined": False, "cooldown": False, "quota_exhausted": False}
 async def _datasets(rest: OpsRest) -> list[OpsDatasetItem]:
     """geo 데이터셋 신선도(§4.8a, 앱 소유): 서빙 release와 DB 백업."""
     interval = timedelta(hours=rest.settings.backup_schedule_interval_hours)
+    stale_after = backup_stale_after(interval)
     now = datetime.now(UTC)
     async with rest.engine.connect() as conn:
         serving = (await conn.execute(text(
@@ -1937,7 +1939,7 @@ async def _datasets(rest: OpsRest) -> list[OpsDatasetItem]:
         backup_state = "failing" if failures else "unknown"
     elif failures >= 2:
         backup_state = "failing"
-    elif now - last_ok > interval * 2:
+    elif now - last_ok > stale_after:
         backup_state = "stale"
     elif now - last_ok > interval:
         backup_state = "due"
@@ -1954,7 +1956,7 @@ async def _datasets(rest: OpsRest) -> list[OpsDatasetItem]:
             dataset_key="geo.db_backup", label="DB 백업", state=cast("Any", backup_state),
             flags=dict(_NO_FLAGS),
             policy={"revision": 1, "expected_interval_ms": int(interval.total_seconds() * 1000),
-                    "sla_ms": int(interval.total_seconds() * 2000)},
+                    "sla_ms": int(stale_after.total_seconds() * 1000)},
             actual={"last_success_at": _iso(last_ok), "last_attempt_at": _iso(last_attempt),
                     "observed_interval_p50_ms": None},
             consecutive_failures=failures),
