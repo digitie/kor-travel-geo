@@ -284,8 +284,8 @@ print(ds.GetLayer(0).GetFeatureCount())
 ## 6. 알려진 함정
 
 - **TMP가 Windows Temp를 가리키는 경우**: WSL에서 `TMP=/mnt/c/...`로 셸이 열리면 pytest capture가 `FileNotFoundError`로 실패한다. `TMPDIR=/tmp TMP=/tmp TEMP=/tmp pytest -q`로 Linux `/tmp`를 명시한다(docs/resume.md "알려진 함정").
-- **프론트엔드 실행 위치**: `kor-travel-geo-ui`의 의존성 설치, `next dev`/`next start`, lint, type-check, unit test, build, React Doctor는 WSL ext4 테스트 미러의 Linux Node/npm에서 실행한다. UI 서버도 WSL에서 `--hostname 0.0.0.0`으로 띄운다.
-- **npm 서버 파라미터 전달**: Next.js 서버 옵션은 `npm run start -- --hostname 0.0.0.0 --port 12505`처럼 `--` 뒤에 둔다. `npm run start --hostname ...` 형태는 쓰지 않는다.
+- **프론트엔드 실행 위치**: `kor-travel-geo-ui`의 의존성 설치, `next dev`, 빌드한 화면의 실행, lint, type-check, unit test, build, React Doctor는 WSL ext4 테스트 미러의 Linux Node/npm에서 실행한다. UI 서버도 WSL에서 `--hostname 0.0.0.0`으로 띄운다.
+- **npm 서버 파라미터 전달**: Next.js 서버 옵션은 `npm run dev -- --hostname 0.0.0.0 --port 12505`처럼 `--` 뒤에 둔다. `npm run dev --hostname ...` 형태는 쓰지 않는다. 빌드한 화면은 `npm run start` 대신 [standalone 서버](live-e2e.md)로 띄운다.
 - **Playwright/UI 브라우저 테스트**: Playwright 실행과 브라우저 검증은 n150 Linux 환경에서 먼저 수행한다. n150에서 실행할 수 없는 경우에만 Windows Playwright를 fallback으로 사용하고, 그 사유와 실행 명령, 브라우저, screenshot 경로를 기록한다.
 - **프론트엔드 WSL 검증 표준화**: `scripts/frontend_check.sh`를 사용하면 Windows `npm`이 PATH에 잡힌 경우 즉시 실패하고 Linux Node/npm에서 `gen:types`, lint, type-check, unit test, build를 순서대로 실행한다. 의존성 재설치가 필요하면 `scripts/frontend_check.sh --install`을 사용한다.
 - **Windows Playwright fallback env 전달**: n150 실행이 불가능해 Windows fallback을 쓸 때는 `PLAYWRIGHT_BASE_URL`과 live e2e secret을 Windows 세션에만 주입하고, 실제 secret 값은 문서나 로그에 남기지 않는다.

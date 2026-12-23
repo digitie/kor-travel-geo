@@ -26,6 +26,11 @@ cp -a .next/static "$app/.next/static"
 for name in typescript eslint vite vitest playwright-core react-doctor @playwright @img; do
   if [ -e "$app/node_modules/$name" ]; then echo "이미지에 담지 않을 파일: $name" >&2; exit 1; fi
 done
+# 배포 도구가 이미지 안에서 부르는 비밀번호 모듈. 서버는 이 모듈이 빠져도 뜬다.
+(cd "$app" && node --input-type=module -e '
+  await import("@kor-travel/ui/admin-password-rotation");
+  await import("@kor-travel/ui/admin-password");
+')
 (cd "$app" && HOSTNAME=127.0.0.1 PORT=19505 exec node server.js) &
 server=$!
 trap 'kill "$server" "$api" 2>/dev/null || true; rm -rf "$app"' EXIT

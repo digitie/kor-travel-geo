@@ -40,6 +40,10 @@
   표시를 빠뜨린다. 지금 이 API를 쓰는 화면은 없다. 화면이 생기기 전에 한다.
   - 수용 기준: 응답에 `ambiguous`가 있고, 화면은 모호한 답의 첫 후보를 정답으로 쓰지 않는다.
 
+- [ ] **T-341** — CI에서 관리 웹 이미지 시험 (규모 S, #728 후속). CI는 이미지에 담을 파일로 화면을 띄우지만 Dockerfile 빌드와 지도
+  worker는 시험하지 않는다.
+  - 수용 기준: CI가 Dockerfile로 이미지를 만들고, 그 이미지에서 로그인 화면과 지도 worker 파일이 열리는지 확인한다.
+
 - [ ] **T-330** — **[향후]** 컨테이너 베이스 이미지를 common T-510 권장안으로 통일·발견 사항 최적화 (규모 M~L(API), 착수 시점
   미정). **권장안이며 강제가 아니다** — 정본 [common 컨테이너 베이스 이미지 권장안](https://github.com/digitie/kor-travel-common/blob/main/docs/standards/container-base-images.md)
   (§3 권장 베이스·§4 digest·§6 다단계/non-root/런타임 최소·§7 QEMU·§8.2 geo 항목)과 common T-510(조사·"geo API slim 판정"
