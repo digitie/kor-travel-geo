@@ -42,7 +42,9 @@ from dagster import (
 )
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.infra.backup import BACKUP_ARTIFACT_TYPE
+from kortravelgeo.infra.collection_catalog import SCHEDULE_CRONS
 
+from .collection_screen import SCHEDULES
 from .db_lifecycle import db_lifecycle_skip_reason, refuse_unsupported_db_lifecycle
 from .recovery import geo_job, schedule_eligible
 from .resources import op_resource
@@ -71,12 +73,9 @@ _VERIFY_MODE_FIELD: Final = Field(
     description="'quick' = archive sha256; 'deep' also checks internal checksums + manifest.",
 )
 
-RESTORE_DRILL_CRON: Final[str] = "0 4 * * *"
-"""Daily 04:00 restore drill (external-cron replacement, T-239)."""
-
 RESTORE_DRILL_TIMEZONE: Final[str] = "Asia/Seoul"
 
-RETENTION_JANITOR_CRON: Final[str] = "0 6 * * *"
+RETENTION_JANITOR_TIMEZONE: Final[str] = "Asia/Seoul"
 """Daily 06:00 backup retention janitor (T-230 leaf).
 
 The 04:00 restore drill is protected by ``keep_min >= 1``, not by this spacing: the drill always
@@ -89,8 +88,6 @@ still race an expiry — the same exposure the on-demand janitor always had.
 Disk bound with a daily scheduled backup ≈ ``ceil(backup_artifact_ttl_days * 24 /
 backup_schedule_interval_hours)`` archives (``keep_min`` is a floor, not a cap): size
 ``KTG_BACKUP_ARTIFACT_TTL_DAYS`` for the deployment (e.g. 7 → ~8 archives)."""
-
-RETENTION_JANITOR_TIMEZONE: Final[str] = "Asia/Seoul"
 
 
 @op(
@@ -287,6 +284,9 @@ async def retention_janitor_op(context: OpExecutionContext) -> dict[str, object]
                 f"{', '.join(result.failed_artifact_ids)}"
             )
         )
+    if not dry_run:
+        # 하루 한 번 도는 정리에 수집 화면의 오래된 실행 기록도 맡긴다.
+        context.log.info("collection run loads purged: %s", await client.purge_collection_loads())
     return metadata
 
 
@@ -343,7 +343,11 @@ def backup_retention_janitor_job() -> None:
 @schedule(
     name="backup_restore_drill_daily",
     job=backup_restore_drill_job,
-    cron_schedule=RESTORE_DRILL_CRON,
+    cron_schedule=SCHEDULES.cron(
+        "backup_restore_drill_daily", SCHEDULE_CRONS["backup_restore_drill_daily"]
+    ),
+    metadata=SCHEDULES.metadata("backup_restore_drill_daily"),
+    should_execute=SCHEDULES.should_execute("backup_restore_drill_daily"),
     execution_timezone=RESTORE_DRILL_TIMEZONE,
     default_status=DefaultScheduleStatus.STOPPED,
     description=(
@@ -377,9 +381,14 @@ def restore_drill_schedule(
 
 @schedule(
     name="backup_retention_janitor_daily",
-    should_execute=schedule_eligible("backup_retention_janitor"),
     job=backup_retention_janitor_job,
-    cron_schedule=RETENTION_JANITOR_CRON,
+    cron_schedule=SCHEDULES.cron(
+        "backup_retention_janitor_daily", SCHEDULE_CRONS["backup_retention_janitor_daily"]
+    ),
+    metadata=SCHEDULES.metadata("backup_retention_janitor_daily"),
+    should_execute=SCHEDULES.should_execute(
+        "backup_retention_janitor_daily", also=schedule_eligible("backup_retention_janitor")
+    ),
     execution_timezone=RETENTION_JANITOR_TIMEZONE,
     # D4 (dagster-shared plan): prod ran this RUNNING via a DB-only toggle; declared here so a
     # fresh Dagster instance keeps it on. It pairs with the RUNNING scheduled_backup schedule.

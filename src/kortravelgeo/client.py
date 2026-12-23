@@ -1280,6 +1280,22 @@ class AsyncAddressClient:
     async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeyItem]:
         return await PublicApiKeyRepository(self._engine()).list_keys(limit=limit)
 
+    async def purge_collection_loads(self) -> int:
+        """보관 기간이나 작업별 개수를 넘은 수집 실행 기록을 지운다."""
+        from kortravelcommon.collection_load import delete_old_loads
+
+        from kortravelgeo.infra.collection_catalog import COLLECTION_LOAD_TABLES
+
+        total = 0
+        while True:
+            async with self._engine().begin() as conn:
+                deleted = await conn.run_sync(
+                    lambda sync: delete_old_loads(sync, COLLECTION_LOAD_TABLES)
+                )
+            total += deleted
+            if not deleted:
+                return total
+
     async def public_api_key_usage(self, key_id: str) -> list[PublicApiKeyUsageItem]:
         return await PublicApiKeyRepository(self._engine()).usage(key_id)
 

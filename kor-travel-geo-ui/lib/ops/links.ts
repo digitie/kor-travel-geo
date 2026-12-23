@@ -16,6 +16,13 @@ export const OPS_PATHS = {
   history: "/admin/ops/x/history"
 } as const;
 
+/** 공용 메뉴에 없는 화면이라 `OPS_PATHS`(공용 화면 경로)와 따로 둔다. */
+export const OPS_COLLECTION_LINKS = {
+  list: "/admin/ops/collections",
+  load: "/admin/ops/collections/load",
+  detail: (schedule: string) => `/admin/ops/collections/${encodeURIComponent(schedule)}`
+} as const;
+
 export function opsRequestHref(requestId: string): string | null {
   if (!isValidRequestId(requestId)) return null;
   return `${OPS_PATHS.logs}?request_id=${encodeURIComponent(requestId)}`;

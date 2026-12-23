@@ -22,4 +22,7 @@ RUNTIME_GRANTS = (
     "SELECT ON TABLE ops.ops_run_summary, ops.ops_failure_signature, ops.ops_failure_occurrence, "
     "ops.ops_alert_delivery, ops.serving_releases, ops.artifacts",
     "UPDATE (state, ack_by, ack_at, ack_memo, mute_until) ON TABLE ops.ops_failure_signature",
+    # 수집 화면(0044). 보는 동안 watch 한 행만 쓴다.
+    "SELECT ON TABLE ops.dagster_schedule_settings, ops.collection_run_load",
+    "SELECT, INSERT, UPDATE ON TABLE ops.collection_run_load_watch",
 )

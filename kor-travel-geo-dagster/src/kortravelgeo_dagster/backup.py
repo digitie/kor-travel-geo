@@ -23,7 +23,9 @@ from dagster import (
     op,
     schedule,
 )
+from kortravelgeo.infra.collection_catalog import SCHEDULE_CRONS
 
+from .collection_screen import SCHEDULES
 from .recovery import geo_job, schedule_eligible
 from .resources import op_resource
 
@@ -46,9 +48,6 @@ SCHEDULED_BACKUP_JOB_TAGS: Final[dict[str, str]] = {
     "kor_travel_geo.job_kind": "scheduled_backup_run_due",
 }
 """Common tags for the scheduled-backup onramp Dagster job."""
-
-SCHEDULED_BACKUP_CRON: Final[str] = "*/15 * * * *"
-"""Frequent safe tick; the API ``run-due`` endpoint remains the due/no-op authority."""
 
 SCHEDULED_BACKUP_TIMEZONE: Final[str] = "Asia/Seoul"
 
@@ -103,9 +102,13 @@ def scheduled_backup_run_due_job() -> None:
 
 @schedule(
     name="scheduled_backup",
-    should_execute=schedule_eligible("scheduled_backup_run_due"),
     job=scheduled_backup_run_due_job,
-    cron_schedule=SCHEDULED_BACKUP_CRON,
+    # 자주 확인해도 안전하다. 백업할 때인지는 API ``run-due``가 정한다.
+    cron_schedule=SCHEDULES.cron("scheduled_backup", SCHEDULE_CRONS["scheduled_backup"]),
+    metadata=SCHEDULES.metadata("scheduled_backup"),
+    should_execute=SCHEDULES.should_execute(
+        "scheduled_backup", also=schedule_eligible("scheduled_backup_run_due")
+    ),
     execution_timezone=SCHEDULED_BACKUP_TIMEZONE,
     # D4 (dagster-shared plan): on/off state is declared in code, not toggled in the DB.
     # Prod ran this RUNNING via a DB-only toggle; a fresh shared instance would have brought

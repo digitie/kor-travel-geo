@@ -46,7 +46,7 @@ kor-travel-geo-dagster/            # 별도 설치 distribution (pyproject: kort
 ```
 
 `definitions.py`는 도메인 모듈의 상수 리스트(JOBS/SCHEDULES/SENSORS/ASSETS)를 합쳐 하나의 `defs`로
-노출한다. code-server가 `dagster api grpc -m kortravelgeo_dagster.definitions`로 이 module을 로드하고,
+노출한다. code-server가 `dagster code-server start -m kortravelgeo_dagster.definitions`로 이 module을 로드하고,
 webserver/daemon은 `workspace.yaml`을 통해 그 code-server에 원격 접속한다(§9, T-307).
 
 ## 3. Resource (설정만 공유, 객체 공유 X)
@@ -173,12 +173,11 @@ at-a-glance, iframe이 full 제어면. iframe `src`와 '새 창' 링크·run 링
   `kor-travel-weather`에서 code 로드가 걸리면(hang) 그 프로세스 전체가 조용히 멈추는 사고가 실제로
   났고(`dagster dev` 번들 방식에서 내부 worker의 heartbeat를 outer proxy가 대신 보지 않는 구조적
   gap — outer 컨테이너는 "Up" 상태로 남아 `restart: unless-stopped`가 발동하지 않음), weather는
-  독립 `dagster api grpc` 프로세스로 code-server를 분리해 해결했다(2026-09, PR #61). geo도 동일하게
+  독립 프로세스로 code-server를 분리해 해결했다(2026-09, PR #61). geo도 동일하게
   분리한다:
-  - `kor-travel-geo-dagster-code-server` — `dagster api grpc -h 0.0.0.0 -p 12503 -m
-    kortravelgeo_dagster.definitions`. 실제 code 로드·op 실행이 일어나는 곳. `--heartbeat` 없이
-    구동해 자체 self-destruct 타이머가 없다 — 일반 crash/OOM만 Docker의 통상 `restart` 정책으로
-    처리하면 된다.
+  - `kor-travel-geo-dagster-code-server` — `dagster code-server start -h 0.0.0.0 -p 12503 -m
+    kortravelgeo_dagster.definitions`. 실제 code 로드·op 실행이 일어나는 곳. 코드는 자식 프로세스가 읽으므로
+    컨테이너를 다시 띄우지 않고 코드를 다시 읽을 수 있다. `dagster api grpc`로 띄우면 다시 읽기 요청을 무시한다.
   - `kor-travel-geo-dagster`(webserver) — `dagster-webserver -w $DAGSTER_HOME/workspace.yaml -h
     0.0.0.0 -p 12502`. code를 직접 import하지 않고 `workspace.yaml`의 `grpc_server`로 code-server에
     원격 접속한다.
@@ -206,12 +205,8 @@ at-a-glance, iframe이 full 제어면. iframe `src`와 '새 창' 링크·run 링
 - **op 이름 ≠ job 이름**(같으면 code location 로드 실패).
 - resource는 init 시점에 key별 메시지로 실패(4-way fallback) — import는 항상 성공.
 - 별도 distribution이라 main lib은 dagster를 import할 수 없음(경계가 패키징으로 강제됨) — 의도된 이득.
-- **T-307: code-server를 `--heartbeat` 없이 구동한다.** 그 플래그는 `dagster dev`류 번들 실행이
-  내부 worker를 스스로 죽이는 self-destruct 타이머를 위한 것 — 독립 컨테이너로 뗀 code-server에
-  이 타이머를 넣으면 오히려 weather가 이미 겪은 것과 같은 조용한 정지를 재도입하게 된다.
-  일반 crash/OOM은 Docker `restart: unless-stopped`가 처리한다.
 - **로컬 검증(포트 충돌만 조심)**: GDAL 없이도(`kor-travel-geo` 기본 설치, `[loaders]` extra 불필요)
-  `dagster api grpc -p 12503 -m kortravelgeo_dagster.definitions` +
+  `dagster code-server start -p 12503 -m kortravelgeo_dagster.definitions` +
   `dagster-webserver -w workspace.yaml` + `dagster-daemon run -w workspace.yaml`을 그대로 로컬에서
   띄워 `{repositoriesOrError{__typename}}`가 `RepositoryConnection`을 반환하는지, `dagster-daemon
   liveness-check`가 통과하는지 Docker 없이도 확인할 수 있다(T-307에서 이렇게 실제 검증함).

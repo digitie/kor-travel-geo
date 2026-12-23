@@ -408,3 +408,40 @@ async def test_ops_calls_runtime_columns(owner: AsyncEngine) -> None:
             await conn.execute(
                 text("DELETE FROM ops.ops_call_log WHERE request_id = :rid"), {"rid": rid}
             )
+
+
+@pytest.mark.asyncio
+async def test_collection_screen_runtime_access(
+    owner: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """수집 화면은 실행 기록을 읽고 보는 중이라는 표시만 쓴다."""
+    async def no_runs(_graphql: object) -> list[object]:
+        return []
+
+    monkeypatch.setattr("kortravelcommon.ops.collection_console.read_active_runs", no_runs)
+    await grant_ops_console_runtime(owner)
+    app = create_app()
+    engine: AsyncEngine = app.state.ops_engine
+    headers = {"X-KTG-Actor": "runtime-collections", "X-KTG-Roles": "source_file_viewer"}
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 40000))
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://geo", headers=headers
+        ) as client:
+            listed = await client.get("/v1/ops/collections")
+            assert listed.status_code == 200 and len(listed.json()["data"]["items"]) == 3
+            assert (await client.get("/v1/ops/collections/live")).status_code == 200
+        async with engine.connect() as conn:
+            assert await conn.scalar(text("SELECT current_user")) == RUNTIME_ROLE
+            assert await conn.scalar(
+                text("SELECT until > now() FROM ops.collection_run_load_watch")
+            )
+            for table in ("dagster_schedule_settings", "collection_run_load"):
+                assert not await conn.scalar(
+                    text("SELECT has_table_privilege(:t, 'INSERT, UPDATE, DELETE')"),
+                    {"t": "ops." + table},
+                )
+    finally:
+        await engine.dispose()
+        async with owner.begin() as conn:
+            await conn.execute(text("DELETE FROM ops.collection_run_load_watch"))

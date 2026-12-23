@@ -247,6 +247,8 @@ jobs:
             tests/integration/test_ops_console_bridge.py \
             tests/integration/test_ops_console_rest.py \
             tests/integration/test_ops_console_runtime_role.py \
+            tests/integration/test_ops_collections.py \
+            tests/integration/test_public_api_keys.py \
             tests/integration/test_serving_release_lineage_race.py \
             tests/integration/test_dataset_version_projection.py \
             tests/integration/test_backup_restore_hot_swap_roundtrip.py \
@@ -292,7 +294,9 @@ jobs:
               "test_ops_console_live": 5,
               "test_ops_console_bridge": 5,
               "test_ops_console_rest": 6,
-              "test_ops_console_runtime_role": 3,
+              "test_ops_console_runtime_role": 4,
+              "test_ops_collections": 4,
+              "test_public_api_keys": 5,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,

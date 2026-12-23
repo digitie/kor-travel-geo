@@ -13,6 +13,11 @@ describe("Prometheus metrics (공용 admin-metrics + Geo 설정)", () => {
     expect(webVitalRoute("/admin/backups")).toBe("/admin/backups");
     expect(webVitalRoute("/admin/consistency/:id")).toBe("/admin/consistency/:id");
     expect(webVitalRoute("/admin/ops/dagster/jobs/geo_backup_job")).toBe("/admin/ops/dagster/jobs/:jobKey");
+    expect(webVitalRoute("/admin/ops/collections/scheduled_backup")).toBe("/admin/ops/collections/:schedule");
+    expect(webVitalRoute("/admin/ops/collections/load")).toBe("/admin/ops/collections/load");
+    expect(backendRoute("/v1/ops/collections/scheduled_backup/preview")).toBe("/v1/ops/collections/:schedule/preview");
+    expect(backendRoute("/v1/ops/collections/anything")).toBe("/v1/ops/collections/:schedule");
+    expect(backendRoute("/v1/ops/collections/timeline")).toBe("/v1/ops/collections/timeline");
     expect(webVitalRoute("/admin/ops/dagster/runs/:id")).toBe("/admin/ops/dagster/runs/:runId");
     expect(webVitalRoute("/attacker/9f8e7d6c")).toBeNull();
   });

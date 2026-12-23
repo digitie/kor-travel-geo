@@ -1039,6 +1039,56 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys_usage (
   PRIMARY KEY (key_id, day, operation)
 ) WITH (fillfactor = 80);
 
+-- Keep in sync with alembic 0044_collection_screen. Columns come from kortravelcommon.
+CREATE TABLE IF NOT EXISTS ops.dagster_schedule_settings (
+  schedule_name     VARCHAR(200) PRIMARY KEY,
+  cron              VARCHAR(120),
+  base_cron         VARCHAR(500) NOT NULL,
+  revision          INTEGER NOT NULL,
+  applied_cron      VARCHAR(500),
+  applied_revision  INTEGER,
+  applied_at        TIMESTAMPTZ,
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by        VARCHAR(200) NOT NULL,
+  reason            VARCHAR(500) NOT NULL,
+  CONSTRAINT dagster_schedule_settings_revision_check CHECK (revision >= 1),
+  CONSTRAINT dagster_schedule_settings_applied_revision_check CHECK (
+    applied_revision IS NULL OR applied_revision <= revision),
+  CONSTRAINT dagster_schedule_settings_applied_shape_check CHECK (
+    (applied_revision IS NULL) = (applied_at IS NULL)
+    AND (applied_revision IS NULL) = (applied_cron IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS ops.collection_run_load (
+  run_id                VARCHAR(36) PRIMARY KEY,
+  job_name              VARCHAR(200) NOT NULL,
+  started_at            TIMESTAMPTZ NOT NULL,
+  sampled_at            TIMESTAMPTZ NOT NULL,
+  finished              BOOLEAN NOT NULL,
+  samples               INTEGER NOT NULL,
+  cpu_seconds           DOUBLE PRECISION NOT NULL,
+  peak_rss_bytes        BIGINT NOT NULL,
+  read_bytes            BIGINT NOT NULL,
+  write_bytes           BIGINT NOT NULL,
+  db_active_seconds     DOUBLE PRECISION NOT NULL,
+  db_lock_seconds       DOUBLE PRECISION NOT NULL,
+  db_read_bytes         BIGINT NOT NULL,
+  db_wal_bytes          BIGINT NOT NULL,
+  now_cpu_cores         DOUBLE PRECISION NOT NULL,
+  now_rss_bytes         BIGINT NOT NULL,
+  now_read_per_second   DOUBLE PRECISION NOT NULL,
+  now_write_per_second  DOUBLE PRECISION NOT NULL,
+  now_db_sessions       INTEGER NOT NULL,
+  now_db_active         INTEGER NOT NULL,
+  now_db_waiting        INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ops.collection_run_load_watch (
+  id     SMALLINT PRIMARY KEY,
+  until  TIMESTAMPTZ NOT NULL,
+  CONSTRAINT collection_run_load_watch_one_row_check CHECK (id = 1)
+);
+
 -- Keep in sync with alembic 0042_provider_keys_common. Ciphertext only (Fernet: gAAAAA...).
 CREATE TABLE IF NOT EXISTS ops.provider_keys (
   key         VARCHAR(64) PRIMARY KEY,

@@ -102,6 +102,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from kortravelgeo.api._dagster_client import _dagster_urls
 from kortravelgeo.api.ops_bridge import GeoDagsterGraphQL, run_trigger
 from kortravelgeo.api.ops_calls import InboundQuery, read_inbound, read_outbound
+from kortravelgeo.api.ops_collections import collection_router
 from kortravelgeo.api.ops_console import (
     GEO_ACTIONS,
     LEDGER,
@@ -162,7 +163,7 @@ __all__ = [
 _LOGGER = logging.getLogger(__name__)
 
 OPS_REST_CAPABILITIES = (
-    "calls", "dagster", "datasets", "failures", "logs", "overview", "resources",
+    "calls", "collections", "dagster", "datasets", "failures", "logs", "overview", "resources",
 )
 
 # 네 상태를 모두 지정해야 Dagster가 전체 이력 순위 계산 대신 대상별 최신 한 건을 읽는다.
@@ -459,6 +460,28 @@ class OpsRest:
         if self._resource_http is None:
             self._resource_http = make_resource_client()
         return self._resource_http
+
+    def resource_reader(self) -> ResourceReader:
+        """자원 화면과 수집 화면이 함께 쓴다."""
+        if self._resource_reader is None:
+            targets = tuple(
+                ("odroid", name.strip())
+                for name in self.settings.ops_resource_containers.split(",")
+                if name.strip()
+            )
+            try:
+                dagster = _dagster_urls(self.settings).graphql_url.removesuffix("/graphql")
+            except ValueError:
+                dagster = ""
+            self._resource_reader = ResourceReader(
+                lambda: self.engine, client=self.resource_client(),
+                prometheus_url=self.settings.ops_prometheus_url, dagster_url=dagster,
+                container_targets=targets,
+                shared_network_targets=targets if self.settings.ops_host_network else (),
+                mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
+                psi_unsupported_hosts=("odroid",),
+            )
+        return self._resource_reader
 
     async def aclose(self) -> None:
         if self._resource_http is not None:
@@ -1037,26 +1060,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             raise OpsHttpError(403, "METRICS_DENIED", "Forbidden")
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
-        if rest._resource_reader is None:
-            targets = tuple(
-                ("odroid", name.strip())
-                for name in rest.settings.ops_resource_containers.split(",")
-                if name.strip()
-            )
-            try:
-                dagster = _dagster_urls(rest.settings).graphql_url.removesuffix("/graphql")
-            except ValueError:
-                dagster = ""
-            rest._resource_reader = ResourceReader(
-                lambda: rest.engine, client=rest.resource_client(),
-                prometheus_url=rest.settings.ops_prometheus_url, dagster_url=dagster,
-                container_targets=targets,
-                shared_network_targets=targets if rest.settings.ops_host_network else (),
-                mount_targets=(("n150", "/"), ("odroid", "/"), ("odroid", "/mnt/media")),
-                psi_unsupported_hosts=("odroid",),
-            )
         try:
-            payload, sources, generated_at = await rest._resource_reader.read()
+            payload, sources, generated_at = await rest.resource_reader().read()
         except TimeoutError as exc:
             raise OpsHttpError(503, "RESOURCES_TIMEOUT", "Service Unavailable") from exc
         return {"data": payload, "meta": _meta(
@@ -1727,6 +1732,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return await _submit(request, started, caller, key, req, origin=record)
 
     app.include_router(router, prefix=OPS_PREFIX)
+    app.include_router(collection_router(rest, caller_dep), prefix=OPS_PREFIX)
     return rest
 
 

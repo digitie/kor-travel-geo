@@ -15,15 +15,14 @@
 # T-307: one image, three services (webserver / daemon / code-server), all launched via
 # explicit `command:` overrides in docker-manager's compose. Webserver and daemon no
 # longer load `kortravelgeo_dagster.definitions` in-process — they attach to a dedicated
-# `dagster api grpc` code-server container over gRPC via workspace.yaml (baked into this
+# `dagster code-server start` container over gRPC via workspace.yaml (baked into this
 # image at /opt/dagster/dagster_home/workspace.yaml, port 12503 on the host network).
 # This mirrors kor-travel-weather's fix (2026-09) for a real production incident on
 # weather's (bundled-process) Dagster deployment: an inner code-load worker wedged while
 # the outer process it ran inside stayed "Up", so Docker's `restart: unless-stopped`
 # never fired and the wedge went undetected for hours. Splitting code loading into its
-# own `dagster api grpc` process removes that ambiguity — it IS the whole container, so
-# a wedge/crash is Docker's ordinary restart-policy problem like any other service,
-# not something a wrapping process has to notice and react to on its own.
+# own container removes that ambiguity: a wedge/crash is Docker's ordinary restart-policy
+# problem like any other service.
 # The default CMD below (still webserver) is a documented fallback only; docker-manager's
 # compose sets `command:` explicitly for all three services.
 
@@ -106,7 +105,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TMPDIR=/tmp \
     TEMP=/tmp \
     TMP=/tmp \
-    DAGSTER_HOME=/opt/dagster/dagster_home
+    DAGSTER_HOME=/opt/dagster/dagster_home \
+    PGAPPNAME=geo-dagster
 
 WORKDIR /app
 
