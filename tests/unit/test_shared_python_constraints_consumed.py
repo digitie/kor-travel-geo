@@ -112,9 +112,14 @@ class SharedPythonConsumptionTests(unittest.TestCase):
 
     def test_public_pip_resolver_accepts_exact_and_rejects_old_shared_transitive(self):
         # 가짜 순수 wheel metadata만 해석한다. 실제 grpcio 설치·import·다운로드는 없다.
+        (pinned,) = (
+            line.removeprefix("grpcio==")
+            for line in SHARED.read_text().splitlines()
+            if line.startswith("grpcio==")
+        )
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
-            for version, expected in (("1.85.3", 0), ("1.84.0", 1)):
+            for version, expected in ((pinned, 0), ("1.84.0", 1)):
                 wheel = root / f"grpcio-{version}-py3-none-any.whl"
                 info = f"grpcio-{version}.dist-info/"
                 with zipfile.ZipFile(wheel, "w") as z:
