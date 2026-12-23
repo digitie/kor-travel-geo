@@ -82,26 +82,15 @@ PostgreSQL DB를 구축하는 방향으로 완료했다. 상세 계획과 Task �
 성능 수용은 [`docs/t177h-benchmark-acceptance.md`](t177h-benchmark-acceptance.md)가
 정본이다.
 
-### T-325 잔여 — reverse 성능 판정
+### T-325 후속 — 데이터셋 변경 목록
 
-- [ ] **T-325 잔여 검증** — 남은 것은 reverse p50 회귀 5% 미만이라는 기준 하나다. 구현 뒤 조회 경로가 여러 번 바뀌어 당시 base와
-  비교하는 측정은 뜻이 없어졌다. 소유자가 "추가된 경로의 비용 측정(요청당 약 2.5µs)으로 갈음"을 정하면 닫는다. 관리 UI 확인과
-  활성화 직후 캐시 비움은 끝났다([완료 기록](tasks-done.md)).
 - (보류) phase 2 — 코드 단위 인벤토리 + `POST /v2/dataset/changes`(ADR-069 후속). 소유자 결정 뒤 번호 부여.
 
 ### T-326 — odroid 이전 뒤 남은 확인 (ADR-070)
 
 이전, 풀로드, `mv_refresh` 상한 결정은 끝났다([완료 기록](tasks-done.md)). 아래만 남았다.
 
-- [~] **T-326a** — T-055 절차의 남은 odroid 실측. `mv_refresh` 중 코드 서버 메모리는 쟀고 OOM은 없었다.
-  - 남은 것: `db_backup` 중 코드 서버 메모리 최대값(다음 정기 백업 뒤 읽기만 하면 된다), fio·sysbench 부하 측정(운영에 부하를 주므로
-    할지와 시각을 소유자가 정한다. 하지 않기로 하면 닫는다).
 - [ ] **T-326c** — 이전 뒤 정리.
   - G-01 후속 d: concierge가 새 정의의 첫 `data_token`을 기준선으로만 저장했는지 확인한다. Map은 확인했다.
   - `docs/deploy/docker-compose.geo-source-vol.yml` 삭제: Manager compose에 원천 폴더와 `geo-materialize` 볼륨이 상시로 들어가거나
     `source_rebuild_db` 경로를 쓰지 않기로 정한 뒤 지운다.
-
-## 보류 (외부 조건)
-
-- [ ] **T-063** — N150/Odroid 비교 측정. N150의 geo는 은퇴해 두 장비를 비교할 대상이 없다. 지금 장비의 측정은
-  `docs/reviews/current-hardware-*`에 있다. 소유자가 확인하면 필요 없어진 항목으로 닫는다.

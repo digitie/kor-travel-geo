@@ -23,6 +23,8 @@ Manager ADR-58이 정본이다.
 | MV swap temp | "+11.67GiB" 위치 미명시 | **계획**(ADR-070 D3·Manager ADR-58 결정 (4) 파생 규칙 R5, fstab bind 미완): odroid에서는 PGDATA·temp가 NVMe(`/mnt/media/kor-travel/shared-data/pgdata`) 전제 — eMMC(33 G free)에는 둘 수 없다 |
 | 접근 | — | **실측** WSL에서 직접 `ssh digitie@192.168.1.13` 가능, NOPASSWD sudo·docker 그룹·NTP 수동 활성화 **완료**(2026-10-13 03:4xZ); timesyncd 부팅 순서 drop-in·compose v2/buildx·방화벽·fstab bind·swapfile은 **미완** |
 
+- **종료(2026-12-24, 소유자 결정)**: 아래 부하 측정(T-326a)은 하지 않는다. #728 배포 전후 24시간의 응답 시간 비교로 갈음했다.
+  T-063은 N150의 geo가 은퇴해 비교할 대상이 없어 닫았다. 아래는 당시 계획의 기록이다.
 - 실측 실행(T-063)은 더는 "하드웨어 없음"으로 보류되지 않는다 — odroid 몫은 **T-326a**(`docs/tasks.md`)가
   승계한다: `scripts/capture_deployment_envelope.py --run-probes`(스크립트 기본 probe = fio randread 8k QD32 ×4 jobs +
   sysbench cpu/memory, `scripts/capture_deployment_envelope.py:134-176` — 스크립트는 바꾸지 않는다) **+ 수동 fio 3종**을

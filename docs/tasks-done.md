@@ -10,6 +10,16 @@
 
 ## 완료
 
+- [x] **T-325 — 데이터셋 `data_token` 잔여 성능 판정** (2026-12-24, by claude). 구현 뒤 조회 경로가 여러 번 바뀌어 당시 base와
+  비교하는 뜻이 없어졌다. 소유자 결정으로 #728 배포 전후 24시간의 geocode·reverse 응답 시간 비교로 갈음한다. phase 2는
+  [백로그](tasks.md)에 보류로 남겼다.
+
+- [x] **T-326a — odroid 잔여 실측** (2026-12-24, by claude). `mv_refresh` 중 코드 서버 메모리는 쟀고 OOM은 없었다. 소유자 결정으로
+  fio·sysbench 부하 측정과 `db_backup` 중 메모리 측정은 하지 않고, T-325와 같은 24시간 비교로 갈음한다.
+
+- **T-063 종료(no-action)** (2026-12-23, 소유자 결정). N150의 geo가 은퇴해 두 장비를 비교할 대상이 없다. 지금 장비의 측정은
+  `docs/reviews/current-hardware-*`에 있다.
+
 - [x] **T-342 — 외부 API 키를 관리 화면에서 암호화해 저장** (2026-12-23, #728, by claude). VWorld·juso·우체국 키를 화면에서 저장·교체·
   삭제한다. DB에는 암호문만 있고 저장한 값이 환경 변수보다 먼저다. RustFS 비밀 키도 같은 방식이다.
   절차는 [런북](runbooks/stored-credentials.md).
