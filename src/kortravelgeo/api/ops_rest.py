@@ -100,7 +100,12 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from kortravelgeo.api._dagster_client import _dagster_urls
-from kortravelgeo.api.ops_bridge import GeoDagsterGraphQL, run_trigger
+from kortravelgeo.api.ops_bridge import (
+    DAGSTER_HTTP_TIMEOUT,
+    DAGSTER_TIMEOUT_SECONDS,
+    GeoDagsterGraphQL,
+    run_trigger,
+)
 from kortravelgeo.api.ops_calls import InboundQuery, read_inbound, read_outbound
 from kortravelgeo.api.ops_collections import collection_router
 from kortravelgeo.api.ops_console import (
@@ -437,7 +442,8 @@ class OpsRest:
         # 프로세스 수명 client(§4.10). 호출 로그 싱크는 lifespan에서 걸리므로 처음 쓸 때 만든다.
         if self._http is None:
             self._http = httpx.AsyncClient(
-                follow_redirects=False, **call_log_client_kwargs("dagster")
+                follow_redirects=False, timeout=DAGSTER_HTTP_TIMEOUT,
+                **call_log_client_kwargs("dagster"),
             )
         return self._http
 
@@ -451,7 +457,7 @@ class OpsRest:
         response = await bounded_request(
             self._client(), "POST", _dagster_urls(self.settings).graphql_url,
             json={"query": query, "variables": dict(variables)},
-            max_response_bytes=4 * 1024 * 1024, total_timeout_seconds=10.0,
+            max_response_bytes=4 * 1024 * 1024, total_timeout_seconds=DAGSTER_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
         return cast("dict[str, Any]", response.json())

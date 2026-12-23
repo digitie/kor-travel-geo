@@ -19,7 +19,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "kor-travel-common[dagster,grpc-health,secrets] @ git+https://github.com/digitie/kor-travel-common.git@077057c7506e095b49091d49b3c1cdd9e2ba721b#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[dagster,grpc-health,secrets] @ git+https://github.com/digitie/kor-travel-common.git@921bb02bf8ca8affde867f4aa4f0e4ead1f6c512#subdirectory=packages/py/kor-travel-common",
   # Main library. Distribution name is ``kor-travel-geo``; the import root is
   # ``kortravelgeo``. The Dagster code location consumes the main lib one-way
   # (main lib stays Dagster-free — the boundary is enforced by packaging,

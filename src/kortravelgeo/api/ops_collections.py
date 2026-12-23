@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Request
@@ -47,24 +47,11 @@ class _Resources:
         return await self._rest.resource_reader().read()
 
 
-def _graphql(rest: OpsRest) -> Callable[[str, dict[str, object]], Awaitable[dict[str, Any]]]:
-    """수집 콘솔은 응답의 ``data`` 안쪽만 받는다. 실행 제어는 본문 전체를 받는다."""
-
-    async def run(document: str, variables: dict[str, object]) -> dict[str, Any]:
-        body = await rest.raw_gql(document, variables)
-        data = body.get("data")
-        if body.get("errors") or not isinstance(data, dict):
-            raise RuntimeError("Dagster GraphQL 오류")
-        return data
-
-    return run
-
-
 def collection_router(rest: OpsRest, authenticate: Callable[..., Any]) -> APIRouter:
     console = CollectionConsole(
         CATALOG,
         location=rest.location,
-        graphql=_graphql(rest),
+        graphql=rest.raw_gql,
         engine=lambda: rest.engine,
         settings_table=SCHEDULE_SETTINGS_TABLE,
         load_tables=COLLECTION_LOAD_TABLES,

@@ -12,13 +12,16 @@ message embeds the provider URL with ``serviceKey``/``confmKey``) and in httpx's
 for the shipped ``uvicorn kortravelgeo.api.app:app`` start command.
 
 The rules are Common's (``kortravelcommon.ops.redaction`` — the same set the ops console applies
-before storing a log row) through one app :class:`~kortravelcommon.ops.redaction.Redactor` with two
-Geo additions Common does not have by default (apps may add rules but never remove them, Common
-ops-console design §10):
+before storing a log row) through one app :class:`~kortravelcommon.ops.redaction.Redactor` with
+three Geo additions Common does not have by default (apps may add rules but never remove them,
+Common ops-console design §10):
 
 * ``extra_query_suffixes=["key"]`` — any query parameter whose name *ends* in ``key``
   (``job_key``, ``api_key`` ...). ``token``/``secret``/``password``/``passwd`` already match
   Common's substring rule, and the ``;``-separated second pass is Common's.
+* ``extra_query_params`` — the searched address and coordinates (``address``, ``query``, ``x``,
+  ``y`` ...), ours and the providers' (``keyword``, ``point``). A lookup says where somebody is or
+  lives. Region codes, ``type`` and paging stay readable for diagnosis.
 * an ``extra_value_patterns`` rule masking ops action UUIDs (``/ops/actions/<uuid>``,
   ``action_id=<uuid>``, ``idempotency-key: <uuid>``). Common deliberately keeps ``Idempotency-Key``.
 """
@@ -35,7 +38,11 @@ _ACTION_KEY_PATTERN = (
     r"""(?i)(/ops/actions/|(?:action_id|idempotency-key)["']?\s*[:=]\s*["']?)[0-9a-f-]{36}"""
 )
 
+# 찾은 주소·좌표·건물 번호. 우리 API와 외부 주소 API가 쓰는 이름을 함께 둔다.
+_LOOKUP_PARAMS = ("address", "query", "q", "keyword", "point", "x", "y", "bd_mgt_sn")
+
 REDACTOR = Redactor(
+    extra_query_params=_LOOKUP_PARAMS,
     extra_query_suffixes=["key"],
     extra_value_patterns=[(_ACTION_KEY_PATTERN, "{1}[REDACTED]")],
 )

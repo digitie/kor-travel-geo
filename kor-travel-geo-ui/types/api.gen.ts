@@ -4974,6 +4974,7 @@ export interface components {
             applied: boolean;
             /** Cadence */
             cadence: ("retry" | "resume" | "check") | null;
+            crowd: components["schemas"]["OpsCollectionCrowd"] | null;
             /** Crowded Runs */
             crowded_runs: number | null;
             current: components["schemas"]["OpsCronView"];
@@ -4999,6 +5000,8 @@ export interface components {
             problem: string | null;
             /** Provides */
             provides: string;
+            /** Recent Together */
+            recent_together: number | null;
             recommended: components["schemas"]["OpsRecommendedCron"];
             /** Revision */
             revision: number;
@@ -5038,6 +5041,18 @@ export interface components {
             before: string | null;
             /** Reason */
             reason: string | null;
+        };
+        /**
+         * OpsCollectionCrowd
+         * @description 많이 겹치는 회차. 가장 많이 겹치는 회차의 수와 상대를 적는다.
+         */
+        OpsCollectionCrowd: {
+            /** At */
+            at: string[];
+            /** Others */
+            others: string[];
+            /** Together */
+            together: number;
         };
         /**
          * OpsCollectionDetail
@@ -5177,13 +5192,15 @@ export interface components {
             /** Counts */
             counts: components["schemas"]["OpsTimelineCount"][];
             /** Crowd Limit */
-            crowd_limit: number;
+            crowd_limit: number | null;
             /** End */
             end: string;
             /** Missing */
             missing: string[];
             /** Now */
             now: string;
+            /** Recent Max */
+            recent_max: number | null;
             /** Rows */
             rows: components["schemas"]["OpsTimelineRow"][];
             /** Start */

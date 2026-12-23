@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 def test_every_schedule_is_described_and_carries_its_label() -> None:
     assert check_collections(CATALOG) == []
     labels = {spec.schedule: spec.label for spec in CATALOG.specs}
+    assert {job.name for job in defs.resolve_all_job_defs()} >= CATALOG.jobs
     schedules = defs.get_repository_def().schedule_defs
     assert {schedule.name for schedule in schedules} == labels.keys() == SCHEDULE_CRONS.keys()
     for schedule in schedules:

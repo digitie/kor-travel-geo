@@ -16,6 +16,7 @@ from sqlalchemy import MetaData, text
 
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
+from kortravelgeo.api.ops_rest import OpsRest
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.infra.collection_catalog import COLLECTION_LOAD_TABLES, SCHEDULE_CRONS
 from kortravelgeo.infra.engine import make_async_engine
@@ -74,7 +75,11 @@ def _schedule(name: str, job: str, cron: str, *, running: bool = True) -> dict[s
     }
 
 
-async def _dagster(query: str, _variables: Any) -> dict[str, Any]:
+def _job(name: str) -> dict[str, Any]:
+    return {"name": name, "tags": [], "runTags": []}
+
+
+async def _dagster(_rest: OpsRest, query: str, _variables: Any) -> dict[str, Any]:
     """공유 Dagster의 응답 본문. 같은 서버의 날씨 앱 일정도 함께 온다."""
     if "repositoriesOrError" in query:
         own = [
@@ -85,8 +90,9 @@ async def _dagster(query: str, _variables: Any) -> dict[str, Any]:
         data: dict[str, Any] = {"repositoriesOrError": {
             "__typename": "RepositoryConnection",
             "nodes": [
-                {"name": "__repository__", "location": {"name": LOCATION}, "schedules": own},
-                {"name": "__repository__", "schedules": weather,
+                {"name": "__repository__", "location": {"name": LOCATION}, "schedules": own,
+                 "jobs": [_job(name) for name in (*JOBS.values(), "db_backup")]},
+                {"name": "__repository__", "schedules": weather, "jobs": [_job("forecast_job")],
                  "location": {"name": "kortravelweather_dagster.definitions"}},
             ],
         }}
@@ -100,9 +106,8 @@ async def _dagster(query: str, _variables: Any) -> dict[str, Any]:
 
 @pytest.fixture
 def app(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
-    app = create_app()
-    monkeypatch.setattr(app.state.ops_rest, "raw_gql", _dagster)
-    return app
+    monkeypatch.setattr(OpsRest, "raw_gql", _dagster)
+    return create_app()
 
 
 async def _get(app: FastAPI, path: str, headers: dict[str, str] = ADMIN) -> httpx.Response:
@@ -113,7 +118,7 @@ async def _get(app: FastAPI, path: str, headers: dict[str, str] = ADMIN) -> http
 
 def _sample(run_id: str, *, started: datetime, finished: bool = True) -> LoadSample:
     return LoadSample(
-        run_id=run_id, job_name="scheduled_backup_run_due", started_at=started, finished=finished,
+        run_id=run_id, job_name="db_backup", started_at=started, finished=finished,
         samples=4, cpu_seconds=1.5, peak_rss_bytes=200_000_000, read_bytes=0, write_bytes=0,
         db_active_seconds=0, db_lock_seconds=0, db_read_bytes=0, db_wal_bytes=0,
         now_cpu_cores=0, now_rss_bytes=0, now_read_per_second=0, now_write_per_second=0,
@@ -140,6 +145,7 @@ async def test_screen_reads_every_schedule_and_changes_nothing(
     backup = items["scheduled_backup"]
     assert backup["last_load"]["peak_rss_bytes"] == 200_000_000
     assert backup["next_run_at"] and backup["last_run"]["run_id"] == RUN
+    assert backup["crowded_runs"] is None  # 백업할 때를 미리 알 수 없어 겹침을 세지 않는다.
 
     detail = (await _get(app, "/scheduled_backup")).json()["data"]
     assert detail["loads"][0]["run_id"] == RUN and detail["changes"] == []

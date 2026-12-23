@@ -43,6 +43,7 @@ CATALOG: Final = CollectionCatalog(
                 reason="확인은 가벼워 자주 하고, 백업 간격은 설정이 정한다",
                 decided_by_owner=True,
             ),
+            work_job="db_backup",
             edit=_LOCKED,
         ),
         CollectionSpec(
@@ -69,6 +70,7 @@ CATALOG: Final = CollectionCatalog(
         ),
     ),
     schedules=SCHEDULE_CRONS,
+    jobs=frozenset({"db_backup"}),
 )
 
 _METADATA = MetaData()

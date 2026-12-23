@@ -101,6 +101,7 @@ export const apiSchemaNames = [
   "OpsCollection",
   "OpsCollectionAbout",
   "OpsCollectionChange",
+  "OpsCollectionCrowd",
   "OpsCollectionDetail",
   "OpsCollectionEdit",
   "OpsCollectionLink",
