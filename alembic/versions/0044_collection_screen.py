@@ -5,7 +5,7 @@
 - ``collection_run_load_watch``: 실시간 화면을 보는 중인지
 
 열은 ``kortravelcommon``의 정의를 옮긴 것이다. 운영 콘솔 역할이 있으면 조회 권한을 함께 준다. 옛 이미지는 이 표를 쓰지
-않으므로 이미지만 되돌릴 때는 내리지 않아도 된다.
+않는다.
 
 Revision ID: 0044_collection_screen
 Revises: 0043_public_api_key_limits
@@ -88,11 +88,15 @@ DOWNGRADE_SQL = (
 )
 
 
-def upgrade() -> None:
-    for statement in UPGRADE_SQL:
+def _run(statements: tuple[str, ...]) -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
+    for statement in statements:
         op.execute(statement)
+
+
+def upgrade() -> None:
+    _run(UPGRADE_SQL)
 
 
 def downgrade() -> None:
-    for statement in DOWNGRADE_SQL:
-        op.execute(statement)
+    _run(DOWNGRADE_SQL)

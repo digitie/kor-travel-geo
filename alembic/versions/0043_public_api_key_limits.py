@@ -66,11 +66,15 @@ END $$""",
 )
 
 
-def upgrade() -> None:
-    for statement in UPGRADE_SQL:
+def _run(statements: tuple[str, ...]) -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
+    for statement in statements:
         op.execute(statement)
+
+
+def upgrade() -> None:
+    _run(UPGRADE_SQL)
 
 
 def downgrade() -> None:
-    for statement in DOWNGRADE_SQL:
-        op.execute(statement)
+    _run(DOWNGRADE_SQL)

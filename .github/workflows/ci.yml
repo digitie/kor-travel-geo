@@ -296,7 +296,7 @@ jobs:
               "test_ops_console_rest": 6,
               "test_ops_console_runtime_role": 4,
               "test_ops_collections": 4,
-              "test_public_api_keys": 5,
+              "test_public_api_keys": 8,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,

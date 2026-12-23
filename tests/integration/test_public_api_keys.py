@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -260,3 +263,37 @@ async def test_migration_keeps_issued_keys_and_refuses_to_drop_limits(engine: As
     with pytest.raises(Exception, match="먼저 폐기"):
         await run(migration.DOWNGRADE_SQL)
     assert await _columns(engine) == created
+
+
+async def _schema(engine: AsyncEngine) -> tuple[str, list[tuple[str, str]]]:
+    async with engine.connect() as conn:
+        version = await conn.scalar(text("SELECT version_num FROM alembic_version"))
+        columns = await conn.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'ops' ORDER BY 1, 2"
+            )
+        )
+        return str(version), [(row[0], row[1]) for row in columns]
+
+
+@pytest.mark.parametrize("table", ["collection_run_load", "public_api_keys", "provider_keys"])
+async def test_downgrade_gives_up_on_a_busy_table_and_changes_nothing(
+    engine: AsyncEngine, table: str
+) -> None:
+    """표를 읽는 중이면(백업 등) 5초만 기다리고, 앞에서 내린 것까지 모두 되돌린다."""
+    before = await _schema(engine)
+    async with engine.begin() as reader:
+        await reader.execute(text(f"LOCK TABLE ops.{table} IN ACCESS SHARE MODE"))
+        result = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-m", "alembic", "downgrade", "0041_provider_keys"],
+            env={**os.environ, "KTG_PG_DSN": os.environ["KTG_TEST_PG_DSN"]},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    assert result.returncode != 0
+    assert "LockNotAvailable" in result.stderr
+    assert await _schema(engine) == before
