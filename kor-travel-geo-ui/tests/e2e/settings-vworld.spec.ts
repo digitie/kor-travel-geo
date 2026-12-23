@@ -154,6 +154,7 @@ test.describe("VWorld 설정 UI", () => {
 test.describe("외부 주소 서비스 API 키", () => {
   const PATH = "**/api/proxy/v1/admin/settings";
   const VALUE = "example-vworld-value";
+  const REASON = "암호화 키가 없어 비밀값을 저장할 수 없습니다.";
   const vworld = { key: "vworld_api_key", label: "VWorld 주소 조회", env_var: "KTG_VWORLD_API_KEY" };
   const env = { ...vworld, source: "env", status: { configured: true, hint: "envk" } };
   const saved = {
@@ -177,7 +178,9 @@ test.describe("외부 주소 서비스 API 키", () => {
           sent.push(body);
           if (fail) {
             fail = false;
-            await route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"x"}' });
+            await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({
+              status: "ERROR", query_id: "q", error: { code: "SECRET_KEY_MISSING", message: REASON }
+            }) });
             return;
           }
           current = body.clear_provider_keys ? env : saved;
@@ -196,6 +199,7 @@ test.describe("외부 주소 서비스 API 키", () => {
       const save = section.getByRole("button", { exact: true, name: "저장" });
       await save.click();
       await expect(section.getByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeVisible();
+      await expect(page.getByText(REASON)).toBeVisible();
       await expect(input).toHaveValue(VALUE);
       await save.click();
       await expect(input).toHaveValue("");
@@ -210,6 +214,7 @@ test.describe("외부 주소 서비스 API 키", () => {
       await row.getByRole("button", { name: `${vworld.label} 저장한 키 삭제` }).click();
       await page.getByRole("button", { exact: true, name: "삭제" }).click();
       await expect(row).toContainText("환경 변수");
+      await expect(page.getByText(`${vworld.label}에 저장한 키를 삭제했습니다.`)).toBeFocused();
       expect(sent.at(-1)).toEqual({ clear_provider_keys: ["vworld_api_key"] });
     });
   }

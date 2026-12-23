@@ -16,7 +16,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAdminRuntime } from "@/lib/admin-runtime";
 import {
+  ApiError,
   getErrorMessage,
+  parseApiErrorEnvelope,
   patchJson,
   requestJson,
   type ProviderKeySetting,
@@ -28,11 +30,18 @@ import { sessionHasAnyRole } from "@/lib/roles";
 const PATH = "/admin/settings";
 /** `PATCH /v1/admin/settings`가 받는 역할. */
 const MANAGER_ROLES = ["destructive_admin"];
+const REJECTION_CODES = ["INVALID_PROVIDER_KEY", "SECRET_KEY_MISSING"];
 const SOURCE_LABELS: Record<ProviderKeySetting["source"], string> = {
   db: "관리 화면에서 저장",
   env: "환경 변수",
   none: "미설정"
 };
+
+/** 서버가 저장을 거절한 이유. 모르는 오류면 null이고 공용 폼의 안내만 남는다. 입력한 값은 들어 있지 않다. */
+function rejectionReason(error: unknown): string | null {
+  const fields = error instanceof ApiError ? parseApiErrorEnvelope(error.body) : null;
+  return fields?.code && REJECTION_CODES.includes(fields.code) ? fields.message : null;
+}
 
 function toFieldSpec(item: ProviderKeySetting): SecretFieldSpec {
   const { configured, hint, error } = item.status;
@@ -54,6 +63,7 @@ export function ProviderKeysSection() {
   const allowed = sessionHasAnyRole(sessionRoles, MANAGER_ROLES);
   const [settings, setSettings] = useState<ProviderKeySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -70,6 +80,16 @@ export function ProviderKeysSection() {
 
   async function update(body: ProviderKeySettingsUpdate) {
     setSettings(await patchJson<ProviderKeySettings>(PATH, body));
+  }
+
+  async function save(changed: Record<string, string>) {
+    setRejection(null);
+    try {
+      await update({ provider_keys: changed });
+    } catch (saveError) {
+      setRejection(rejectionReason(saveError));
+      throw saveError;
+    }
   }
 
   if (!settings) {
@@ -96,27 +116,30 @@ export function ProviderKeysSection() {
 
   return (
     <>
-      <SecretSettingsForm
-        title="외부 주소 서비스 API 키"
-        description={
-          <>
-            <span>
-              로컬에 없는 주소를 찾거나 우체국 파일을 내려받을 때 서버가 쓰는 키입니다. 암호화해 저장하고 다시
-              보여 주지 않습니다. 비워 둔 항목은 그대로 두며, 바꾼 키는 30초 안에 적용됩니다. 지도와 공개 API
-              기본 키는 여기서 바꿔도 달라지지 않습니다.
-            </span>
-            <RoleRequirementNote roles={MANAGER_ROLES} note="키 저장·삭제" />
-          </>
-        }
-        fields={settings.provider_keys.map(toFieldSpec)}
-        canEdit={allowed && settings.writable}
-        readOnlyNotice={
-          allowed
-            ? "서버에 암호화 키(KTG_CREDENTIAL_ENCRYPTION_KEY)가 없어 저장할 수 없습니다."
-            : "필요한 역할이 없어 변경할 수 없습니다."
-        }
-        onSave={(changed) => update({ provider_keys: changed })}
-      />
+      <div onChange={() => setRejection(null)}>
+        <SecretSettingsForm
+          title="외부 주소 서비스 API 키"
+          description={
+            <>
+              <span>
+                로컬에 없는 주소를 찾거나 우체국 파일을 내려받을 때 서버가 쓰는 키입니다. 암호화해 저장하고 다시
+                보여 주지 않습니다. 비워 둔 항목은 그대로 두며, 바꾼 키는 30초 안에 적용됩니다. 지도와 공개 API
+                기본 키는 여기서 바꿔도 달라지지 않습니다.
+              </span>
+              <RoleRequirementNote roles={MANAGER_ROLES} note="키 저장·삭제" />
+            </>
+          }
+          fields={settings.provider_keys.map(toFieldSpec)}
+          canEdit={allowed && settings.writable}
+          readOnlyNotice={
+            allowed
+              ? "서버에 암호화 키(KTG_CREDENTIAL_ENCRYPTION_KEY)가 없어 저장할 수 없습니다."
+              : "필요한 역할이 없어 변경할 수 없습니다."
+          }
+          onSave={save}
+        />
+        {rejection ? <p className="mt-2 text-sm text-destructive" role="alert">{rejection}</p> : null}
+      </div>
       <ProviderKeySources
         items={settings.provider_keys}
         canClear={allowed}

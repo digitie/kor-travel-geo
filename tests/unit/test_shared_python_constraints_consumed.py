@@ -60,10 +60,22 @@ class SharedPythonConsumptionTests(unittest.TestCase):
         ]
         self.assertEqual(len(installs), 2)
         self.assertTrue(all("-c docker/constraints-shared-python.txt" in line for line in installs))
-        self.assertIn("--constraints docker/constraints-shared-python.txt", text)
-        self.assertIn("--constraints kor-travel-geo-dagster/docker/constraints-dagster.txt", text)
-        self.assertIn("--python-version 3.12", text)
-        self.assertIn("--strict-python-application --python-build-tools", text)
+        # `policy` job이 이 설정으로 엄격한 버전 검사를 돌린다.
+        policy = tomllib.loads((ROOT / "kor-travel-common.policy.toml").read_text(encoding="utf-8"))
+        self.assertEqual(
+            policy["python"],
+            [
+                {
+                    "root": ".",
+                    "constraints": [
+                        "docker/constraints-shared-python.txt",
+                        "kor-travel-geo-dagster/docker/constraints-dagster.txt",
+                    ],
+                    "build-tools": True,
+                    "python-version": "3.12",
+                }
+            ],
+        )
 
     def test_gdal_bootstrap_pip_uses_the_same_approved_tool_pin(self):
         pin = next(
@@ -112,9 +124,14 @@ class SharedPythonConsumptionTests(unittest.TestCase):
 
     def test_public_pip_resolver_accepts_exact_and_rejects_old_shared_transitive(self):
         # 가짜 순수 wheel metadata만 해석한다. 실제 grpcio 설치·import·다운로드는 없다.
+        (pinned,) = (
+            line.removeprefix("grpcio==")
+            for line in SHARED.read_text().splitlines()
+            if line.startswith("grpcio==")
+        )
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
-            for version, expected in (("1.85.3", 0), ("1.84.0", 1)):
+            for version, expected in ((pinned, 0), ("1.84.0", 1)):
                 wheel = root / f"grpcio-{version}-py3-none-any.whl"
                 info = f"grpcio-{version}.dist-info/"
                 with zipfile.ZipFile(wheel, "w") as z:

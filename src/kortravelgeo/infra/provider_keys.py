@@ -51,8 +51,9 @@ __all__ = [
 _LOGGER = logging.getLogger(__name__)
 
 REFRESH_TTL_SECONDS = 30.0
-#: 저장할 수 있는 값: 공백·제어 문자가 없는 출력 가능한 ASCII 8~1024자.
-_SECRET_VALUE = re.compile(r"[!-~]{8,1024}")
+#: 저장할 수 있는 값: 공백·제어 문자가 없는 출력 가능한 ASCII.
+_SECRET_CHARACTERS = re.compile(r"[!-~]+")
+_MIN_LENGTH, _MAX_LENGTH = 8, 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ PROVIDER_KEYS = (
     ProviderKey("epost_api_key", "우체국 우편번호 파일", "KTG_EPOST_API_KEY"),
 )
 _NAMES = tuple(key.name for key in PROVIDER_KEYS)
+_LABELS = {key.name: key.label for key in PROVIDER_KEYS}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,9 +98,7 @@ ON CONFLICT (name) DO UPDATE
        updated_at = now(), updated_by = EXCLUDED.updated_by
 """
 )
-_DELETE = text("DELETE FROM ops.provider_keys WHERE name IN :names").bindparams(
-    bindparam("names", expanding=True)
-)
+_DELETE = text("DELETE FROM ops.provider_keys WHERE name = :name")
 
 
 async def _select_rows(conn: AsyncConnection) -> dict[str, _Row]:
@@ -126,20 +126,25 @@ def normalize_update(
     """
     cleared = tuple(sorted(set(clear)))
     if not (set(values) | set(cleared)) <= set(_NAMES):
-        raise InvalidInputError(
-            "지원하지 않는 키 이름이 있습니다.", hint=f"가능한 이름: {', '.join(_NAMES)}"
-        )
+        raise _rejected("지원하지 않는 키 이름이 있습니다.", f"가능한 이름: {', '.join(_NAMES)}")
     writes: dict[str, str] = {}
     for name, secret in values.items():
         value = "" if secret is None else secret.get_secret_value().strip()
         if not value:
             continue
-        if _SECRET_VALUE.fullmatch(value) is None:
-            raise InvalidInputError(f"{name}: 키는 공백 없는 영문·숫자·기호 8~1024자여야 합니다.")
+        if _SECRET_CHARACTERS.fullmatch(value) is None:
+            raise _rejected(f"{_LABELS[name]}: 키에 공백이나 쓸 수 없는 문자가 있습니다.")
+        if not _MIN_LENGTH <= len(value) <= _MAX_LENGTH:
+            raise _rejected(f"{_LABELS[name]}: 키는 {_MIN_LENGTH}~{_MAX_LENGTH}자여야 합니다.")
         writes[name] = value
     if set(writes) & set(cleared):
-        raise InvalidInputError("같은 키를 저장하면서 지울 수 없습니다.")
+        raise _rejected("같은 키를 저장하면서 지울 수 없습니다.")
     return writes, cleared
+
+
+def _rejected(message: str, hint: str | None = None) -> InvalidInputError:
+    """화면이 이 코드를 보고 문구를 그대로 보인다."""
+    return InvalidInputError(message, code="INVALID_PROVIDER_KEY", hint=hint)
 
 
 class ProviderKeyStore:
@@ -258,12 +263,19 @@ class ProviderKeyStore:
         actor: str | None,
         audit: Mapping[str, Any],
     ) -> ProviderKeySettings:
-        """저장·삭제와 감사 기록을 한 transaction으로 쓰고 이 프로세스에 바로 적용한다."""
+        """저장·삭제와 감사 기록을 한 transaction으로 쓰고 이 프로세스에 바로 적용한다.
+
+        다른 프로세스나 키 교체 명령과 엇갈려도 서로 기다리지 않도록 행은 늘 이름 순으로 잠근다.
+        """
         if writes and self._cipher is None:
             raise key_missing_error()
         async with self._lock:
             async with engine.begin() as conn:
-                for name, value in sorted(writes.items()):
+                for name in sorted({*writes, *clear}):
+                    value = writes.get(name)
+                    if value is None:
+                        await conn.execute(_DELETE, {"name": name})
+                        continue
                     assert self._cipher is not None
                     await conn.execute(
                         _UPSERT,
@@ -274,8 +286,6 @@ class ProviderKeyStore:
                             "actor": actor,
                         },
                     )
-                if clear:
-                    await conn.execute(_DELETE, {"names": clear})
                 if writes or clear:
                     await AdminRepository(engine).record_audit_event(
                         action="provider_key.update",
@@ -303,7 +313,9 @@ async def rotate_provider_keys(engine: AsyncEngine, cipher: SecretCipher) -> int
     """
     async with engine.begin() as conn:
         rows = (
-            await conn.execute(text("SELECT name, ciphertext FROM ops.provider_keys FOR UPDATE"))
+            await conn.execute(
+                text("SELECT name, ciphertext FROM ops.provider_keys ORDER BY name FOR UPDATE")
+            )
         ).all()
         for name, ciphertext in rows:
             await conn.execute(

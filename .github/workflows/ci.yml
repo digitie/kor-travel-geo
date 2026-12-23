@@ -13,63 +13,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
-  journal:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: python3 scripts/assemble_fragments.py --check
-      - run: python3 scripts/verify_journal.py
-      - if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-        run: python3 scripts/check_fragment_policy.py "$BASE"
-
-  # 경보 규칙 정본(`deploy/prometheus/alerts.yml`)을 운영 중앙 Prometheus와 같은 이미지(Manager compose
-  # `PROMETHEUS_IMAGE` 기본값 v2.53.1)의 promtool로 본다 — 구문 검사와 동작 시험. Manager가 이미지를 올리면 여기도 함께
-  # 올린다(자동 결박 없음).
-  prometheus-rules:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: promtool check rules + test rules
-        run: |
-          docker run --rm --entrypoint promtool \
-            -v "$PWD/deploy/prometheus:/etc/prometheus:ro" \
-            prom/prometheus:v2.53.1 check rules /etc/prometheus/alerts.yml
-          docker run --rm --entrypoint promtool \
-            -v "$PWD/deploy/prometheus:/etc/prometheus:ro" \
-            -v "$PWD/tests/prometheus:/tests:ro" \
-            prom/prometheus:v2.53.1 test rules /tests/alerts_test.yml
-
-  common-policy:
-    permissions:
-      contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@607b8ae89c87dbd63f1eded423d47df119c1f0b1
-    with:
-      common-ref: 607b8ae89c87dbd63f1eded423d47df119c1f0b1
-      frontends: >-
-        [{"package":"kor-travel-geo-ui/package.json","lock":"kor-travel-geo-ui/package-lock.json","workspace":"","profile":"web"}]
-      toolchain-manifests: '[]'
-      node-dockerfiles: >-
-        ["kor-travel-geo-ui/Dockerfile"]
+  # 의존성 버전, 문서, 작업 기록, 할 일, migration, 경보 규칙(promtool 시험 포함). 설정은 kor-travel-common.policy.toml이고
+  # push 전에는 `python <common checkout>/tools/policy.py`로 같은 검사를 돌린다.
+  policy:
+    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@450f50ceafdf110adc4866e456c11ab979371869
 
   backend:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           # pip cache keeps the GDAL binding wheel built from sdist (~30s per job) and downloads.
@@ -86,7 +44,7 @@ jobs:
           sudo apt-get -o Dpkg::Lock::Timeout=120 install -y --no-install-recommends gdal-bin libgdal-dev
       - name: Install backend
         run: |
-          python -m pip install --upgrade pip==26.3
+          python -m pip install --upgrade pip==26.3.1
           python -m pip install "gdal==$(gdal-config --version)"
           python -m pip install -e ".[api,loaders,dev]" -c docker/constraints-shared-python.txt
       - name: Lint and type-check
@@ -110,7 +68,6 @@ jobs:
   # round trip. They skip without KTG_TEST_PG_DSN, so this job provides one and then fails if
   # anything was skipped or too few tests were collected (a silent skip is not coverage).
   integration-postgis:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:
@@ -127,8 +84,8 @@ jobs:
       KTG_TEST_PG_DSN: postgresql+psycopg://postgres:postgres@localhost:5432/kor_travel_geo_ci_test
       TMPDIR: /tmp
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -153,7 +110,7 @@ jobs:
           pg_dump --version
       - name: Install backend
         run: |
-          python -m pip install --upgrade pip==26.3
+          python -m pip install --upgrade pip==26.3.1
           python -m pip install "gdal==$(gdal-config --version)"
           python -m pip install -e ".[api,loaders,dev]" -c docker/constraints-shared-python.txt
       - name: Bootstrap the scratch database (init-db + alembic stamp head)
@@ -353,7 +310,7 @@ jobs:
               "test_region_radius_swap": 11,
               "test_dead_client_statement_cancel": 2,
               "test_backup_size_reference": 6,
-              "test_provider_key_storage": 5,
+              "test_provider_key_storage": 7,
           }
           for module, floor in floors.items():
               assert ran[module] >= floor, f"{module}: {ran[module]} ran, expected >= {floor}"
@@ -366,7 +323,6 @@ jobs:
   # resolve: the main lib, the Dagster package, and a real Postgres-backed Dagster instance
   # through the psycopg2 storage URL the image requires (dagster_postgres is psycopg2-only).
   dagster:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:
@@ -379,8 +335,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -406,7 +362,7 @@ jobs:
       # tests run on the versions the image ships; test_image_constraints.py checks it.
       - name: Install main lib + Dagster package in one resolve (like dagster.Dockerfile)
         run: |
-          python -m pip install --upgrade pip==26.3
+          python -m pip install --upgrade pip==26.3.1
           python -m pip install -c kor-travel-geo-dagster/docker/constraints-dagster.txt \
             "gdal==$(gdal-config --version)" \
             -e ".[api,loaders,dev]" -e "./kor-travel-geo-dagster[dev]"
@@ -454,21 +410,20 @@ jobs:
           PY
 
   frontend:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: kor-travel-geo-ui
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
           cache: npm
           cache-dependency-path: kor-travel-geo-ui/package-lock.json
       - name: Install frontend
         run: |
-          npm install --global npm@12.0.1
+          npm install --global npm@12.2.3
           node --version
           npm --version
           npm ci --engine-strict
@@ -492,31 +447,13 @@ jobs:
           node_modules/.bin/playwright install --with-deps chromium firefox
           bash ../scripts/ci_admin_shell.sh
 
-  psycopg-policy:
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  # 필수 검사는 이것 하나다. 다른 job이 실패하거나 취소되거나 건너뛰어지면 막는다. job을 더하면 needs에도 적는다.
+  gate:
+    needs: [policy, backend, integration-postgis, dagster, frontend]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: digitie/kor-travel-common/.github/actions/gate@450f50ceafdf110adc4866e456c11ab979371869
         with:
-          path: consumer
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: digitie/kor-travel-common
-          ref: 607b8ae89c87dbd63f1eded423d47df119c1f0b1
-          path: common-policy
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Check exact used Python application versions and Dagster constraints
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -B "$GITHUB_WORKSPACE/common-policy/tools/check_versions.py" \
-            "$GITHUB_WORKSPACE/consumer" --repo kor-travel-geo --strict-python-application --python-build-tools \
-            --python-version 3.12 \
-            --constraints docker/constraints-shared-python.txt \
-            --constraints kor-travel-geo-dagster/docker/constraints-dagster.txt
+          needs: ${{ toJSON(needs) }}

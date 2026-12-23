@@ -1,5 +1,5 @@
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
-RUN npm install --global npm@12.0.1
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
+RUN npm install --global npm@12.2.3
 
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
@@ -7,8 +7,8 @@ COPY vendor ./vendor
 RUN --mount=type=cache,id=kor-travel-web-npm-v2,target=/root/.npm,sharing=locked \
     npm ci --engine-strict --prefer-offline --no-audit --no-fund
 
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
-RUN npm install --global npm@12.0.1
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS builder
+RUN npm install --global npm@12.2.3
 
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -19,7 +19,7 @@ RUN --mount=type=cache,id=kor-travel-geo-next-v2,target=/app/.next/cache,sharing
 # 이 앱은 tracked public/이 없으므로 runtime static 디렉터리를 명시한다.
 RUN mkdir -p /app/public
 
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runner
 # 운영 Compose healthcheck가 점검마다 node interpreter를 띄우지 않고 curl로 HTTP 2xx를 확인한다.
 COPY docker/install-healthcheck-curl.sh /tmp/install-healthcheck-curl.sh
 RUN sh /tmp/install-healthcheck-curl.sh && rm /tmp/install-healthcheck-curl.sh

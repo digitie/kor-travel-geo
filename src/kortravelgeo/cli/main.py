@@ -204,6 +204,7 @@ def provider_keys() -> None:
 def provider_keys_rotate() -> None:
     """저장한 외부 API 키와 RustFS 키를 첫 번째 암호화 키로 다시 암호화한다."""
     from kortravelcommon.secrets import SecretCipherError
+    from sqlalchemy.exc import SQLAlchemyError
 
     from kortravelgeo.exceptions import KorTravelGeoError
     from kortravelgeo.infra.credentials import required_cipher
@@ -225,6 +226,10 @@ def provider_keys_rotate() -> None:
         count, rustfs_count = asyncio.run(run())
     except (KorTravelGeoError, SecretCipherError) as exc:
         typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    except SQLAlchemyError as exc:
+        # 예외 문구에는 암호문이 든 bind 값과 접속 정보가 있을 수 있어 종류만 보인다.
+        typer.echo(f"DB에 쓰지 못했습니다: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from None
     typer.echo(f"rotated={count} rustfs={rustfs_count}")
 

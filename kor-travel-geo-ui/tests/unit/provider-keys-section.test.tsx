@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderKeysSection } from "@/components/admin/ProviderKeysSection";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
-import type { ProviderKeySetting, ProviderKeySettings } from "@/lib/api";
+import { ApiError, type ProviderKeySetting, type ProviderKeySettings } from "@/lib/api";
 
 const api = vi.hoisted(() => ({ requestJson: vi.fn(), patchJson: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -25,6 +25,10 @@ const SAVED = {
 
 function settings(...provider_keys: ProviderKeySetting[]): ProviderKeySettings {
   return { writable: true, provider_keys };
+}
+
+function apiError(status: number, body: object) {
+  return new ApiError(status, JSON.stringify(body));
 }
 
 function renderAs(...sessionRoles: string[]) {
@@ -84,6 +88,28 @@ describe("외부 주소 서비스 API 키", () => {
     expect(api.patchJson).toHaveBeenLastCalledWith("/admin/settings", { clear_provider_keys: ["vworld_api_key"] });
     expect(screen.queryByRole("button", { name: "VWorld 주소 조회 저장한 키 삭제" })).toBeNull();
     await waitFor(() => expect(done).toHaveFocus());
+  });
+
+  it("서버가 거절한 이유를 보이고, 고치기 시작하면 지운다", async () => {
+    api.requestJson.mockResolvedValue(settings(VWORLD));
+    api.patchJson.mockRejectedValueOnce(apiError(400, {
+      status: "ERROR", query_id: "q",
+      error: { code: "INVALID_PROVIDER_KEY", message: "VWorld 주소 조회: 키는 8~1024자여야 합니다." }
+    })).mockRejectedValueOnce(apiError(500, {
+      status: "ERROR", query_id: "q", error: { code: "E0500", message: "database internal" }
+    }));
+    renderAs("destructive_admin");
+    const input = await screen.findByLabelText("VWorld 주소 조회");
+    fireEvent.change(input, { target: { value: "short" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    const reason = await screen.findByText("VWorld 주소 조회: 키는 8~1024자여야 합니다.");
+    expect(reason).toHaveAttribute("role", "alert");
+
+    fireEvent.change(input, { target: { value: "example-vworld-value" } });
+    expect(reason).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("database internal");
   });
 
   it("역할이 없으면 저장과 삭제를 막는다", async () => {

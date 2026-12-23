@@ -14,27 +14,27 @@
 # 앱의 사용 축만 2026-11-20 선택값으로 정렬하며 호스트 daemon pool은 바꾸지 않는다.
 
 # Dagster family (host/code-server version contract).
-dagster==1.13.24
-dagster-webserver==1.13.24
-dagster-graphql==1.13.24
-dagster-pipes==1.13.24
-dagster-shared==1.13.24
-dagster-postgres==0.29.24
+dagster==1.13.35
+dagster-webserver==1.13.35
+dagster-graphql==1.13.35
+dagster-pipes==1.13.35
+dagster-shared==1.13.35
+dagster-postgres==0.29.35
 
 # Major libraries shared across the Dagster projects.
 pydantic==2.14.4
 pydantic-core==2.50.5
-pydantic-settings==2.16.3
-psycopg==3.3.9
-psycopg-binary==3.3.9
+pydantic-settings==2.16.4
+psycopg==3.3.10
+psycopg-binary==3.3.10
 psycopg-pool==3.3.3
 psycopg2-binary==2.9.13
-grpcio==1.85.3
-grpcio-health-checking==1.81.2
-protobuf==6.33.6
+grpcio==1.86.1
+grpcio-health-checking==1.86.1
+protobuf==7.37.1
 
 # 앱의 실제 사용 축. 공용 host daemon-pool의 SQLAlchemy 2.0.54와 별도다.
-sqlalchemy==2.1.9
+sqlalchemy==2.1.10
 alembic==1.20.1
-httpx==0.28.1
-uvicorn==0.54.0
+httpx==0.29.0
+uvicorn==0.58.0

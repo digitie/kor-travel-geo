@@ -188,3 +188,42 @@ async def test_failed_save_leaves_nothing(
             engine, writes={"vworld_api_key": VALUE}, clear=(), actor="x", audit={}
         )
     assert await _stored(engine) is None
+
+
+async def test_crossed_save_and_clear_do_not_deadlock(
+    engine: AsyncEngine, http: httpx.AsyncClient
+) -> None:
+    """서로 반대로 저장하고 지우는 두 프로세스와 키 교체 명령이 엇갈려도 모두 끝난다."""
+    names = ("epost_api_key", "vworld_api_key")
+    path = "/v1/admin/settings"
+    await http.patch(path, headers=ADMIN, json={"provider_keys": dict.fromkeys(names, VALUE)})
+    settings = settings_mod.get_settings()
+    stores = [AsyncAddressClient(engine=engine, settings=settings)._provider_keys for _ in names]
+    cipher = SecretCipher.from_value(KEY, required=True)
+    for _ in range(20):
+        await asyncio.gather(
+            *(
+                store.update(engine, writes={save: VALUE}, clear=(clear,), actor="x", audit={})
+                for store, save, clear in zip(stores, names, reversed(names), strict=True)
+            ),
+            rotate_provider_keys(engine, cipher),
+        )
+
+
+async def test_failed_write_logs_no_ciphertext(
+    engine: AsyncEngine, http: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("ALTER TABLE ops.provider_keys ADD CONSTRAINT refuse CHECK (name = '') NOT VALID")
+        )
+    try:
+        failed = await http.patch(
+            "/v1/admin/settings", headers=ADMIN, json={"provider_keys": {"vworld_api_key": VALUE}}
+        )
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("ALTER TABLE ops.provider_keys DROP CONSTRAINT refuse"))
+    assert failed.status_code == 500
+    assert "gAAAAA" not in failed.text + caplog.text and VALUE not in failed.text + caplog.text
