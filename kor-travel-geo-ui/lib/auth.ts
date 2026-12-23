@@ -181,7 +181,7 @@ export const adminAuthOptions: AdminAuthOptions = {
 const memoryLoginLimit = createAdminLoginLimit({
   key: SESSION_AUDIENCE,
   client: LOGIN_FAILURE_WINDOW,
-  // 접속 주소를 모르면 모두 한 묶음이다. 공용 기본값(1분 20번)보다 좁은 이전 한도를 지킨다.
+  // 접속 주소를 모르는 요청에도 같은 한도를 쓴다.
   shared: LOGIN_FAILURE_WINDOW
 });
 

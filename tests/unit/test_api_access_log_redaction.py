@@ -256,6 +256,9 @@ def test_redact_log_text_keeps_non_secret_text(text: str) -> None:
          "/v1/address/reverse?x=[REDACTED]&y=[REDACTED]&crs=EPSG:4326"),
         ("/v1/address/zipcode?bd_mgt_sn=1111010100&include_bulk=false",
          "/v1/address/zipcode?bd_mgt_sn=[REDACTED]&include_bulk=false"),
+        # 우리 API에 없는 이름으로 보내 422가 나도 값은 남지 않는다.
+        ("/v1/address/reverse?lat=37.566536&lon=126.97796&road_address=%EC%84%B8%EC%A2%85",
+         "/v1/address/reverse?lat=[REDACTED]&lon=[REDACTED]&road_address=[REDACTED]"),
         ("https://api.vworld.invalid/req/address?point=126.97%2C37.56&crs=epsg:4326",
          "https://api.vworld.invalid/req/address?point=[REDACTED]&crs=epsg:4326"),
     ],

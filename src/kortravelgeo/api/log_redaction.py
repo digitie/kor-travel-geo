@@ -38,8 +38,11 @@ _ACTION_KEY_PATTERN = (
     r"""(?i)(/ops/actions/|(?:action_id|idempotency-key)["']?\s*[:=]\s*["']?)[0-9a-f-]{36}"""
 )
 
-# 찾은 주소·좌표·건물 번호. 우리 API와 외부 주소 API가 쓰는 이름을 함께 둔다.
-_LOOKUP_PARAMS = ("address", "query", "q", "keyword", "point", "x", "y", "bd_mgt_sn")
+# 찾은 주소·좌표·건물 번호. 우리 API와 외부 주소 API의 이름에, 잘못 쓰기 쉬운 이름을 더한다.
+_LOOKUP_PARAMS = (
+    "address", "road_address", "query", "q", "keyword", "point", "x", "y", "lat", "lon",
+    "bd_mgt_sn",
+)
 
 REDACTOR = Redactor(
     extra_query_params=_LOOKUP_PARAMS,
