@@ -57,11 +57,11 @@ RustFS 비밀 키는 지우는 단추가 없다. 암호화 키를 잃었으면 R
 
 ## 되돌리기
 
-표는 Alembic `0041_provider_keys`가 만든다. 새 이미지로 내린 뒤 옛 이미지로 바꾼다. 명령이 entrypoint에 묻히지 않게
-`--entrypoint`로 준다.
+표는 Alembic `0041_provider_keys`가 만든다. 새 이미지로 되돌릴 이미지의 head까지 내린 뒤 옛 이미지로 바꾼다. 명령이
+entrypoint에 묻히지 않게 `--entrypoint`로 준다.
 
 ```bash
-docker run --rm --network host --env-file <DSN 파일> --entrypoint alembic <새 API 이미지> downgrade 0040_t331_region_name_idx
+docker run --rm --network host --env-file <DSN 파일> --entrypoint alembic <새 API 이미지> downgrade <되돌릴 이미지의 head>
 ```
 
 저장한 키가 사라지므로 필요한 키는 먼저 환경 변수에 넣는다. RustFS 비밀 키를 저장했으면 옛 이미지는 암호문을 읽지 못하니
