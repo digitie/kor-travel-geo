@@ -295,8 +295,10 @@ def render(
     lines = [f"# {note}" for note in notes]
     lines.append(COLUMNS)
     # 도로명 주소에는 동이 없어 옛 시군구만으로 새 시군구를 찾는다. 청주시 상당구처럼 일부 동만
-    # 옮겨 간 곳은 그렇게 찾으면 안 되므로, 이름이 아예 없어진 시군구인지 함께 적는다.
-    sgg_in_use = {place[:2] for place in current.values()}
+    # 옮겨 간 곳은 그렇게 찾으면 안 되므로, 이름이 아예 없어진 시군구인지 함께 적는다. 구가 생긴
+    # 시("창원시")는 지금도 있는 이름이다. 옛 땅보다 넓을 수 있어 모든 구에서 찾아야 한다.
+    sgg_in_use = {(place.si, place.sgg) for place in current.values()}
+    sgg_in_use |= {(si, sgg.split(" ")[0]) for si, sgg in sgg_in_use}
     lines += [
         "\t".join((*place, code, *current[code], "" if place[:2] in sgg_in_use else "Y"))
         for place, ends in table.items()

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .core.confidence import external_geocode_confidence
 from .core.consistency_definitions import CASE_DEFINITIONS
+from .core.former_dongs import load_former_dongs
 from .core.geocoder import geocode as core_geocode
 from .core.normalize import AddrParts, parse_address, provider_address
 from .core.poboxer import pobox as core_pobox
@@ -339,9 +340,13 @@ class AsyncAddressClient:
     async def __aexit__(self, *_exc_info: object) -> None:
         await self.close()
 
-    def prepare_external(self) -> None:
-        """외부 주소 API용 HTTP client를 미리 만든다(첫 요청이 그 시간을 기다리지 않게)."""
+    def prepare(self) -> None:
+        """이벤트 루프를 멈추는 준비를 요청을 받기 전에 끝낸다. API가 시작할 때 부른다.
+
+        외부 주소 API용 HTTP client를 만들고 옛 법정동 표를 읽는다.
+        """
         self._external.prepare()
+        load_former_dongs()
 
     async def close(self) -> None:
         await self._memory_result_cache.aclose()

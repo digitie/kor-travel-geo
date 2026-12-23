@@ -94,12 +94,17 @@ WHERE (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
 """
 )
 
-_LOOKUP_ROAD_SGG_SUFFIX = text(
-    _BASE_SELECT
+# 일반구가 있는 시("창원시 성산구")를 시나 구만 적은 도로명 주소. 구마다 한 건씩 고르므로 둘
+# 이상이면 여러 구에 같은 주소가 있는 것이다.
+_LOOKUP_ROAD_IN_WARDS = text(
+    "\nSELECT u.* FROM ("
+    + _BASE_SELECT.replace("SELECT bd_mgt_sn", "SELECT DISTINCT ON (si_nm, sgg_nm) bd_mgt_sn", 1)
     + """
- WHERE CAST(:sgg_suffix AS text) IS NOT NULL
-   AND (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
-   AND right(sgg_nm, char_length(CAST(:sgg_suffix AS text))) = CAST(:sgg_suffix AS text)
+ WHERE (CAST(:si AS text) IS NULL OR si_nm = CAST(:si AS text))
+   AND (
+     starts_with(sgg_nm, CAST(:sgg AS text) || ' ')
+     OR right(sgg_nm, char_length(CAST(:sgg AS text)) + 1) = ' ' || CAST(:sgg AS text)
+   )
 """
     + _REGION_FILTER
     + _former_sido_filter("sgg_nm")
@@ -108,8 +113,10 @@ _LOOKUP_ROAD_SGG_SUFFIX = text(
    AND buld_mnnm = :mnnm
    AND buld_slno = :slno
    AND (CAST(:buld_se_cd AS text) IS NULL OR buld_se_cd = CAST(:buld_se_cd AS text))
- ORDER BY CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
- LIMIT 1
+ ORDER BY si_nm, sgg_nm, CASE WHEN pt_source = 'entrance' THEN 0 ELSE 1 END, bd_mgt_sn
+) u
+ ORDER BY CASE WHEN u.pt_source = 'entrance' THEN 0 ELSE 1 END, u.bd_mgt_sn
+ LIMIT 10
 """
 )
 
@@ -226,7 +233,8 @@ SELECT former.bjd_cd
 _NAMED_AREAS = text(
     f"""
 WITH sig AS MATERIALIZED (
-  SELECT s.sig_cd
+  SELECT s.sig_cd,
+         coalesce(starts_with(s.sig_kor_nm, CAST(:sgg AS text) || ' '), false) AS is_city
     FROM tl_scco_sig s
     JOIN tl_scco_ctprvn c ON c.ctprvn_cd = left(s.sig_cd, 2)
    WHERE (CAST(:si AS text) IS NULL OR c.ctp_kor_nm = CAST(:si AS text))
@@ -244,7 +252,9 @@ emd AS MATERIALIZED (
     JOIN sig ON sig.sig_cd = left(e.emd_cd, 5)
    WHERE e.emd_kor_nm = ANY(CAST(:emds AS text[]))
 )
-SELECT sig_cd AS code FROM sig WHERE CAST(:emds AS text[]) IS NULL
+-- 구를 뺀 시("창원시")는 구가 여럿이어도 한 곳이다. 일반구 코드의 끝자리를 0으로 바꾸면 시 코드다.
+SELECT CASE WHEN is_city THEN left(sig_cd, 4) || '0' ELSE sig_cd END AS code
+  FROM sig WHERE CAST(:emds AS text[]) IS NULL
 UNION
 SELECT emd_cd FROM emd WHERE CAST(:li AS text) IS NULL
 UNION
@@ -365,12 +375,6 @@ SELECT m.sig_cd,
 """
 )
 
-def _sgg_suffix(parts: AddrParts) -> str | None:
-    if parts.sgg is None or " " in parts.sgg or not parts.sgg.endswith("구"):
-        return None
-    return parts.sgg
-
-
 def _jibun_region_names(parts: AddrParts) -> tuple[str | None, str | None]:
     """(읍면동, 리). 읍면 없이 리만 적은 입력은 파서가 리를 읍면동 자리에 둔다."""
     if parts.li is None and parts.emd is not None and parts.emd.endswith("리"):
@@ -457,40 +461,25 @@ class GeocodeRepository:
     ) -> AddressLookup | None:
         if parts.road_nrm is None or parts.mnnm is None:
             return None
+        params = {
+            **region_params(region_hint),
+            "si": parts.si,
+            "sgg": parts.sgg,
+            "road_nrm": parts.road_nrm,
+            "mnnm": parts.mnnm,
+            "slno": parts.slno,
+            "buld_se_cd": parts.buld_se_cd,
+            **_former_sido_params(parts),
+        }
         async with self.engine.connect() as conn:
-            row = (
-                await conn.execute(
-                    _LOOKUP_ROAD,
-                    {
-                        **region_params(region_hint),
-                        "si": parts.si,
-                        "sgg": parts.sgg,
-                        "road_nrm": parts.road_nrm,
-                        "mnnm": parts.mnnm,
-                        "slno": parts.slno,
-                        "buld_se_cd": parts.buld_se_cd,
-                        **_former_sido_params(parts),
-                    },
-                )
-            ).mappings().first()
-            if row is None and (sgg_suffix := _sgg_suffix(parts)) is not None:
-                row = (
-                    await conn.execute(
-                        _LOOKUP_ROAD_SGG_SUFFIX,
-                        {
-                            **region_params(region_hint),
-                            "si": parts.si,
-                            "sgg_suffix": sgg_suffix,
-                            "road_nrm": parts.road_nrm,
-                            "mnnm": parts.mnnm,
-                            "slno": parts.slno,
-                            "buld_se_cd": parts.buld_se_cd,
-                            **_former_sido_params(parts),
-                        },
-                    )
-                ).mappings().first()
+            row = (await conn.execute(_LOOKUP_ROAD, params)).mappings().first()
             if row is not None:
                 return map_address(dict(row), address_type="road")
+            if parts.sgg is not None and " " not in parts.sgg:
+                rows = (await conn.execute(_LOOKUP_ROAD_IN_WARDS, params)).mappings().all()
+                found = [map_address(dict(row), address_type="road") for row in rows]
+                if found:
+                    return found[0] if len(found) == 1 else _with_region_match(found, "ambiguous")
             return await self._lookup_road_by_former_sgg(conn, parts, region_hint)
 
     @staticmethod

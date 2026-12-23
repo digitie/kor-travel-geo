@@ -66,6 +66,11 @@ def _index() -> _Index:
     return _Index(dict(by_emd), dict(by_li), dict(by_sgg))
 
 
+def load_former_dongs() -> None:
+    """표를 미리 읽는다. 읽는 동안 이벤트 루프가 멈추므로 API는 요청을 받기 전에 부른다."""
+    _index()
+
+
 def former_dongs(asked: Region, *, former_sido: str | None = None) -> tuple[FormerDong, ...]:
     """적은 옛 이름이 가리키는 지금 법정동들. 없는 이름이면 비어 있다.
 

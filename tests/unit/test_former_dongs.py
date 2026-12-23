@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 
+from kortravelgeo.api import app
+from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.former_dongs import Region, _index, former_dongs, former_sgg_areas
+from kortravelgeo.settings import Settings
 from scripts.build_former_legal_dongs import LegalDong, link_former_names, render
 
 
@@ -54,10 +59,21 @@ def test_former_sido_keeps_only_its_own_land() -> None:
         (Region("충청북도", "청주시 상당구", None, None), set()),
         (Region("충청남도", "공주시", None, None), set()),
         (Region("부산광역시", "중구", None, None), set()),
+        # 구가 생긴 시는 없어진 이름이 아니다. 옛 창원시는 지금의 창원시보다 좁았다.
+        (Region("경상남도", "창원시", None, None), set()),
+        (Region("경상남도", "마산시", None, None), {"창원시 마산합포구", "창원시 마산회원구"}),
     ],
 )
 def test_only_a_gone_sgg_is_replaced(asked: Region, areas: set[str | None]) -> None:
     assert {area.sgg for area in former_sgg_areas(asked)} == areas
+
+
+def test_client_reads_the_table_before_the_first_request() -> None:
+    """표를 읽는 동안 이벤트 루프가 멈추므로 첫 요청에서 읽으면 안 된다."""
+    _index.cache_clear()
+    AsyncAddressClient(settings=Settings(_env_file=None)).prepare()
+    assert _index.cache_info().currsize == 1
+    assert "client.prepare()" in inspect.getsource(app.lifespan)
 
 
 def test_table_has_no_current_or_broken_rows() -> None:
@@ -132,6 +148,6 @@ def test_link_leaves_a_split_name_with_every_place() -> None:
     table = link_former_names(codes)
     assert list(table.values()) == [("4413110100", "4413310100")]
     assert render(table, codes, ["기준일"]).splitlines()[2:] == [
-        "충청남도\t천안시\t쌍용동\t\t4413110100\t충청남도\t천안시 동남구\t쌍용동\t\tY",
-        "충청남도\t천안시\t쌍용동\t\t4413310100\t충청남도\t천안시 서북구\t쌍용동\t\tY",
+        "충청남도\t천안시\t쌍용동\t\t4413110100\t충청남도\t천안시 동남구\t쌍용동\t\t",
+        "충청남도\t천안시\t쌍용동\t\t4413310100\t충청남도\t천안시 서북구\t쌍용동\t\t",
     ]

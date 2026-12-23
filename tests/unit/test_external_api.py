@@ -380,7 +380,7 @@ async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.Monkey
         engine=object(),  # type: ignore[arg-type]
         settings=Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
     )
-    address_client.prepare_external()
+    address_client.prepare()
     assert len(created) == 1
     inp = GeocodeInput(address="서울특별시 중구 세종대로 110")
     for _ in range(2):

@@ -121,7 +121,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if ops_telemetry is not None:
         await ops_telemetry.start()
     # 호출 로그 싱크를 건 뒤에 만들어야 외부 호출이 기록된다.
-    client.prepare_external()
+    client.prepare()
     # Executor-aware Dagster reconciler (T-290k §2h/§3) — owns the dagster half of startup
     # recovery (queue.recover_startup now does in-process only) plus a periodic convergence
     # tick, using the REAL GraphQL run-status probe + terminateRun cancel seam.
