@@ -424,8 +424,8 @@ def test_road_lookup_reads_wards_only_after_the_exact_sigungu() -> None:
     """구를 빼거나 구만 적은 조회는 실제 PostGIS 시험(``test_jibun_region_match``)이 본다."""
     source = inspect.getsource(geocode_repo.GeocodeRepository.lookup_by_road)
 
-    assert "LIKE '% '" not in str(geocode_repo._LOOKUP_ROAD_IN_WARDS)
-    assert source.index("_LOOKUP_ROAD,") < source.index("_LOOKUP_ROAD_IN_WARDS")
+    assert "LIKE '% '" not in str(geocode_repo._LOOKUP_ROAD_BY_SGG)
+    assert source.index("_LOOKUP_ROAD,") < source.index("_LOOKUP_ROAD_BY_SGG")
 
 
 def test_sido_without_sgg_jibun_sql_pins_null_sgg_for_index_seek() -> None:
@@ -444,6 +444,24 @@ def test_sido_without_sgg_jibun_sql_pins_null_sgg_for_index_seek() -> None:
     assert "(CAST(:sgg AS text) IS NULL OR sgg_nm = CAST(:sgg AS text))" in str(
         geocode_repo._LOOKUP_JIBUN
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw", ["중구 태평로1가 31", "서울특별시 태평로1가 31", "충주시 중앙탑면 탑평리 54-1"]
+)
+async def test_jibun_without_sido_or_sgg_never_scans_by_name(raw: str) -> None:
+    """앞 열(si_nm)이 빈 이름 조회는 PostgreSQL 18의 색인 건너뛰기에 기댄다. 쓰지 않는다."""
+    from kortravelgeo.core.normalize import parse_address
+
+    engine = _FakeMvEngine([])
+
+    row = await geocode_repo.GeocodeRepository(engine).lookup_by_jibun(  # type: ignore[arg-type]
+        parse_address(raw)
+    )
+
+    assert row is None
+    assert engine.statements == []
 
 
 @pytest.mark.asyncio
@@ -470,12 +488,6 @@ def test_sido_without_sgg_jibun_sql_pins_null_sgg_for_index_seek() -> None:
             "충청남도 태안군 신진도리 75-6",
             "_LOOKUP_JIBUN",
             {"si": "충청남도", "sgg": "태안군", "emd": None, "li": "신진도리", "mnnm": 75},
-        ),
-        # 시군구를 빠뜨린 세종 외 입력은 기존처럼 시군구 조건 없이 찾는다.
-        (
-            "서울특별시 태평로1가 31",
-            "_LOOKUP_JIBUN",
-            {"si": "서울특별시", "sgg": None, "emd": "태평로1가", "mnnm": 31},
         ),
     ],
 )

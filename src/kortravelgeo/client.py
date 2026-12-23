@@ -180,7 +180,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
 # geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석. 4: 옛 법정동 표.
-_GEOCODE_CACHE_RULES = 4
+# 5: 시도나 시군구를 빼거나 시·구 한쪽만 적은 주소.
+_GEOCODE_CACHE_RULES = 5
 
 
 def _external_answer(
@@ -562,18 +563,16 @@ class AsyncAddressClient:
         """v2 입력을 내부 v1 lookup type으로 정한다.
 
         명시 필드(road_address/jibun_address)는 호출자가 고른 type을 그대로 따른다. 자유 텍스트
-        ``query``만 파싱해서 시도·시군구·읍면동(리)을 모두 갖춘 지번 주소면 곧바로 parcel로
-        보낸다(T-317). 지번 파싱 결과에는 도로명이 없어 road lookup은 SQL 없이 NOT_FOUND가
-        되므로 road 선행 후 parcel 재시도는 캐시 왕복만 늘린다.
+        ``query``만 파싱해서 시군구와 읍면동(리)을 갖춘 지번 주소면 곧바로 parcel로 보낸다(T-317).
+        지번 파싱 결과에는 도로명이 없어 road lookup은 SQL 없이 NOT_FOUND가 되므로 road 선행 후
+        parcel 재시도는 캐시 왕복만 늘린다. 시도는 없어도 된다(``중구 태평로1가 31``). 그런 지번은
+        법정동 코드를 먼저 찾으므로 전국 지번 색인을 훑지 않는다.
 
-        행정구역 anchor가 모자란 지번 파싱(``코엑스 123``, ``삼평동 681``, ``중구 태평로1가
-        31``)은 parcel로 보내지 않는다. 번호만 있는 텍스트도 지번으로 파싱되므로 읍면동·리가
-        없으면 임의 동의 같은 번지를 OK로 돌려주고, 시도+시군구가 없으면
-        ``idx_mv_jibun_name_exact(si_nm, sgg_nm, ...)``를 못 타 전국 지번 index 전체
-        스캔(운영 cold 수~수십 초, API statement_timeout 5초 초과 → 503)이 된다. 이런 입력과
-        국가지점번호·파싱 불가 입력은 기존처럼 road 경로에 맡긴다(core geocode가
-        국가지점번호를 type과 무관하게 먼저 처리하고, 나머지는 SQL 없는 NOT_FOUND 뒤 도로
-        geometry/행정구역 후보 fallback으로 이어진다).
+        시군구나 읍면동이 없는 지번 파싱(``코엑스 123``, ``삼평동 681``)은 parcel로 보내지 않는다.
+        번호만 있는 텍스트도 지번으로 파싱되므로 읍면동·리가 없으면 임의 동의 같은 번지를 OK로
+        돌려준다. 이런 입력과 국가지점번호·파싱 불가 입력은 기존처럼 road 경로에 맡긴다(core
+        geocode가 국가지점번호를 type과 무관하게 먼저 처리하고, 나머지는 SQL 없는 NOT_FOUND 뒤
+        도로 geometry/행정구역 후보 fallback으로 이어진다).
 
         번지 위치는 ``parse_address``가 정한다(T-320). 읍면동(리)가 있는 지번 파싱은 그 바로
         다음 토큰을 번지로 잡고, 그 자리에 번지가 없으면(``역삼동 스타벅스 2층``·``관악구
@@ -593,7 +592,7 @@ class AsyncAddressClient:
         except InvalidAddressError:
             return "road"
         has_sgg = parts.sgg is not None or parts.sido_without_sgg
-        if parts.is_road or not (parts.si and has_sgg and (parts.li or parts.emd)):
+        if parts.is_road or not (has_sgg and (parts.li or parts.emd)):
             return "road"
         return "parcel"
 
@@ -611,6 +610,9 @@ class AsyncAddressClient:
         if lookup_type == "parcel":
             return False
         if response.x_extension and response.x_extension.national_point_number:
+            return False
+        # 모호한 답에는 0.5를 넘는 도로 대표점을 섞지 않는다. 고를 것은 같은 주소의 후보뿐이다.
+        if response.x_extension and response.x_extension.region_match == "ambiguous":
             return False
         source = response.x_extension.source if response.x_extension else "local"
         if source not in {"local", "cache"}:
