@@ -497,6 +497,18 @@ async def test_count_named_areas(repository, address, expected) -> None:
 
 
 @pytest.mark.asyncio
+async def test_former_name_still_in_the_region_table_is_not_replaced(repository) -> None:
+    """옛 이름 표가 경계 자료보다 새것이면 표의 이름이 경계 표에 아직 있다. 그 이름이 먼저다."""
+    address = "충청북도 충주시 가금면 용전리 100"
+    assert await _find(repository, address) == ("b02", "exact", [], 1.0)
+    async with repository.engine.begin() as conn:
+        await conn.execute(text("INSERT INTO tl_scco_emd VALUES ('43130990', '가금면')"))
+        await conn.execute(text("INSERT INTO tl_scco_li VALUES ('4313099021', '용전리')"))
+    # 지금 있는 가금면 용전리에 그 번지가 없는 것이므로 중앙탑면의 답으로 바꾸지 않는다.
+    assert await _find(repository, address) == (None, None, [], None)
+
+
+@pytest.mark.asyncio
 async def test_legal_dong_hint_resolves_ambiguous_ri(repository) -> None:
     hint = RegionHint(bjd_cd="4313033021")
     assert await _find(repository, "충청북도 충주시 용전리 100", hint) == ("b04", "exact", [], 1.0)
