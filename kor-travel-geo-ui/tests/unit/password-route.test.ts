@@ -56,6 +56,11 @@ it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 
       body: JSON.stringify({ current_password: current, new_password: next, expected_version: 0 })
     });
     expect((await fetch(url)).status).toBe(401);
+    const off = await get();
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ state: "unconfigured" });
+    expect((await post(origin)).status).toBe(503);
+    vi.stubEnv("KTG_UI_PASSWORD_DB", "");
     expect((await get()).status).toBe(503);
     initializePasswordStore(path, username);
     vi.stubEnv("KTG_UI_PASSWORD_DB", path);
