@@ -150,6 +150,70 @@ test.describe("VWorld 설정 UI", () => {
   });
 });
 
+test.describe("외부 주소 서비스 API 키", () => {
+  const PATH = "**/api/proxy/v1/admin/settings";
+  const VALUE = "example-vworld-value";
+  const vworld = { key: "vworld_api_key", label: "VWorld 주소 조회", env_var: "KTG_VWORLD_API_KEY" };
+  const env = { ...vworld, source: "env", status: { configured: true, hint: "envk" } };
+  const saved = {
+    ...vworld,
+    source: "db",
+    status: { configured: true, hint: "alue" },
+    updated_at: "2026-12-23T01:00:00Z",
+    updated_by: "admin"
+  };
+
+  for (const width of [390, 1280]) {
+    test(`저장한 키를 바꾸고 지우며 값은 화면에 남지 않는다(${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await routeRuntimeConfig(page, "env-key");
+      const sent: unknown[] = [];
+      let current: object = env;
+      let fail = true;
+      await page.route(PATH, async (route) => {
+        if (route.request().method() === "PATCH") {
+          const body = route.request().postDataJSON();
+          sent.push(body);
+          if (fail) {
+            fail = false;
+            await route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"x"}' });
+            return;
+          }
+          current = body.clear_provider_keys ? env : saved;
+        }
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({ writable: true, provider_keys: [current] })
+        });
+      });
+
+      await page.goto("/admin/settings");
+      const section = settingsSection(page, "외부 주소 서비스 API 키");
+      const input = section.getByLabel(vworld.label, { exact: true });
+      await expect(input).toHaveValue("");
+      await input.fill(VALUE);
+      const save = section.getByRole("button", { exact: true, name: "저장" });
+      await save.click();
+      await expect(section.getByText("저장하지 못했습니다. 다시 시도해 주세요.")).toBeVisible();
+      await expect(input).toHaveValue(VALUE);
+      await save.click();
+      await expect(input).toHaveValue("");
+      expect(sent).toEqual(Array(2).fill({ provider_keys: { vworld_api_key: VALUE } }));
+
+      const row = page.getByRole("list", { name: "외부 주소 서비스 API 키 출처" }).getByRole("listitem");
+      await expect(row).toContainText("관리 화면에서 저장");
+      expect(await page.content()).not.toContain(VALUE);
+      expect(await webStorageLeaks(page, VALUE)).toEqual([]);
+      expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+
+      await row.getByRole("button", { name: `${vworld.label} 저장한 키 삭제` }).click();
+      await page.getByRole("button", { exact: true, name: "삭제" }).click();
+      await expect(row).toContainText("환경 변수");
+      expect(sent.at(-1)).toEqual({ clear_provider_keys: ["vworld_api_key"] });
+    });
+  }
+});
+
 test.describe("공용 설정 구역", () => {
   test("RustFS 비밀값은 설정 상태만 보이고, 공개 API 키 생성은 세션 역할 안내와 일치한다", async ({ page }) => {
     await routeRuntimeConfig(page, "env-key");

@@ -380,16 +380,17 @@ async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.Monkey
         engine=object(),  # type: ignore[arg-type]
         settings=Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
     )
+    # 키는 나중에 관리 화면에서 넣을 수도 있어 두 공급자를 모두 미리 만든다.
     address_client.prepare()
-    assert len(created) == 1
+    assert len(created) == 2
     inp = GeocodeInput(address="서울특별시 중구 세종대로 110")
     for _ in range(2):
         assert await _ask(address_client._external, inp) is not None
-    assert len(created) == 1
-    assert created[0].is_closed is False
+    assert len(created) == 2
+    assert not any(client.is_closed for client in created)
 
     await address_client.close()
-    assert created[0].is_closed is True
+    assert all(client.is_closed for client in created)
 
 
 @pytest.mark.asyncio

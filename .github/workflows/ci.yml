@@ -54,9 +54,9 @@ jobs:
   common-policy:
     permissions:
       contents: read
-    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@8e98114307f909668340200973a3b80cead90969
+    uses: digitie/kor-travel-common/.github/workflows/frontend-consumer-guard.yml@607b8ae89c87dbd63f1eded423d47df119c1f0b1
     with:
-      common-ref: 8e98114307f909668340200973a3b80cead90969
+      common-ref: 607b8ae89c87dbd63f1eded423d47df119c1f0b1
       frontends: >-
         [{"package":"kor-travel-geo-ui/package.json","lock":"kor-travel-geo-ui/package-lock.json","workspace":"","profile":"web"}]
       toolchain-manifests: '[]'
@@ -307,7 +307,8 @@ jobs:
             tests/integration/test_region_radius_lock_timeout.py \
             tests/integration/test_region_radius_swap.py \
             tests/integration/test_dead_client_statement_cancel.py \
-            tests/integration/test_backup_size_reference.py
+            tests/integration/test_backup_size_reference.py \
+            tests/integration/test_provider_keys.py
       - name: Require real coverage (no skips, enough tests)
         if: always()
         run: |
@@ -352,6 +353,7 @@ jobs:
               "test_region_radius_swap": 11,
               "test_dead_client_statement_cancel": 2,
               "test_backup_size_reference": 6,
+              "test_provider_keys": 5,
           }
           for module, floor in floors.items():
               assert ran[module] >= floor, f"{module}: {ran[module]} ran, expected >= {floor}"
@@ -503,7 +505,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: digitie/kor-travel-common
-          ref: 8e98114307f909668340200973a3b80cead90969
+          ref: 607b8ae89c87dbd63f1eded423d47df119c1f0b1
           path: common-policy
           persist-credentials: false
       - uses: actions/setup-python@v5

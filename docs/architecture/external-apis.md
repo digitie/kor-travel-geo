@@ -12,6 +12,10 @@
 | juso 좌표 | business.juso.go.kr (별도 신청 가능) | 주소 → 좌표 변환 폴백 | `KTG_JUSO_COORD_API_KEY` (없으면 검색 키 재사용) | 서버측 |
 | epost 우편번호 다운로드 (데이터셋 `15000302`) | data.go.kr (공공데이터포털) | 사서함·다량배달처 ZIP 분기 1회 적재(ADR-009) | `KTG_EPOST_API_KEY` | 서버측 (로더 cron) |
 
+위 네 서버측 키는 관리 화면에서 저장한 값을 먼저 쓰고 없으면 환경 변수를 쓴다. 저장한 값은 `ops.provider_keys`에 암호문으로
+있고, 읽지 못하면 환경 변수로 대신하지 않는다. 외부에 묻기 직전에만 30초마다 한 번 확인한다
+(`infra/provider_keys.py`, [런북](../runbooks/stored-credentials.md)). 지도 키와 공개 API 기본 키는 환경 변수만 쓴다.
+
 모든 백엔드 키는 `Settings`에서 `SecretStr`로 저장되어 로그·예외 메시지에 노출되지 않는다. 운영에서는 `.env` 권한 600 또는 systemd `EnvironmentFile`, 그것도 안 되면 vault(HashiCorp Vault / sops / age) 사용. Git에 평문으로 커밋 금지 — `pre-commit`에 `detect-secrets` 또는 `gitleaks` 추가 권장.
 
 ## `kor-travel-geo` 공개 REST API key

@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common[ops,web,geoip,secrets] @ git+https://github.com/digitie/kor-travel-common.git@38e00854b93ba5364a1252a1c17eb8f506c4094c#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[ops,web,geoip,secrets] @ git+https://github.com/digitie/kor-travel-common.git@450f50ceafdf110adc4866e456c11ab979371869#subdirectory=packages/py/kor-travel-common",
   "cryptography==51.0.1",
   "fastapi==0.165.0",
   "uvicorn[standard]==0.54.0",

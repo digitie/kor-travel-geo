@@ -618,7 +618,7 @@ async def test_remembered_answers_are_bounded(monkeypatch: pytest.MonkeyPatch) -
     for number in (1, 2, 3, 1):
         assert (await harness.client.geocode(query=_lot(number))).status == "OK"
     assert len(harness.requests) == 4
-    assert len(harness.client._former_sido_lookup._remembered) == 2
+    assert len(harness.client._former_sido_lookup._state.remembered) == 2
 
 
 @pytest.mark.asyncio

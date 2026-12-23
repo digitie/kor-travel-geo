@@ -30,6 +30,7 @@ from kortravelgeo.settings import Settings
 def test_rustfs_config_patch_redacts_and_keeps_existing_secret(tmp_path: Path) -> None:
     settings = Settings(
         rustfs_config_path=tmp_path / "rustfs-config.json",
+        credential_encryption_key=SecretStr("-__-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw="),
         rustfs_endpoint_url="http://127.0.0.1:12101",
         rustfs_access_key=SecretStr("env-access"),
         rustfs_secret_key=SecretStr("env-secret"),

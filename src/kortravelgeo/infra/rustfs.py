@@ -565,7 +565,7 @@ _SEALED_SECRET_KEY = "secret_key_ciphertext"
 
 
 def load_rustfs_config(settings: Settings) -> EffectiveRustfsConfig:
-    """저장한 설정이 먼저고 없으면 환경 변수다. 저장한 비밀 키를 읽지 못하면 대신하지 않고 비운다."""
+    """저장한 설정이 먼저고 없으면 환경 변수다. 저장한 비밀 키를 읽지 못하면 비운다."""
     file_config = _read_config_file(settings.rustfs_config_path)
     sealed = _secret_value(file_config.get(_SEALED_SECRET_KEY))
     error: SecretStatusError | None = None

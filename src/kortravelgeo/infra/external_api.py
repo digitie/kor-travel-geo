@@ -106,7 +106,8 @@ class ExternalGeocodeClient:
                 msg,
                 hint=(
                     "Save a VWorld or Juso key in the admin settings page, or set "
-                    "KTG_VWORLD_API_KEY or KTG_JUSO_API_KEY, for fallback='api'. NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
+                    "KTG_VWORLD_API_KEY or KTG_JUSO_API_KEY, for fallback='api'. "
+                    "NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
                 ),
             )
 

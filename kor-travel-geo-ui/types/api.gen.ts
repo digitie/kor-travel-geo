@@ -1138,6 +1138,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Provider Key Settings
+         * @description 외부 주소 서비스 API 키의 설정 여부와 출처. 값은 돌려주지 않는다.
+         */
+        get: operations["get_provider_key_settings_v1_admin_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Provider Key Settings
+         * @description 외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
+         *
+         *     암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+         */
+        patch: operations["update_provider_key_settings_v1_admin_settings_patch"];
+        trace?: never;
+    };
     "/v1/admin/source-file-categories": {
         parameters: {
             query?: never;
@@ -6075,6 +6101,73 @@ export interface components {
             /** Lon */
             lon: number;
         };
+        /** ProviderKeySecretStatus */
+        ProviderKeySecretStatus: {
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 읽을 수 없는 까닭
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
+            /**
+             * Hint
+             * @description 끝 4자. 짧은 키면 없다
+             */
+            hint?: string | null;
+        };
+        /**
+         * ProviderKeySetting
+         * @description 외부 주소 서비스 API 키 하나의 상태. 값은 담지 않는다.
+         */
+        ProviderKeySetting: {
+            /** Env Var */
+            env_var: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Source
+             * @description 지금 쓰는 값의 출처. 관리 화면에서 저장한 값(db)이 환경 변수(env)보다 먼저다
+             * @enum {string}
+             */
+            source: "db" | "env" | "none";
+            status: components["schemas"]["ProviderKeySecretStatus"];
+            /** Updated At */
+            updated_at?: string | null;
+            /** Updated By */
+            updated_by?: string | null;
+        };
+        /** ProviderKeySettings */
+        ProviderKeySettings: {
+            /** Provider Keys */
+            provider_keys: components["schemas"]["ProviderKeySetting"][];
+            /**
+             * Writable
+             * @description false면 암호화 키가 없어 저장할 수 없다
+             */
+            writable: boolean;
+        };
+        /** ProviderKeySettingsUpdate */
+        ProviderKeySettingsUpdate: {
+            /**
+             * Clear Provider Keys
+             * @description 저장한 값을 지울 이름. 지우면 환경 변수 값을 쓴다
+             * @default []
+             */
+            clear_provider_keys: string[];
+            /**
+             * Provider Keys
+             * @description 저장할 값. 빈 값은 그대로 둔다
+             */
+            provider_keys?: {
+                [key: string]: string | null;
+            };
+        };
         /** PublicApiKeyCreateRequest */
         PublicApiKeyCreateRequest: {
             /** Label */
@@ -6963,6 +7056,11 @@ export interface components {
              * @default false
              */
             configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 읽을 수 없는 까닭
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
             /** Hint */
             hint?: string | null;
         };
@@ -11135,6 +11233,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestoreSourceVerificationResult"];
+                };
+            };
+        };
+    };
+    get_provider_key_settings_v1_admin_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeySettings"];
+                };
+            };
+        };
+    };
+    update_provider_key_settings_v1_admin_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderKeySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeySettings"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
                 };
             };
         };

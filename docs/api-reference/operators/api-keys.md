@@ -16,7 +16,8 @@
 
 ## 운영 원칙
 
-- 키는 `.env`, systemd `EnvironmentFile`, vault 등 런타임 설정으로만 주입한다.
+- 키는 관리 화면(`/admin/settings`)에서 암호화해 저장하거나 `.env`, systemd `EnvironmentFile`, vault 등 런타임 설정으로 주입한다.
+  저장한 키가 먼저다. 규칙과 암호화 키 관리는 [런북](../../runbooks/stored-credentials.md)에 있다.
 - Git에 평문 키를 커밋하지 않는다.
 - 외부 API fallback은 로컬 DB가 `NOT_FOUND`일 때만 호출하므로, 운영 트래픽의 기본 경로는 계속 local DB다.
 

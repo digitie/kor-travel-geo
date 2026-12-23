@@ -1,3 +1,8 @@
+## 2026-12-23 — 외부 API 키를 관리 화면에서 저장
+
+VWorld·juso·우체국 키를 관리 화면의 설정에서 저장하고 바꾸고 지운다. 암호화해 저장하며 다시 보여 주지 않는다. 저장한 키가 환경 변수보다 먼저이고, 바꾼 키는 30초 안에 적용된다. 저장하지 않으면 전과 같다. RustFS 비밀 키도 같은 방식으로 저장한다. API는 `GET·PATCH /v1/admin/settings`다.
+API에 `KTG_CREDENTIAL_ENCRYPTION_KEY`를 넣어야 저장할 수 있다. 만들기, 보관, 교체, 되돌리기는 [런북](docs/runbooks/stored-credentials.md)에 있다. 기존 DB에는 Alembic `0041_provider_keys`를 적용한다.
+
 ## 2026-12-23 — 오래된 백업 경보
 
 마지막으로 쓸 수 있는 DB 백업이 너무 오래되면 `GeoBackupStale` 경보가 울린다. 기준은 정기 백업 간격에 여유(간격만큼, 최대 3일)를 더한 것이다. 관리 화면의 `stale`도 같은 기준으로 바뀐다. 간격이 3일 이하면 전과 같고, 더 길면 더 일찍 표시된다. 새 지표는 `ktg_backup_latest_available_timestamp_seconds`와 `ktg_backup_schedule_interval_seconds`다.
