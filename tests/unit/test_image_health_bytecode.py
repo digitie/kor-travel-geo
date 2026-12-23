@@ -87,7 +87,7 @@ def test_common_is_api_only_core_dependency_and_same_pin_as_code_server() -> Non
     api = [Requirement(value) for value in project["optional-dependencies"]["api"]]
     common = next(value for value in api if value.name == "kor-travel-common")
     # 운영 콘솔(T-329) ops + 공개 API 입장 제한·GeoIP·결과 캐시·요청 시간(web·geoip)
-    assert common.extras == {"ops", "web", "geoip"}
+    assert common.extras == {"ops", "web", "geoip", "secrets"}
     assert common.url == (
         "git+https://github.com/digitie/kor-travel-common.git@"
         f"{_COMMON_COMMIT}#subdirectory=packages/py/kor-travel-common"
@@ -97,4 +97,4 @@ def test_common_is_api_only_core_dependency_and_same_pin_as_code_server() -> Non
     )["project"]["dependencies"]
     server = next(Requirement(value) for value in dagster if Requirement(value).name == common.name)
     assert server.url == common.url
-    assert server.extras == {"dagster", "grpc-health"}
+    assert server.extras == {"dagster", "grpc-health", "secrets"}

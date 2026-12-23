@@ -39,7 +39,7 @@ function toFieldSpec(item: ProviderKeySetting): SecretFieldSpec {
   return {
     key: item.key,
     label: item.label,
-    description: `${SOURCE_LABELS[item.source]} · 환경 변수 ${item.env_var}`,
+    description: `환경 변수 ${item.env_var}`,
     status: { configured, hint: hint ?? null, ...(error ? { error } : {}) }
   };
 }
@@ -182,7 +182,7 @@ function ProviderKeySources({
             className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3"
           >
             <div className="grid min-w-0 gap-1">
-              <strong>{item.label}</strong>
+              <span className="font-medium">{item.label}</span>
               <span className="text-sm">
                 {SOURCE_LABELS[item.source]}
                 {item.updated_at ? (

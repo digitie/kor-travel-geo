@@ -3,6 +3,8 @@
 set -euo pipefail
 export PLAYWRIGHT_BASE_URL=http://127.0.0.1:19505 PLAYWRIGHT_MOCK_LOGIN=1
 export KTG_UI_ADMIN_USERNAME=admin KTG_API_INTERNAL_URL=http://127.0.0.1:19506
+# 설정 화면 시험이 키를 저장하고 지운다. API는 모두 가짜다.
+export KTG_ADMIN_SESSION_ROLES=admin
 KTG_UI_SESSION_SECRET=$(openssl rand -hex 32)
 KTG_LIVE_E2E_ADMIN_PASSWORD=$(openssl rand -hex 24)
 export KTG_UI_SESSION_SECRET KTG_LIVE_E2E_ADMIN_PASSWORD
