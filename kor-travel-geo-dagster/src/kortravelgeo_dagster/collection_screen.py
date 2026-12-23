@@ -22,18 +22,17 @@ from kortravelgeo.infra.collection_catalog import (
 )
 from kortravelgeo.settings import Settings
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.pool import NullPool
 
 __all__ = ["SCHEDULES", "mark_run", "start_sampler"]
 
 
 @lru_cache(maxsize=1)
 def _engine() -> Engine:
-    """code server만 쓰는 연결 하나. DB가 느려도 코드 읽기가 오래 멈추지 않게 짧게 기다린다."""
+    """code server만 쓴다. 연결은 쓰고 바로 닫고, DB가 느려도 코드 읽기가 오래 멈추지 않게 한다."""
     return create_engine(
         Settings().pg_dsn,
-        pool_size=1,
-        max_overflow=0,
-        pool_pre_ping=True,
+        poolclass=NullPool,
         hide_parameters=True,
         connect_args={
             "connect_timeout": 3,
