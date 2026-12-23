@@ -7,6 +7,7 @@ import logging
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -14,7 +15,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from kortravelgeo.core.dataset_version import (
     derive_change_type,
@@ -472,9 +473,11 @@ SELECT job_id, kind, state, log_tail
         resource_id: str | None = None,
         job_id: str | None = None,
         error_code: str | None = None,
+        conn: AsyncConnection | None = None,
     ) -> AuditEvent:
+        """``conn``을 주면 그 transaction 안에서 쓴다(바꾼 것과 기록이 함께 남거나 함께 없다)."""
         payload_redacted, payload_hash = redact_audit_payload(payload)
-        async with self.engine.begin() as conn:
+        async with nullcontext(conn) if conn is not None else self.engine.begin() as conn:
             row = (
                 await conn.execute(
                     _json_text(

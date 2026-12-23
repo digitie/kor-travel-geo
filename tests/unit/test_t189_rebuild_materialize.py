@@ -24,6 +24,7 @@ from kortravelgeo.infra.source_rebuild_service import (
     _effective_materialize_concurrency,
     _extract_navi_7z,
 )
+from kortravelgeo.settings import Settings
 
 
 class _FakeRustfs:
@@ -415,9 +416,8 @@ async def test_prepare_rebuild_uses_attempt_scoped_staging_root(
     monkeypatch.setattr("kortravelgeo.infra.rustfs.RustfsClient", lambda _config: object())
 
     client = AsyncAddressClient(
-        settings=cast(
-            "Any",
-            SimpleNamespace(rustfs_materialize_dir=tmp_path, cache_memory_max_bytes=0),
+        settings=Settings(
+            _env_file=None, rustfs_materialize_dir=tmp_path, cache_memory_max_bytes=0
         ),
         engine=cast("Any", object()),
     )

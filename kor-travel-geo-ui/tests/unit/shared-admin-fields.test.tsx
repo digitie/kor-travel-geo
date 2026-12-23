@@ -11,7 +11,7 @@ vi.mock("@/lib/api", async importOriginal => ({
   requestJson: async (path: string) => path.endsWith("/rustfs/config") ? {
     enabled: true, endpoint_url: "", bucket: "", prefix: "", region: "",
     retention_days: 0, access_key: { configured: false }, secret_key: { configured: false }
-  } : []
+  } : path === "/admin/settings" ? { writable: true, provider_keys: [] } : []
 }));
 
 afterEach(() => vi.unstubAllGlobals());

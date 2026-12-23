@@ -56,6 +56,7 @@ kor-travel-geo/
 │   │   └── errors.py
 │   ├── core/
 │   │   ├── protocols.py
+│   │   ├── former_dongs.py        # 폐지된 법정동 이름 → 지금 법정동(docs/former-legal-dongs.md)
 │   │   ├── normalize.py
 │   │   ├── address/
 │   │   │   ├── __init__.py

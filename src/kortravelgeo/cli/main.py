@@ -77,6 +77,7 @@ restore_app = typer.Typer(help="Restore DB backup artifacts.")
 serving_app = typer.Typer(help="Plan serving database release operations.")
 geoip_app = typer.Typer(help="Inspect Korea-only GeoIP gate decisions.")
 janitor_app = typer.Typer(help="Run the source upload-session janitor.")
+provider_keys_app = typer.Typer(help="Maintain credentials stored from the admin settings page.")
 app.add_typer(load_app, name="load")
 app.add_typer(refresh_app, name="refresh")
 app.add_typer(validate_app, name="validate")
@@ -86,6 +87,7 @@ app.add_typer(restore_app, name="restore")
 app.add_typer(serving_app, name="serving")
 app.add_typer(geoip_app, name="geoip")
 app.add_typer(janitor_app, name="janitor")
+app.add_typer(provider_keys_app, name="provider-keys")
 
 
 async def _run_with_cli_lock[T](
@@ -191,6 +193,45 @@ def janitor_run() -> None:
             typer.echo(summary.model_dump_json())
 
     asyncio.run(run())
+
+
+@provider_keys_app.callback()
+def provider_keys() -> None:
+    """관리 화면에서 저장한 키를 관리한다."""
+
+
+@provider_keys_app.command("rotate")
+def provider_keys_rotate() -> None:
+    """저장한 외부 API 키와 RustFS 키를 첫 번째 암호화 키로 다시 암호화한다."""
+    from kortravelcommon.secrets import SecretCipherError
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from kortravelgeo.exceptions import KorTravelGeoError
+    from kortravelgeo.infra.credentials import required_cipher
+    from kortravelgeo.infra.provider_keys import rotate_provider_keys
+    from kortravelgeo.infra.rustfs import rotated_rustfs_config, write_rustfs_config
+
+    async def run() -> tuple[int, int]:
+        settings = get_settings()
+        cipher = required_cipher(settings)
+        # 파일의 값을 먼저 풀어 본다. 여기서 실패하면 DB도 바꾸지 않는다.
+        rustfs, rustfs_count = rotated_rustfs_config(settings, cipher)
+        async with AsyncAddressClient() as client:
+            count = await rotate_provider_keys(client._engine(), cipher)
+        if rustfs_count:
+            write_rustfs_config(settings, rustfs)
+        return count, rustfs_count
+
+    try:
+        count, rustfs_count = asyncio.run(run())
+    except (KorTravelGeoError, SecretCipherError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    except SQLAlchemyError as exc:
+        # 예외 문구에는 암호문이 든 bind 값과 접속 정보가 있을 수 있어 종류만 보인다.
+        typer.echo(f"DB에 쓰지 못했습니다: {type(exc).__name__}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"rotated={count} rustfs={rustfs_count}")
 
 
 @app.command("ops-runtime-grants")
@@ -686,7 +727,7 @@ def load_epost_command(
                 resolved = source
                 if resolved is None:
                     resolved = await download_epost_zip(
-                        get_settings(),
+                        await client.epost_settings(),
                         output_dir,
                         download_kind="1",
                     )

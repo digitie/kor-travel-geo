@@ -35,6 +35,7 @@ function audit(partial: Partial<AuditEvent> & Pick<AuditEvent, "audit_event_id" 
 function routeRequests({ keys = [] as PublicApiKeySummary[], logins = [] as AuditEvent[], logouts = [] as AuditEvent[] } = {}) {
   api.requestJson.mockImplementation(async (path: string) => {
     if (path === "/admin/public-api-keys") return keys;
+    if (path === "/admin/settings") return { writable: true, provider_keys: [] };
     if (path.endsWith("action=admin_auth.login")) return logins;
     if (path.endsWith("action=admin_auth.logout")) return logouts;
     if (path.endsWith("/rustfs/config")) {

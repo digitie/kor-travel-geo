@@ -13,7 +13,9 @@ from typing import Any, Literal, Self, TypeVar
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .core.confidence import external_geocode_confidence
 from .core.consistency_definitions import CASE_DEFINITIONS
+from .core.former_dongs import load_former_dongs
 from .core.geocoder import geocode as core_geocode
 from .core.normalize import AddrParts, parse_address, provider_address
 from .core.poboxer import pobox as core_pobox
@@ -66,6 +68,8 @@ from .dto.admin import (
     OpsArtifact,
     OpsAuditOutcome,
     PgStatStatementSnapshot,
+    ProviderKeySettings,
+    ProviderKeySettingsUpdate,
     PublicApiKeyCreateResponse,
     PublicApiKeySummary,
     RestoreCreateRequest,
@@ -152,6 +156,7 @@ from .infra.geocode_repo import GeocodeRepository
 from .infra.geometry_repo import GeometryRepository
 from .infra.hotswap import inspect_restore_hot_swap_plan, validate_maintenance_database
 from .infra.pobox_repo import PoboxRepository
+from .infra.provider_keys import ProviderKeyStore, normalize_update
 from .infra.public_api_keys import PublicApiKeyRepository
 from .infra.result_cache import CacheService, MemoryResultCache
 from .infra.reverse_repo import ReverseRepository
@@ -174,8 +179,21 @@ from .settings import Settings, get_settings
 _LOGGER = logging.getLogger(__name__)
 
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
-# geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석.
-_GEOCODE_CACHE_RULES = 3
+# geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석. 4: 옛 법정동 표.
+_GEOCODE_CACHE_RULES = 4
+
+
+def _external_answer(
+    response: GeocodeResponse, areas: Literal["none", "one", "many"]
+) -> GeocodeResponse:
+    """적은 이름의 구역이 여러 곳이면 외부의 첫 답은 그중 하나일 뿐이므로 모호하다고 표시한다."""
+    extension = response.x_extension
+    if areas != "many" or extension is None:
+        return response
+    confidence = external_geocode_confidence(extension.source, region_match="ambiguous")
+    return response.model_copy(update={"x_extension": extension.model_copy(
+        update={"confidence": confidence, "region_match": "ambiguous"}
+    )})
 
 
 def _metadata_str(value: object | None) -> str | None:
@@ -271,6 +289,7 @@ class AsyncAddressClient:
         self.closed = True
         self._dataset_ref_cache = DatasetRefCache()
         self._memory_result_cache = MemoryResultCache(self.settings.cache_memory_max_bytes)
+        self._provider_keys = ProviderKeyStore(self.settings)
         self._external = ExternalGeocodeClient(self.settings)
         self._former_sido_lookup = FormerSidoLookup(self.settings, self._external)
 
@@ -325,9 +344,13 @@ class AsyncAddressClient:
     async def __aexit__(self, *_exc_info: object) -> None:
         await self.close()
 
-    def prepare_external(self) -> None:
-        """외부 주소 API용 HTTP client를 미리 만든다(첫 요청이 그 시간을 기다리지 않게)."""
+    def prepare(self) -> None:
+        """이벤트 루프를 멈추는 준비를 요청을 받기 전에 끝낸다. API가 시작할 때 부른다.
+
+        외부 주소 API용 HTTP client를 만들고 옛 법정동 표를 읽는다.
+        """
         self._external.prepare()
+        load_former_dongs()
 
     async def close(self) -> None:
         await self._memory_result_cache.aclose()
@@ -462,15 +485,18 @@ class AsyncAddressClient:
                 response = await local("off")
                 if response.status == "NOT_FOUND":
                     parts, outbound = ask_vworld
-                    external = await self._former_sido_lookup.lookup(
-                        GeocodeInput(
-                            address=address, type="road" if parts.is_road else "parcel"
-                        ),
-                        parts,
-                        outbound,
-                    )
-                    if external.response is not None:
-                        response = external.response
+                    areas = await GeocodeRepository(self._engine()).count_named_areas(parts)
+                    if areas != "none":
+                        await self._refresh_provider_keys()
+                        external = await self._former_sido_lookup.lookup(
+                            GeocodeInput(
+                                address=address, type="road" if parts.is_road else "parcel"
+                            ),
+                            parts,
+                            outbound,
+                        )
+                    if external is not None and external.response is not None:
+                        response = _external_answer(external.response, areas)
                     elif lookup_type == "road":
                         response = await local("local_only")
         except InvalidAddressError:
@@ -755,8 +781,24 @@ class AsyncAddressClient:
             response = _cached_geocode_response(response)
         if fallback != "api" or response.status != "NOT_FOUND" or region_hint is not None:
             return response
-        external = await self._external.geocode(inp)
-        return external or response
+        return await self._ask_external(inp) or response
+
+    async def _ask_external(self, inp: GeocodeInput) -> GeocodeResponse | None:
+        """``fallback='api'``. 실제로 있는 행정구역의 온전한 주소만 외부에 묻는다."""
+        await self._refresh_provider_keys()
+        self._external.require_provider()
+        try:
+            parts = parse_address(inp.address)
+        except InvalidAddressError:
+            return None
+        outbound = provider_address(parts)
+        if outbound is None:
+            return None
+        areas = await GeocodeRepository(self._engine()).count_named_areas(parts)
+        if areas == "none":
+            return None
+        answer = await self._external.geocode(inp, parts, outbound)
+        return None if answer is None else _external_answer(answer, areas)
 
     async def geocode_many(
         self,
@@ -1147,6 +1189,44 @@ class AsyncAddressClient:
             enabled=self.settings.cache_enabled,
             exact=exact,
         )
+
+    # --- 외부 주소 서비스 API 키 ---------------------------------------------
+
+    async def _refresh_provider_keys(self) -> None:
+        """외부에 묻기 직전에 부른다. 관리 화면에서 바꾼 키를 정해진 시간 안에 쓰게 한다."""
+        await self._provider_keys.refresh(self._engine())
+        self._use_provider_keys()
+
+    def _use_provider_keys(self) -> None:
+        before = self._external.settings.vworld_api_key
+        self._external.settings = self._provider_keys.effective
+        self._external.withheld = self._provider_keys.withheld
+        if self._external.settings.vworld_api_key != before:
+            self._former_sido_lookup.reset()
+
+    async def epost_settings(self) -> Settings:
+        """우체국 파일을 내려받을 때 쓸 설정. 관리 화면에서 저장한 키가 먼저다."""
+        await self._refresh_provider_keys()
+        return self._provider_keys.require("epost_api_key")
+
+    async def provider_key_settings(self) -> ProviderKeySettings:
+        result = await self._provider_keys.describe(self._engine())
+        self._use_provider_keys()
+        return result
+
+    async def update_provider_keys(
+        self,
+        req: ProviderKeySettingsUpdate,
+        *,
+        actor: str | None,
+        audit: Mapping[str, Any],
+    ) -> ProviderKeySettings:
+        writes, clear = normalize_update(req.provider_keys, req.clear_provider_keys)
+        result = await self._provider_keys.update(
+            self._engine(), writes=writes, clear=clear, actor=actor, audit=audit
+        )
+        self._use_provider_keys()
+        return result
 
     async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeySummary]:
         return await PublicApiKeyRepository(self._engine()).list_keys(limit=limit)
@@ -1675,6 +1755,12 @@ class AsyncAddressClient:
             base_database=base_database,
             jobs=jobs,
         )
+
+    async def latest_available_backup_at(self) -> datetime | None:
+        """Start time of the newest usable backup, for the /metrics feed (T-337)."""
+        from .infra.backup_schedule import latest_available_backup_at
+
+        return await latest_available_backup_at(self._engine())
 
     async def scheduled_backup_status(
         self, *, now: datetime | None = None

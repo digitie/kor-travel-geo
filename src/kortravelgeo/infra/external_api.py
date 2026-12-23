@@ -16,22 +16,21 @@ from pydantic import SecretStr
 
 from kortravelgeo.core.address import address_code_set_from_mapping
 from kortravelgeo.core.confidence import external_geocode_confidence
+from kortravelgeo.core.former_dongs import Region, is_same_legal_dong, is_same_road_area
 from kortravelgeo.core.normalize import (
     AddrParts,
     compact,
     current_sido,
-    is_same_sgg,
     joined_road_name,
-    parse_address,
-    provider_address,
     within_former_sido,
 )
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point, ServiceMeta
 from kortravelgeo.dto.geocode import GeocodeExtension, GeocodeInput, GeocodeResponse, GeocodeResult
-from kortravelgeo.exceptions import ConfigError, ExternalApiError, InvalidAddressError
+from kortravelgeo.exceptions import ConfigError, ExternalApiError
 from kortravelgeo.infra.metrics import record_external_api_call
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
+from kortravelgeo.infra.provider_keys import unreadable_provider_keys_error
 from kortravelgeo.settings import Settings
 
 # 시도 3회. 재시도 사이 대기는 Common `backoff_seconds`(0.2초부터 두 배, 상한 2초, equal jitter).
@@ -69,15 +68,18 @@ class ExternalGeocodeClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.settings = settings
+        #: 저장한 값을 읽지 못해 비워 둔 키 이름(``provider_keys.ProviderKeyStore.withheld``).
+        self.withheld: frozenset[str] = frozenset()
         self._http_client = http_client
         self._http_clients: dict[str, httpx.AsyncClient] = {}
 
     def prepare(self) -> None:
-        """키가 있는 공급자의 HTTP client를 미리 만든다. 호출 로그 싱크를 건 뒤에 부른다."""
-        if self.settings.vworld_api_key is not None:
-            self._http(_provider_from_url(self.settings.vworld_url))
-        if self.settings.juso_api_key is not None:
-            self._http(_provider_from_url(self.settings.juso_search_url))
+        """공급자의 HTTP client를 미리 만든다. 호출 로그 싱크를 건 뒤에 부른다.
+
+        키는 나중에 관리 화면에서 넣을 수도 있으므로 지금 키가 있는지는 보지 않는다.
+        """
+        self._http(_provider_from_url(self.settings.vworld_url))
+        self._http(_provider_from_url(self.settings.juso_search_url))
 
     async def aclose(self) -> None:
         clients = list(self._http_clients.values())
@@ -94,23 +96,29 @@ class ExternalGeocodeClient:
             self._http_clients[provider] = client
         return client
 
-    async def geocode(self, inp: GeocodeInput) -> GeocodeResponse | None:
+    def require_provider(self) -> None:
+        """공급자 키가 하나도 없으면 ``ConfigError``다."""
         if self.settings.vworld_api_key is None and self.settings.juso_api_key is None:
+            if self.withheld - {"epost_api_key"}:
+                raise unreadable_provider_keys_error()
             msg = "external API fallback is enabled but no provider API key is configured"
             raise ConfigError(
                 msg,
                 hint=(
-                    "Set KTG_VWORLD_API_KEY or KTG_JUSO_API_KEY "
-                    "for fallback='api'. NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
+                    "Save a VWorld or Juso key in the admin settings page, or set "
+                    "KTG_VWORLD_API_KEY or KTG_JUSO_API_KEY, for fallback='api'. "
+                    "NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
                 ),
             )
-        try:
-            parts = parse_address(inp.address)
-        except InvalidAddressError:
-            return None
-        address = provider_address(parts)
-        if address is None:
-            return None
+
+    async def geocode(
+        self, inp: GeocodeInput, parts: AddrParts, address: str
+    ) -> GeocodeResponse | None:
+        """승인된 공급자에 차례로 묻는다. ``address``는 ``provider_address``가 만든 주소다.
+
+        호출자는 먼저 ``GeocodeRepository.count_named_areas``로 실제로 있는 행정구역인지 본다.
+        """
+        self.require_provider()
         # VWorld는 주소 종류를 정해 묻는다. 종류와 다른 주소는 찾지 못하므로 묻지 않는다.
         if self.settings.vworld_api_key is not None and parts.is_road == (inp.type == "road"):
             response = await self.vworld_geocode(inp, parts, address)
@@ -154,11 +162,14 @@ class ExternalGeocodeClient:
     async def _juso_coord_geocode(
         self, inp: GeocodeInput, parts: AddrParts, address: str
     ) -> GeocodeResponse | None:
-        assert self.settings.juso_api_key is not None
+        # 검색과 좌표 조회 사이에 키가 바뀌어도 한 조회는 같은 키를 쓴다.
+        search_key = self.settings.juso_api_key
+        assert search_key is not None
+        coord_key = self.settings.juso_coord_api_key or search_key
         search_payload = await self._get_json(
             self.settings.juso_search_url,
             params={
-                "confmKey": self.settings.juso_api_key.get_secret_value(),
+                "confmKey": search_key.get_secret_value(),
                 "currentPage": 1,
                 "countPerPage": 1,
                 "keyword": address,
@@ -181,7 +192,6 @@ class ExternalGeocodeClient:
             return None
         if codes.legal_dong_code is None or codes.road_name_address_code is None:
             return None
-        coord_key = self.settings.juso_coord_api_key or self.settings.juso_api_key
         road_address = codes.road_name_address_code
         coord_payload = await self._get_json(
             self.settings.juso_coord_url,
@@ -283,7 +293,7 @@ def _vworld_response(
         # 찾지 않는다.
         emd=received.level3 if parts.is_road else received.level4L,
         # 리 이름은 구조에 없고 정제 주소에만 있다. 정제 주소가 비면 리를 확인하지 못한 것이다.
-        li=parts.li if parts.li in answered.split() else None,
+        li=next((token for token in answered.split() if token.endswith("리")), None),
     ):
         return None
     structure = _vworld_structure(raw_structure)
@@ -335,24 +345,23 @@ def _is_requested_region(
 ) -> bool:
     """답이 입력한 시도·시군구·읍면·리 안에 있는가. 이름만 비슷한 다른 지역의 답을 버린다.
 
-    입력에 없는 단계는 비교하지 않는다. 공급자 자료가 옛 시도·구 이름을 써도 같은 곳으로 본다.
+    입력에 없는 단계는 비교하지 않는다. 입력과 공급자 자료 어느 쪽이 옛 이름을 써도 같은 곳으로
+    본다(``core.former_dongs``).
     """
-    if not parts.is_road and parts.li is not None and li != parts.li:
+    if parts.sgg is None and not within_former_sido(parts.former_sido, sgg):
         return False
-    si = current_sido(si, sgg)
-    if parts.si is not None and si != parts.si:
-        return False
-    emd = emd or ""
-    if parts.emd is not None and parts.emd.endswith(("읍", "면")):
-        # 면이 읍으로 바뀐 것(문막면 → 문막읍)만 같은 곳으로 본다. 다른 새 이름은 잘못 적은 것과
-        # 가를 수 없어 받지 않는다.
-        if not emd.endswith(("읍", "면")) or emd[:-1] != parts.emd[:-1]:
-            return False
-    elif not parts.is_road and emd != parts.emd:
-        return False
-    if parts.sgg is None:
-        return within_former_sido(parts.former_sido, sgg)
-    return is_same_sgg(si, parts.sgg, sgg)
+    answered = Region(current_sido(si, sgg), sgg, emd or None, li or None)
+    if parts.is_road:
+        # 도로명 주소의 "…동"은 주소 요소가 아니므로 읍·면만 비교한다.
+        return is_same_road_area(
+            Region(parts.si, parts.sgg, _eup_myeon(parts.emd), None),
+            answered._replace(emd=_eup_myeon(emd), li=None),
+        )
+    return is_same_legal_dong(Region(parts.si, parts.sgg, parts.emd, parts.li), answered)
+
+
+def _eup_myeon(name: str | None) -> str | None:
+    return name if name is not None and name.endswith(("읍", "면")) else None
 
 
 def _raise_for_vworld_error(payload: Mapping[str, Any]) -> None:

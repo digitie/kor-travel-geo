@@ -13,6 +13,11 @@ const logs = ["system", "run", "audit", "request", ...Array<string>(6).fill("sys
   detail: { sql: "PRIVATE_STATEMENT" }
 }));
 
+/** 창이 스스로 닫히면 창의 방문 기록은 조금 뒤에 치워진다. 그 전에 뒤로 가면 창의 기록만 지난다. */
+async function expectSheetEntryRemoved(page: Page) {
+  await expect.poll(() => page.evaluate(() => history.state?.ktBack?.above ?? 0)).toBe(0);
+}
+
 async function mockLogs(page: Page) {
   const queries: URLSearchParams[] = [];
   await page.route("**/api/proxy/v1/ops/**", async route => {
@@ -205,7 +210,7 @@ test("모바일 상세 중 탭 이탈은 뒤로 가기를 일으키지 않고 �
   await expect(dialog).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
   await expect(rows).toHaveCount(9);
-  await expect.poll(() => page.evaluate(() => Boolean(history.state?.opsLogSheet))).toBe(false);
+  await expectSheetEntryRemoved(page);
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/ops$/);
   await page.goto("/admin/ops/logs");
@@ -227,7 +232,7 @@ test("모바일 상세에서 권한이 거부돼도 뒤로 가기는 이전 화�
     route.fulfill({ status: 403, json: { code: "SCOPE_DENIED" } }));
   await page.locator('[data-slot="ops-log-row"]').nth(3).click();
   await expect(page.getByText(/세션 또는 권한을 확인할 수 없습니다/)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean(history.state?.opsLogSheet))).toBe(false);
+  await expectSheetEntryRemoved(page);
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/ops$/);
 });

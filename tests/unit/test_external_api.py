@@ -8,10 +8,20 @@ from pydantic import SecretStr
 
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.confidence import JUSO_FALLBACK_CONFIDENCE, VWORLD_FALLBACK_CONFIDENCE
-from kortravelgeo.dto.geocode import GeocodeInput
-from kortravelgeo.exceptions import ConfigError, ExternalApiError
+from kortravelgeo.core.normalize import parse_address, provider_address
+from kortravelgeo.dto.geocode import GeocodeInput, GeocodeResponse
+from kortravelgeo.exceptions import ConfigError, ExternalApiError, InvalidAddressError
 from kortravelgeo.infra.external_api import ExternalGeocodeClient
 from kortravelgeo.settings import Settings
+
+
+async def _ask(client: ExternalGeocodeClient, inp: GeocodeInput) -> GeocodeResponse | None:
+    try:
+        parts = parse_address(inp.address)
+    except InvalidAddressError:
+        return None
+    address = provider_address(parts)
+    return None if address is None else await client.geocode(inp, parts, address)
 
 
 @pytest.mark.asyncio
@@ -42,7 +52,7 @@ async def test_external_geocode_client_maps_vworld_response() -> None:
             Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
             http_client=http_client,
         )
-        response = await client.geocode(GeocodeInput(address="서울특별시 강남구 테헤란로 152"))
+        response = await _ask(client, GeocodeInput(address="서울특별시 강남구 테헤란로 152"))
 
     assert response is not None
     assert response.status == "OK"
@@ -100,7 +110,7 @@ async def test_external_geocode_client_maps_juso_search_and_coord_response() -> 
             ),
             http_client=http_client,
         )
-        response = await client.geocode(GeocodeInput(address="테헤란로 152"))
+        response = await _ask(client, GeocodeInput(address="테헤란로 152"))
 
     assert response is not None
     assert response.x_extension is not None
@@ -140,7 +150,7 @@ async def test_external_geocode_client_skips_juso_coord_when_code_parts_are_miss
             ),
             http_client=http_client,
         )
-        response = await client.geocode(GeocodeInput(address="테헤란로 152"))
+        response = await _ask(client, GeocodeInput(address="테헤란로 152"))
 
     assert response is None
 
@@ -150,7 +160,7 @@ async def test_external_geocode_client_reports_missing_provider_keys() -> None:
     client = ExternalGeocodeClient(Settings(_env_file=None))
 
     with pytest.raises(ConfigError) as exc_info:
-        await client.geocode(GeocodeInput(address="없는 주소"))
+        client.require_provider()
 
     assert exc_info.value.code == "E0503"
     assert "KTG_VWORLD_API_KEY" in (exc_info.value.hint or "")
@@ -180,7 +190,7 @@ async def test_external_geocode_client_reports_vworld_auth_error() -> None:
             http_client=http_client,
         )
         with pytest.raises(ExternalApiError) as exc_info:
-            await client.geocode(GeocodeInput(address="서울특별시 중구 세종대로 110"))
+            await _ask(client, GeocodeInput(address="서울특별시 중구 세종대로 110"))
 
     assert exc_info.value.code == "E0501"
     assert exc_info.value.message == "VWorld API authentication failed"
@@ -213,7 +223,7 @@ async def test_external_geocode_client_reports_juso_auth_error() -> None:
             http_client=http_client,
         )
         with pytest.raises(ExternalApiError) as exc_info:
-            await client.geocode(GeocodeInput(address="서울특별시 중구 세종대로 110"))
+            await _ask(client, GeocodeInput(address="서울특별시 중구 세종대로 110"))
 
     assert exc_info.value.code == "E0501"
     assert exc_info.value.message == "juso search API authentication failed"
@@ -248,7 +258,7 @@ async def _geocode_with(handler: object) -> object:
             Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
             http_client=http_client,
         )
-        return await client.geocode(GeocodeInput(address="서울특별시 중구 세종대로 110"))
+        return await _ask(client, GeocodeInput(address="서울특별시 중구 세종대로 110"))
 
 
 @pytest.mark.asyncio
@@ -349,7 +359,7 @@ async def test_api_fallback_sends_only_address_parts(
             ),
             http_client=http_client,
         )
-        assert await client.geocode(GeocodeInput(address=address, type=type_)) is None
+        assert await _ask(client, GeocodeInput(address=address, type=type_)) is None
 
     # VWorld와 Juso에 같은 주소를 한 번씩 묻는다.
     assert seen == ([] if sent is None else [sent, sent])
@@ -370,16 +380,17 @@ async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.Monkey
         engine=object(),  # type: ignore[arg-type]
         settings=Settings(_env_file=None, vworld_api_key=SecretStr("vworld-key")),
     )
-    address_client.prepare_external()
-    assert len(created) == 1
+    # 키는 나중에 관리 화면에서 넣을 수도 있어 두 공급자를 모두 미리 만든다.
+    address_client.prepare()
+    assert len(created) == 2
     inp = GeocodeInput(address="서울특별시 중구 세종대로 110")
     for _ in range(2):
-        assert await address_client._external.geocode(inp) is not None
-    assert len(created) == 1
-    assert created[0].is_closed is False
+        assert await _ask(address_client._external, inp) is not None
+    assert len(created) == 2
+    assert not any(client.is_closed for client in created)
 
     await address_client.close()
-    assert created[0].is_closed is True
+    assert all(client.is_closed for client in created)
 
 
 @pytest.mark.asyncio
@@ -406,6 +417,15 @@ async def test_http_client_is_created_once_and_closed(monkeypatch: pytest.Monkey
         ("인천광역시 중구 운서동 120", "인천광역시", "영종구", "운서동", "", True),
         ("인천광역시 영종구 운서동 120", "인천광역시", "서구", "운서동", "", False),
         ("부산광역시 영종구 운서동 120", "부산광역시", "중구", "운서동", "", False),
+        # 읍·면 이름이 바뀌었거나 동이 된 곳. 어느 쪽이 옛 이름이어도 된다.
+        ("충청북도 충주시 가금면 탑평리 120", "충청북도", "충주시", "중앙탑면", "탑평리", True),
+        ("충청북도 충주시 중앙탑면 탑평리 120", "충청북도", "충주시", "가금면", "탑평리", True),
+        ("충청북도 충주시 가금면 탑평리 120", "충청북도", "충주시", "노은면", "탑평리", False),
+        ("경상남도 양산시 웅상읍 용당리 120", "경상남도", "양산시", "용당동", "", True),
+        ("경상남도 양산시 웅상읍 용당리 120", "경상남도", "양산시", "원동면", "용당리", False),
+        ("경기도 화성시 태안읍 진안리 120", "경기도", "화성시 병점구", "진안동", "", True),
+        ("경기도 화성시 태안읍 진안리 120", "경기도", "화성시", "진안동", "", True),
+        ("충청북도 청원군 부용면 부강리 120", "세종특별자치시", "", "부강면", "부강리", True),
         ("경기도 화성시 동탄구 반송동 120", "경기도", "화성시", "반송동", "", True),
         ("경기도 화성시 동탄구 반송동 120", "경기도", "화성시 병점구", "반송동", "", False),
         # 시군구와 읍면·리의 이름이 같아도 시도가 다르면 버린다.
@@ -463,7 +483,7 @@ async def test_api_fallback_drops_answers_from_another_region(
             Settings(_env_file=None, **{f"{provider}_api_key": SecretStr("test-key")}),
             http_client=http_client,
         )
-        response = await client.geocode(GeocodeInput(address=address, type="parcel"))
+        response = await _ask(client, GeocodeInput(address=address, type="parcel"))
 
     assert (response is not None) is accepted
 
@@ -513,7 +533,7 @@ async def test_juso_answer_must_have_the_requested_number(
             Settings(_env_file=None, juso_api_key=SecretStr("test-key")), http_client=http_client
         )
         kind = "road" if "로 " in address else "parcel"
-        response = await client.geocode(GeocodeInput(address=address, type=kind))
+        response = await _ask(client, GeocodeInput(address=address, type=kind))
 
     assert (response is not None) is accepted
 
@@ -551,7 +571,56 @@ async def test_former_sido_without_sgg_accepts_only_its_own_land(
         client = ExternalGeocodeClient(
             Settings(_env_file=None, vworld_api_key=SecretStr("test-key")), http_client=http_client
         )
-        response = await client.geocode(GeocodeInput(address=address, type="road"))
+        response = await _ask(client, GeocodeInput(address=address, type="road"))
+
+    assert (response is not None) is accepted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "level1", "level2", "level3", "accepted"),
+    [
+        # 읍이 동으로 바뀐 곳의 도로명 답에는 읍·면이 없다.
+        ("경기도 화성시 태안읍 병점로 1", "경기도", "화성시 병점구", "", True),
+        ("경기도 화성군 태안읍 병점로 1", "경기도", "화성시 병점구", "", True),
+        ("경기도 화성시 태안읍 병점로 1", "경기도", "화성시 만세구", "", False),
+        ("경기도 화성시 태안읍 병점로 1", "경기도", "화성시 만세구", "우정읍", False),
+        # 지금도 있는 읍·면이거나 다른 읍·면으로 바뀐 곳이면 읍·면이 없는 답은 다른 곳이다.
+        ("충청북도 충주시 앙성면 병점로 1", "충청북도", "충주시", "", False),
+        ("충청북도 충주시 가금면 병점로 1", "충청북도", "충주시", "", False),
+        ("충청북도 충주시 가금면 병점로 1", "충청북도", "충주시", "중앙탑면", True),
+        ("충청북도 충주시 중앙탑면 병점로 1", "충청북도", "충주시", "가금면", True),
+        ("충청북도 충주시 가금면 병점로 1", "충청북도", "충주시", "노은면", False),
+        ("충청북도 청원군 부용면 병점로 1", "세종특별자치시", "", "부강면", True),
+        # 없어진 시군구.
+        ("인천광역시 중구 병점로 1", "인천광역시", "영종구", "", True),
+        ("인천광역시 제물포구 병점로 1", "인천광역시", "중구", "", True),
+        ("인천광역시 중구 병점로 1", "인천광역시", "서해구", "", False),
+        # 일부 동만 옮긴 시군구는 도로명으로 짐작하지 않는다.
+        ("충청북도 청주시 상당구 병점로 1", "충청북도", "청주시 청원구", "", False),
+    ],
+)
+async def test_road_answer_is_compared_by_former_names(
+    address: str, level1: str, level2: str, level3: str, accepted: bool
+) -> None:
+    structure = {
+        "level1": level1, "level2": level2, "level3": level3, "level4L": "병점로", "level5": "1",
+    }
+    text = " ".join(part for part in (level1, level2, level3, "병점로 1") if part)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "status": "OK",
+            "refined": {"text": text, "structure": structure},
+            "result": {"point": {"x": "127.0", "y": "37.0"}},
+        }
+        return httpx.Response(200, json={"response": response})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = ExternalGeocodeClient(
+            Settings(_env_file=None, vworld_api_key=SecretStr("test-key")), http_client=http_client
+        )
+        response = await _ask(client, GeocodeInput(address=address, type="road"))
 
     assert (response is not None) is accepted
 
@@ -580,6 +649,6 @@ async def test_empty_refined_text_does_not_confirm_the_requested_li() -> None:
             Settings(_env_file=None, vworld_api_key=SecretStr("test-key")), http_client=http_client
         )
         address = "충청북도 충주시 앙성면 용대리 120"
-        response = await client.geocode(GeocodeInput(address=address, type="parcel"))
+        response = await _ask(client, GeocodeInput(address=address, type="parcel"))
 
     assert response is None

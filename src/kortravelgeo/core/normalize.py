@@ -108,20 +108,17 @@ _JEONNAM_GWANGJU = "전남광주통합특별시"
 # 옛 광주광역시의 자치구. 통합 뒤에도 이름이 같고, 옛 전라남도에는 같은 이름의 시군구가 없다.
 _FORMER_GWANGJU_SGG = frozenset({"동구", "서구", "남구", "북구", "광산구"})
 _GYEONGBUK_NAMES = frozenset({"경상북도", "경북", "경북도"})
-_INCHEON = "인천광역시"
-# 인천의 지금 구 → 그 땅이 있던 옛 구. 옛 구를 나눈 새 구끼리는 같은 이름의 법정동이 없다.
-_FORMER_INCHEON_SGG = {
-    "미추홀구": frozenset({"남구"}),
-    "제물포구": frozenset({"중구", "동구"}),
-    "영종구": frozenset({"중구"}),
-    "서해구": frozenset({"서구"}),
-    "검단구": frozenset({"서구"}),
-}
 
 _SIDO_SUFFIXES = ("특별시", "광역시", "특별자치시", "특별자치도", "자치도", "도")
 # 시군구 없이 시도 바로 아래에 읍면동이 오는 시도. MV ``sgg_nm``이 NULL이다(T-320).
 _SIDO_WITHOUT_SGG = frozenset({"세종특별자치시"})
 _SGG_SUFFIXES = ("시", "군", "구")
+# 앞에 도시 이름이 붙은 구를 "부산 진구"처럼 띄어 적으면 시도 이름과 겹쳐 뒤쪽만 남는다.
+_SPLIT_WARDS = {
+    ("부산광역시", "진구"): "부산진구",
+    ("경상남도", "합포구"): "마산합포구",
+    ("경상남도", "회원구"): "마산회원구",
+}
 _DONG_SUFFIXES = ("읍", "면", "동", "가", "리")
 
 
@@ -247,25 +244,19 @@ def current_sido(si: str | None, sgg: str | None) -> str | None:
     return _pop_sido([si, *(sgg or "").split()])[0] or si
 
 
-def is_same_sgg(si: str | None, asked: str, answered: str | None) -> bool:
-    """물어본 시군구와 답의 시군구가 같은 곳인가. ``si``는 답의 지금 시도 이름이다.
+def is_same_sgg(asked: str, answered: str | None) -> bool:
+    """물어본 시군구와 답의 시군구가 같은 곳인가. 이름이 바뀐 시군구는 ``former_dongs``가 본다.
 
     한쪽이 시("용인시")나 구("수지구")만 적었으면 적은 것만 비교한다. 구가 생기기 전의 자료는
-    "화성시 동탄구"를 "화성시"로 답한다. 이름이 바뀐 인천의 구는 옛 이름과 새 이름을 같게 본다.
-    공백 없이 붙여 적은 것("수원시장안구")도 같게 본다.
+    "화성시 동탄구"를 "화성시"로 답한다. 공백 없이 붙여 적은 것("수원시장안구")도 같게 본다.
     """
     if answered is None:
         return False
     asked, answered = asked.replace(" ", ""), answered.replace(" ", "")
-    if (
+    return (
         asked == answered
         or _is_part_of_sgg(asked, answered)
         or (answered.endswith("시") and _is_part_of_sgg(answered, asked))
-    ):
-        return True
-    return si == _INCHEON and (
-        answered in _FORMER_INCHEON_SGG.get(asked, ())
-        or asked in _FORMER_INCHEON_SGG.get(answered, ())
     )
 
 
@@ -305,6 +296,7 @@ def _pop_region(
     si, former_sido, idx = _pop_sido(tokens)
     if idx < len(tokens) and tokens[idx].endswith(_SGG_SUFFIXES):
         sgg = tokens[idx]
+        sgg = _SPLIT_WARDS.get((si or "", sgg), sgg)
         idx += 1
         if idx < len(tokens) and tokens[idx].endswith("구") and (sgg.endswith("시")):
             sgg = f"{sgg} {tokens[idx]}"

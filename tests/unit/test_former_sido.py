@@ -6,7 +6,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 import pytest
@@ -15,6 +15,7 @@ from pydantic import SecretStr
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.normalize import (
     _SIDO_ALIASES,
+    AddrParts,
     expand_sido,
     modernize_sido,
     parse_address,
@@ -257,6 +258,8 @@ class _Harness:
         self.requests: list[httpx.Request] = []
         self.fuzzy_calls = 0
         self.local: AddressLookup | None = None
+        # 적은 이름의 행정구역이 경계 표에 몇 곳인가.
+        self.areas: Literal["none", "one", "many"] = "one"
         harness = self
 
         async def record(request: httpx.Request) -> httpx.Response:
@@ -266,6 +269,11 @@ class _Harness:
 
         async def local(self: GeocodeRepository, *_: Any, **__: Any) -> AddressLookup | None:
             return harness.local
+
+        async def count_named_areas(
+            self: GeocodeRepository, _parts: AddrParts
+        ) -> Literal["none", "one", "many"]:
+            return harness.areas
 
         async def fuzzy(self: GeocodeRepository, *_: Any, **__: Any) -> list[AddressLookup]:
             harness.fuzzy_calls += 1
@@ -279,6 +287,7 @@ class _Harness:
         monkeypatch.setattr(GeocodeRepository, "lookup_by_road", local)
         monkeypatch.setattr(GeocodeRepository, "lookup_by_jibun", local)
         monkeypatch.setattr(GeocodeRepository, "fuzzy_roads", fuzzy)
+        monkeypatch.setattr(GeocodeRepository, "count_named_areas", count_named_areas)
         monkeypatch.setattr(AsyncAddressClient, "_geocode_road_or_region_candidates", no_region)
         settings = settings or _settings()
         self.client = AsyncAddressClient(
@@ -513,7 +522,9 @@ async def test_external_api_error_does_not_carry_the_key() -> None:
     async with httpx.AsyncClient(transport=transport) as http_client:
         client = ExternalGeocodeClient(_settings(), http_client=http_client)
         with pytest.raises(ExternalApiError) as exc_info:
-            await client.geocode(GeocodeInput(address=_OLD_LOT, type="parcel"))
+            await client.geocode(
+                GeocodeInput(address=_OLD_LOT, type="parcel"), parse_address(_OLD_LOT), _OLD_LOT
+            )
     formatted = logging.Formatter().formatException(
         (type(exc_info.value), exc_info.value, exc_info.value.__traceback__)
     )
@@ -607,7 +618,7 @@ async def test_remembered_answers_are_bounded(monkeypatch: pytest.MonkeyPatch) -
     for number in (1, 2, 3, 1):
         assert (await harness.client.geocode(query=_lot(number))).status == "OK"
     assert len(harness.requests) == 4
-    assert len(harness.client._former_sido_lookup._remembered) == 2
+    assert len(harness.client._former_sido_lookup._state.remembered) == 2
 
 
 @pytest.mark.asyncio
@@ -726,6 +737,45 @@ async def test_api_fallback_asks_for_complete_lots_only(monkeypatch: pytest.Monk
         response = await harness.client.geocode(query=address, fallback="api")
         assert response.status == "NOT_FOUND"
     assert len(harness.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback", ["auto", "api"])
+async def test_external_answer_is_ambiguous_when_the_region_is_not_one_place(
+    monkeypatch: pytest.MonkeyPatch, fallback: Literal["auto", "api"]
+) -> None:
+    """외부는 첫 답 하나만 준다. 맞는 구역이 여러 곳이면 그 답을 정답으로 쓸 수 없다."""
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok())
+    harness.areas = "many"
+
+    response = await harness.client.geocode(query=_OLD_LOT, fallback=fallback)
+
+    assert response.status == "OK"
+    assert response.ambiguous is True
+    assert [candidate.confidence for candidate in response.candidates] == [0.5]
+    assert response.candidates[0].metadata["region_match"] == "ambiguous"
+
+    harness.areas = "one"
+    sure = await harness.client.geocode(query=_OLD_LOT, fallback=fallback)
+    assert (sure.ambiguous, sure.candidates[0].confidence) == (False, 0.7)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback", ["auto", "api"])
+async def test_unknown_region_name_is_not_sent(
+    monkeypatch: pytest.MonkeyPatch, fallback: Literal["auto", "api"]
+) -> None:
+    """동 이름 자리에 사람 이름이 올 수 있다. 실제로 있는 이름만 밖으로 보낸다."""
+    harness = _Harness(monkeypatch, lambda _request: _vworld_ok())
+    harness.areas = "none"
+
+    response = await harness.client.geocode(
+        jibun_address="전라남도 순천시 홍길동 12-3", fallback=fallback
+    )
+
+    assert response.status == "NOT_FOUND"
+    assert response.external_lookup is None
+    assert harness.requests == []
 
 
 @pytest.mark.asyncio

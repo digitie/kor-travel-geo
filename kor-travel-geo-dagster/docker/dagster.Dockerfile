@@ -53,7 +53,7 @@ RUN apt-get update \
 # GDAL의 host CPU 기반 병렬 C++ 컴파일이 CPU2·2GiB에서 OOM을 일으켜
 # 이 pip 빌드에만 setuptools parallel=1을 적용하고 임시 설정을 같은 layer에서 제거한다.
 RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
-    python -m pip install --upgrade pip==26.3 \
+    python -m pip install --upgrade pip==26.3.1 \
     && GDAL_VERSION="$(gdal-config --version)" \
     && mkdir /tmp/ktg-gdal-build-home \
     && printf '[build_ext]\nparallel=1\n' > /tmp/ktg-gdal-build-home/.pydistutils.cfg \
@@ -136,7 +136,7 @@ COPY --from=builder /install /usr/local
 # 순수 Python pip 도구도 기존 pinned runtime base 위에서 정확 버전으로 설치한다.
 RUN --mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     env -u PIP_NO_CACHE_DIR PIP_CACHE_DIR=/root/.cache/pip/pure-python-tools \
-      python -m pip install --only-binary=:all: --upgrade pip==26.3 \
+      python -m pip install --only-binary=:all: --upgrade pip==26.3.1 \
     && python -m pip check
 # 최종 runtime interpreter/root로 준비한 stdlib cache는 appuser도 읽을 수 있다.
 RUN python -I -m kortravelcommon.build_bytecode --stdlib

@@ -1138,6 +1138,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Provider Key Settings
+         * @description 외부 주소 서비스 API 키의 설정 여부와 출처. 값은 돌려주지 않는다.
+         */
+        get: operations["get_provider_key_settings_v1_admin_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Provider Key Settings
+         * @description 외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
+         *
+         *     암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+         */
+        patch: operations["update_provider_key_settings_v1_admin_settings_patch"];
+        trace?: never;
+    };
     "/v1/admin/source-file-categories": {
         parameters: {
             query?: never;
@@ -4140,7 +4166,7 @@ export interface components {
         };
         /**
          * GeocodeAlternative
-         * @description 지번 조회가 하나로 정하지 못했을 때의 다른 후보.
+         * @description 입력에 맞는 구역이 둘 이상일 때의 다른 후보.
          */
         GeocodeAlternative: {
             /** Bd Mgt Sn */
@@ -4174,7 +4200,7 @@ export interface components {
             national_point_number?: string | null;
             /**
              * Region Match
-             * @description 지번 조회에서 행정구역을 맞춘 방법. ambiguous이면 같은 이름의 법정동이 둘 이상이라 답을 하나로 정할 수 없다. 이때 나머지 후보는 alternatives에 있다.
+             * @description 입력한 행정구역을 맞춘 방법. ambiguous이면 입력에 맞는 구역이 둘 이상이라 답을 하나로 정할 수 없다. 로컬에서 찾은 나머지 후보는 alternatives에 있다. 외부 답(api_vworld, api_juso)은 후보 하나만 오므로 alternatives가 없어도 ambiguous일 수 있다.
              */
             region_match?: ("exact" | "eup_myeon_changed" | "ambiguous") | null;
             /** Rncode Full */
@@ -4289,7 +4315,7 @@ export interface components {
         GeocodeV2Response: {
             /**
              * Ambiguous
-             * @description 지번이나 행정구역 이름만으로 위치를 하나로 정할 수 없으면 true. 첫 후보를 정답으로 쓰지 말고 상위 행정구역을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 confidence는 0.5를 넘지 않는다.
+             * @description 입력한 주소나 행정구역 이름만으로 위치를 하나로 정할 수 없으면 true. 첫 후보를 정답으로 쓰지 말고 상위 행정구역을 더해 다시 묻거나 사용자가 고르게 한다. 후보의 confidence는 0.5를 넘지 않는다. 시도나 시군구가 없는 주소의 외부 답은 후보가 하나여도 true일 수 있다.
              * @default false
              */
             ambiguous: boolean;
@@ -6075,6 +6101,73 @@ export interface components {
             /** Lon */
             lon: number;
         };
+        /** ProviderKeySecretStatus */
+        ProviderKeySecretStatus: {
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 읽을 수 없는 까닭
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
+            /**
+             * Hint
+             * @description 끝 4자. 짧은 키면 없다
+             */
+            hint?: string | null;
+        };
+        /**
+         * ProviderKeySetting
+         * @description 외부 주소 서비스 API 키 하나의 상태. 값은 담지 않는다.
+         */
+        ProviderKeySetting: {
+            /** Env Var */
+            env_var: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Source
+             * @description 지금 쓰는 값의 출처. 관리 화면에서 저장한 값(db)이 환경 변수(env)보다 먼저다
+             * @enum {string}
+             */
+            source: "db" | "env" | "none";
+            status: components["schemas"]["ProviderKeySecretStatus"];
+            /** Updated At */
+            updated_at?: string | null;
+            /** Updated By */
+            updated_by?: string | null;
+        };
+        /** ProviderKeySettings */
+        ProviderKeySettings: {
+            /** Provider Keys */
+            provider_keys: components["schemas"]["ProviderKeySetting"][];
+            /**
+             * Writable
+             * @description false면 암호화 키가 없어 저장할 수 없다
+             */
+            writable: boolean;
+        };
+        /** ProviderKeySettingsUpdate */
+        ProviderKeySettingsUpdate: {
+            /**
+             * Clear Provider Keys
+             * @description 저장한 값을 지울 이름. 지우면 환경 변수 값을 쓴다
+             * @default []
+             */
+            clear_provider_keys: string[];
+            /**
+             * Provider Keys
+             * @description 저장할 값. 빈 값은 그대로 둔다
+             */
+            provider_keys?: {
+                [key: string]: string | null;
+            };
+        };
         /** PublicApiKeyCreateRequest */
         PublicApiKeyCreateRequest: {
             /** Label */
@@ -6963,6 +7056,11 @@ export interface components {
              * @default false
              */
             configured: boolean;
+            /**
+             * Error
+             * @description 저장한 값을 읽을 수 없는 까닭
+             */
+            error?: ("SECRET_KEY_MISSING" | "SECRET_DECRYPT_FAILED") | null;
             /** Hint */
             hint?: string | null;
         };
@@ -11135,6 +11233,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestoreSourceVerificationResult"];
+                };
+            };
+        };
+    };
+    get_provider_key_settings_v1_admin_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeySettings"];
+                };
+            };
+        };
+    };
+    update_provider_key_settings_v1_admin_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderKeySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeySettings"];
+                };
+            };
+            /** @description Legacy validation error envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyErrorEnvelope"];
                 };
             };
         };

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BackDismissRoot } from "@kor-travel/ui/back-dismiss";
 import { connection } from "next/server";
 import { AdminSessionRolesError, canReadLogsAndMetrics, resolveAdminSessionRoles } from "@/lib/roles";
 import "./globals.css";
@@ -49,6 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="ko">
       <body>
+        <BackDismissRoot />
         <Providers>
           <WebVitalsReporter />
           <AppShell logsAndMetrics={showLogsAndMetrics()} identity={identity}>

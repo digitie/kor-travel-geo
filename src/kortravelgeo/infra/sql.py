@@ -1120,6 +1120,15 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys (
     OR (state = 'revoked' AND revoked_at IS NOT NULL)
   )
 );
+
+-- Keep in sync with alembic 0041_provider_keys. Ciphertext only (Fernet tokens start with gAAAAA).
+CREATE TABLE IF NOT EXISTS ops.provider_keys (
+  name        TEXT PRIMARY KEY,
+  ciphertext  TEXT NOT NULL CHECK (ciphertext LIKE 'gAAAAA%'),
+  hint        TEXT CHECK (char_length(hint) = 4),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by  TEXT
+);
 """
 
 SCHEMA_SQL += ";\n".join(QUALITY_DDL) + ";\n"

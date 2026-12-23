@@ -70,10 +70,12 @@ source scripts/agent_env.sh
 scripts/docker_app.sh build-api
 KTG_ENV_FILE=.env.dev KTG_GEOIP_GATE_MODE=off KTG_FORCE_KILL=1 scripts/docker_app.sh up-api
 
-# 3) UI 서버. 원격 브라우저가 붙을 수 있도록 0.0.0.0으로 연다.
+# 3) UI 서버. 배포 이미지와 같은 파일로 띄운다. 원격 브라우저가 붙을 수 있도록 0.0.0.0으로 연다.
 cd kor-travel-geo-ui
 npm run build
-npm run start -- --hostname 0.0.0.0 --port 12505
+cp -a .next/static .next/standalone/.next/static
+ln -sf "$PWD/.env.local" .next/standalone/.env.local
+HOSTNAME=0.0.0.0 PORT=12505 node .next/standalone/server.js
 ```
 
 Admin UI live e2e는 실제 로그인을 수행한다. 비밀번호 평문은 Git에 두지 말고 실행 환경의
@@ -81,9 +83,9 @@ Admin UI live e2e는 실제 로그인을 수행한다. 비밀번호 평문은 Gi
 `KTG_UI_SESSION_SECRET`, `KTG_ADMIN_PROXY_SECRET`은 UI 서버가 읽는 `.env.local`에, 같은
 `KTG_ADMIN_PROXY_SECRET`은 backend `.env`에 설정되어 있어야 한다.
 
-> ⚠️ `KTG_ADMIN_PROXY_SECRET`처럼 Next 서버가 읽는 값은 step 3의 `npm run start` **전에** 같은
+> ⚠️ `KTG_ADMIN_PROXY_SECRET`처럼 Next 서버가 읽는 값은 step 3에서 서버를 띄우기 **전에** 같은
 > PowerShell 세션이나 `.env.local`에 설정해야 한다. 서버를 이미 띄웠다면 중지한 뒤 설정하고
-> `npm run start`를 다시 실행한다(서버 기동 후 설정하면 반영되지 않는다).
+> 다시 띄운다(서버 기동 후 설정하면 반영되지 않는다).
 
 ```bash
 # API가 Next proxy peer를 신뢰하도록 backend env에 설정한다. API와 UI가 같은 dev host에서

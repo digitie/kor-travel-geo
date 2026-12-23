@@ -16,6 +16,7 @@ import {
 } from "@kor-travel/ui/settings";
 import { Eye, EyeOff, RotateCcw, Save } from "lucide-react";
 import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { ProviderKeysSection } from "@/components/admin/ProviderKeysSection";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { RetentionDaysField } from "@kor-travel/ui/storage";
@@ -141,6 +142,7 @@ export function SettingsPanel() {
     <SettingsWorkspace sections={{
       providers: (
         <>
+          <ProviderKeysSection />
           <SettingsSection
             title="VWorld 인증키"
             description="지도 타일에 쓰는 키입니다. 여기서 저장한 값은 서버에 보내지 않고 현재 탭에서만 우선 적용됩니다."
@@ -323,7 +325,8 @@ function PublicApiKeysSection() {
             <span>
               키는 생성 직후 한 번만 표시되며, 새로 만든 키는 이 브라우저의 API 요청 키로 바로 적용됩니다. 폐기한
               키는 즉시 거부되며 되돌릴 수 없습니다. DB에 활성 공개 API 키가 없으면 백엔드 환경변수{" "}
-              <code>KTG_VWORLD_API_KEY</code>가 기본 키로 사용됩니다.
+              <code>KTG_VWORLD_API_KEY</code>가 기본 키로 사용됩니다. 위에서
+              저장한 VWorld 키는 기본 키로 쓰지 않습니다.
             </span>
             <RoleRequirementNote roles={PUBLIC_API_KEY_MANAGER_ROLES} note="키 생성·폐기" />
           </>

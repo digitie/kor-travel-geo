@@ -97,7 +97,9 @@ def roundtrip_settings(source_dsn: str, work_root: Path) -> Settings:
         pg_dsn=source_dsn,
         backup_allowed_dirs=(backups,),
         backup_temp_dir=work_root / "tmp",
-        backup_require_free_space_check=False,
+        # The preflight runs, but must not depend on how full the test machine's disk is.
+        backup_space_min_free_reserve_bytes=0,
+        backup_space_min_free_reserve_ratio=0,
     )
 
 
@@ -113,6 +115,9 @@ async def make_backup(engine: AsyncEngine, settings: Settings) -> str:
     if not artifacts:
         msg = "backup did not produce an available artifact"
         raise AssertionError(msg)
+    # T-328: the numbers the disk preflight decided on stay readable after the job log rolls over.
+    preflight = artifacts[0].manifest["disk_preflight"]
+    assert 0 < preflight["required_dest_bytes"] <= preflight["free_dest_bytes"]
     return artifacts[0].artifact_id
 
 

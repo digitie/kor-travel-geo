@@ -28,7 +28,7 @@ async def download_epost_zip(
     """
 
     if settings.epost_api_key is None:
-        msg = "KTG_EPOST_API_KEY is required for epost download"
+        msg = "an epost API key (admin settings page or KTG_EPOST_API_KEY) is required"
         raise ConfigError(msg)
     root = Path(output_dir)
     await anyio.Path(root).mkdir(parents=True, exist_ok=True)

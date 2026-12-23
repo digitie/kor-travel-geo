@@ -241,20 +241,24 @@ def test_closed_port_is_quiet_failure() -> None:
     assert result.stdout == result.stderr == ""
 
 
-def test_web_build_uses_host_cpu_and_target_native_modules() -> None:
+def test_web_image_ships_only_the_standalone_server() -> None:
     text = (_ROOT / "kor-travel-geo-ui/Dockerfile").read_text()
     node = (
-        "node:26.13.1-trixie-slim@sha256:"
-        "abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5"
+        "node:26.15.1-trixie-slim@sha256:"
+        "a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
     )
-    target, host = text.split("FROM --platform=$BUILDPLATFORM ", 1)
-    assert f"FROM {node} AS target-dependencies" in target
-    assert "npm ci " in target
-    build, runner = host.split(f"FROM {node} AS runner")
-    assert build.startswith(node)
+    build, runner = text.split(f"FROM {node} AS runner")
+    assert build.count(f"FROM --platform=$BUILDPLATFORM {node} AS ") == 2
     assert "npm run build" in build
-    assert "COPY --from=target-dependencies /app/node_modules ./node_modules" in runner
-    assert "USER node" in runner
+    copies = re.findall(r"^COPY --from=\S+ (?:--\S+ )*(\S+) (\S+)$", runner, re.M)
+    assert copies == [
+        ("/app/.next/standalone", "./"),
+        ("/app/public", "./public"),
+        ("/app/.next/static", "./.next/static"),
+    ]
+    assert "\nENV HOSTNAME=0.0.0.0\n" in runner
+    assert '\nUSER node\n' in runner
+    assert runner.rstrip().endswith('CMD ["node", "server.js"]')
 
 
 def test_api_and_dagster_share_slim_base_and_isolate_gdal_compilers() -> None:

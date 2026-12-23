@@ -304,6 +304,7 @@ _RUN_STATUS_MAP: dict[str, OrchestratorRunState] = {
     "STARTING": OrchestratorRunState.RUNNING,
     "STARTED": OrchestratorRunState.RUNNING,
     "CANCELING": OrchestratorRunState.RUNNING,
+    "SUSPENDED": OrchestratorRunState.RUNNING,
 }
 
 _RUN_STATUSES_QUERY = """

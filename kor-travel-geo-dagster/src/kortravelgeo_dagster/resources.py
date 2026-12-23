@@ -280,6 +280,11 @@ def rustfs_resource(_context: InitResourceContext) -> RustfsClient:
             "Set KTG_RUSTFS_ENABLED=true together with KTG_RUSTFS_ACCESS_KEY and "
             "KTG_RUSTFS_SECRET_KEY to enable it."
         )
+    if config.secret_key_error is not None:
+        raise RuntimeError(
+            "Dagster resource 'rustfs' cannot read the stored secret key: "
+            f"{config.secret_key_error}. Check KTG_CREDENTIAL_ENCRYPTION_KEY."
+        )
     if not config.credentials_configured:
         raise RuntimeError(
             "Dagster resource 'rustfs' is not configured: RustFS access key / secret "

@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
+# kor-travel-geo의 공통 정책 검사. 앱 루트에 kor-travel-common.policy.toml로 둔다.
+schema = "kor-travel-common.policy.v1"
+repo = "kor-travel-geo"
+
+[gate]
+workflow = ".github/workflows/ci.yml"
+
+[adoption]
+app = "kor-travel-geo-ui"
+lock = [
+  ["npm", "kor-travel-geo-ui/package-lock.json", "root"],
+  ["requirements", "docker/constraints-shared-python.txt", "docker"],
+]
+palette = [
+  ["kor-travel-geo-ui/app/globals.css", "light", "color-ink-soft", "color-muted", "color-paper"],
+]
+ux = ["kor-travel-geo-ui"]
+
+[[python]]
+root = "."
+constraints = ["docker/constraints-shared-python.txt", "kor-travel-geo-dagster/docker/constraints-dagster.txt"]
+build-tools = true
+python-version = "3.12"
+
+[[frontend]]
+package = "kor-travel-geo-ui/package.json"
+lock = "kor-travel-geo-ui/package-lock.json"
+node-dockerfiles = ["kor-travel-geo-ui/Dockerfile"]
+
+[migrations]
+config = "alembic-lint.toml"
+
+[fragments]
+config = ".github/fragments.toml"
+
+[ledger]
+config = ".github/task-ledger.toml"
+
+[redaction]
+scope = "docs/runbooks"
+
+[alerts]
+config = "prometheus-rules-lint.toml"
+
+[[own]]
+name = "geo 작업 기록 조립"
+run = ["python3", "scripts/assemble_fragments.py", "--check"]
+
+[[own]]
+name = "geo 작업 기록 형식"
+run = ["python3", "scripts/verify_journal.py"]
+
+[[own]]
+name = "geo 작업 기록 PR 규칙"
+run = ["python3", "scripts/check_fragment_policy.py", "{base}"]
+pull-request-only = true

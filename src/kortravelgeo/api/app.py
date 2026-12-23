@@ -67,6 +67,7 @@ from kortravelgeo.infra.metrics import (
     record_db_metrics_refresh_error,
     record_db_metrics_refresh_success,
     refresh_admin_metrics,
+    refresh_backup_metrics,
     refresh_db_pool_metrics,
     refresh_ops_pool_metrics,
     refresh_pg_stat_statement_metrics,
@@ -120,7 +121,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if ops_telemetry is not None:
         await ops_telemetry.start()
     # 호출 로그 싱크를 건 뒤에 만들어야 외부 호출이 기록된다.
-    client.prepare_external()
+    client.prepare()
     # Executor-aware Dagster reconciler (T-290k §2h/§3) — owns the dagster half of startup
     # recovery (queue.recover_startup now does in-process only) plus a periodic convergence
     # tick, using the REAL GraphQL run-status probe + terminateRun cancel seam.
@@ -835,9 +836,17 @@ async def _refresh_db_metrics_once(
         )
         refresh_pg_stat_statement_metrics(rows)
 
+    async def backup() -> None:
+        refresh_backup_metrics(
+            latest_available_at=await client.latest_available_backup_at(),
+            schedule_enabled=settings.backup_schedule_enabled,
+            interval_hours=settings.backup_schedule_interval_hours,
+        )
+
     sources: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
         ("cache_load_jobs", cache_load_jobs),
         ("source_registry", source_registry),
+        ("backup", backup),
         ("pg_stat_statements", pg_stat_statements),
     )
     for source, refresh in sources:

@@ -2,7 +2,7 @@
  * Shared cap for live SSE (`EventSource`) subscriptions rendered per table/list row.
  *
  * An `EventSource` pins one of the browser's **6 concurrent HTTP/1.1 connections per
- * origin** for its entire lifetime (prod serves the UI via `next start`, which is
+ * origin** for its entire lifetime (prod serves the UI via the standalone Next server, which is
  * HTTP/1.1 — see `kor-travel-geo-ui/Dockerfile`). Subscribing one stream per row therefore
  * starves every other same-origin request — navigation, react-query, even logout — as soon
  * as enough rows are live. Issue #512 hit exactly that on `/admin/source-files` (9 resumable
