@@ -68,6 +68,8 @@ from .dto.admin import (
     OpsArtifact,
     OpsAuditOutcome,
     PgStatStatementSnapshot,
+    ProviderKeySettings,
+    ProviderKeySettingsUpdate,
     PublicApiKeyCreateResponse,
     PublicApiKeySummary,
     RestoreCreateRequest,
@@ -154,6 +156,7 @@ from .infra.geocode_repo import GeocodeRepository
 from .infra.geometry_repo import GeometryRepository
 from .infra.hotswap import inspect_restore_hot_swap_plan, validate_maintenance_database
 from .infra.pobox_repo import PoboxRepository
+from .infra.provider_keys import ProviderKeyStore, normalize_update
 from .infra.public_api_keys import PublicApiKeyRepository
 from .infra.result_cache import CacheService, MemoryResultCache
 from .infra.reverse_repo import ReverseRepository
@@ -286,6 +289,7 @@ class AsyncAddressClient:
         self.closed = True
         self._dataset_ref_cache = DatasetRefCache()
         self._memory_result_cache = MemoryResultCache(self.settings.cache_memory_max_bytes)
+        self._provider_keys = ProviderKeyStore(self.settings)
         self._external = ExternalGeocodeClient(self.settings)
         self._former_sido_lookup = FormerSidoLookup(self.settings, self._external)
 
@@ -483,6 +487,7 @@ class AsyncAddressClient:
                     parts, outbound = ask_vworld
                     areas = await GeocodeRepository(self._engine()).count_named_areas(parts)
                     if areas != "none":
+                        await self._refresh_provider_keys()
                         external = await self._former_sido_lookup.lookup(
                             GeocodeInput(
                                 address=address, type="road" if parts.is_road else "parcel"
@@ -780,6 +785,7 @@ class AsyncAddressClient:
 
     async def _ask_external(self, inp: GeocodeInput) -> GeocodeResponse | None:
         """``fallback='api'``. 실제로 있는 행정구역의 온전한 주소만 외부에 묻는다."""
+        await self._refresh_provider_keys()
         self._external.require_provider()
         try:
             parts = parse_address(inp.address)
@@ -1183,6 +1189,44 @@ class AsyncAddressClient:
             enabled=self.settings.cache_enabled,
             exact=exact,
         )
+
+    # --- 외부 주소 서비스 API 키 ---------------------------------------------
+
+    async def _refresh_provider_keys(self) -> None:
+        """외부에 묻기 직전에 부른다. 관리 화면에서 바꾼 키를 정해진 시간 안에 쓰게 한다."""
+        await self._provider_keys.refresh(self._engine())
+        self._use_provider_keys()
+
+    def _use_provider_keys(self) -> None:
+        before = self._external.settings.vworld_api_key
+        self._external.settings = self._provider_keys.effective
+        self._external.withheld = self._provider_keys.withheld
+        if self._external.settings.vworld_api_key != before:
+            self._former_sido_lookup.reset()
+
+    async def epost_settings(self) -> Settings:
+        """우체국 파일을 내려받을 때 쓸 설정. 관리 화면에서 저장한 키가 먼저다."""
+        await self._refresh_provider_keys()
+        return self._provider_keys.require("epost_api_key")
+
+    async def provider_key_settings(self) -> ProviderKeySettings:
+        result = await self._provider_keys.describe(self._engine())
+        self._use_provider_keys()
+        return result
+
+    async def update_provider_keys(
+        self,
+        req: ProviderKeySettingsUpdate,
+        *,
+        actor: str | None,
+        audit: Mapping[str, Any],
+    ) -> ProviderKeySettings:
+        writes, clear = normalize_update(req.provider_keys, req.clear_provider_keys)
+        result = await self._provider_keys.update(
+            self._engine(), writes=writes, clear=clear, actor=actor, audit=audit
+        )
+        self._use_provider_keys()
+        return result
 
     async def list_public_api_keys(self, *, limit: int = 100) -> list[PublicApiKeySummary]:
         return await PublicApiKeyRepository(self._engine()).list_keys(limit=limit)

@@ -30,6 +30,7 @@ from kortravelgeo.dto.geocode import GeocodeExtension, GeocodeInput, GeocodeResp
 from kortravelgeo.exceptions import ConfigError, ExternalApiError
 from kortravelgeo.infra.metrics import record_external_api_call
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
+from kortravelgeo.infra.provider_keys import unreadable_provider_keys_error
 from kortravelgeo.settings import Settings
 
 # 시도 3회. 재시도 사이 대기는 Common `backoff_seconds`(0.2초부터 두 배, 상한 2초, equal jitter).
@@ -67,15 +68,18 @@ class ExternalGeocodeClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.settings = settings
+        #: 저장한 값을 읽지 못해 비워 둔 키 이름(``provider_keys.ProviderKeyStore.withheld``).
+        self.withheld: frozenset[str] = frozenset()
         self._http_client = http_client
         self._http_clients: dict[str, httpx.AsyncClient] = {}
 
     def prepare(self) -> None:
-        """키가 있는 공급자의 HTTP client를 미리 만든다. 호출 로그 싱크를 건 뒤에 부른다."""
-        if self.settings.vworld_api_key is not None:
-            self._http(_provider_from_url(self.settings.vworld_url))
-        if self.settings.juso_api_key is not None:
-            self._http(_provider_from_url(self.settings.juso_search_url))
+        """공급자의 HTTP client를 미리 만든다. 호출 로그 싱크를 건 뒤에 부른다.
+
+        키는 나중에 관리 화면에서 넣을 수도 있으므로 지금 키가 있는지는 보지 않는다.
+        """
+        self._http(_provider_from_url(self.settings.vworld_url))
+        self._http(_provider_from_url(self.settings.juso_search_url))
 
     async def aclose(self) -> None:
         clients = list(self._http_clients.values())
@@ -95,12 +99,14 @@ class ExternalGeocodeClient:
     def require_provider(self) -> None:
         """공급자 키가 하나도 없으면 ``ConfigError``다."""
         if self.settings.vworld_api_key is None and self.settings.juso_api_key is None:
+            if self.withheld - {"epost_api_key"}:
+                raise unreadable_provider_keys_error()
             msg = "external API fallback is enabled but no provider API key is configured"
             raise ConfigError(
                 msg,
                 hint=(
-                    "Set KTG_VWORLD_API_KEY or KTG_JUSO_API_KEY "
-                    "for fallback='api'. NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
+                    "Save a VWorld or Juso key in the admin settings page, or set "
+                    "KTG_VWORLD_API_KEY or KTG_JUSO_API_KEY, for fallback='api'. NEXT_PUBLIC_VWORLD_API_KEY is only for the UI map."
                 ),
             )
 
@@ -155,11 +161,14 @@ class ExternalGeocodeClient:
     async def _juso_coord_geocode(
         self, inp: GeocodeInput, parts: AddrParts, address: str
     ) -> GeocodeResponse | None:
-        assert self.settings.juso_api_key is not None
+        # 검색과 좌표 조회 사이에 키가 바뀌어도 한 조회는 같은 키를 쓴다.
+        search_key = self.settings.juso_api_key
+        assert search_key is not None
+        coord_key = self.settings.juso_coord_api_key or search_key
         search_payload = await self._get_json(
             self.settings.juso_search_url,
             params={
-                "confmKey": self.settings.juso_api_key.get_secret_value(),
+                "confmKey": search_key.get_secret_value(),
                 "currentPage": 1,
                 "countPerPage": 1,
                 "keyword": address,
@@ -182,7 +191,6 @@ class ExternalGeocodeClient:
             return None
         if codes.legal_dong_code is None or codes.road_name_address_code is None:
             return None
-        coord_key = self.settings.juso_coord_api_key or self.settings.juso_api_key
         road_address = codes.road_name_address_code
         coord_payload = await self._get_json(
             self.settings.juso_coord_url,

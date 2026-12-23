@@ -93,6 +93,8 @@ from kortravelgeo.dto.admin import (
     NormalizeResponse,
     OpsArtifact,
     PgStatStatementSnapshot,
+    ProviderKeySettings,
+    ProviderKeySettingsUpdate,
     PublicApiKeyCreateRequest,
     PublicApiKeyCreateResponse,
     PublicApiKeySummary,
@@ -389,6 +391,39 @@ async def record_admin_auth_event(
 
 
 @router.get(
+    "/settings",
+    response_model=ProviderKeySettings,
+    response_model_exclude_none=True,
+)
+async def get_provider_key_settings(
+    _ctx: RequestContext = _PUBLIC_API_KEY_VIEWER,
+    client: AsyncAddressClient = Depends(get_client),
+) -> ProviderKeySettings:
+    """외부 주소 서비스 API 키의 설정 여부와 출처. 값은 돌려주지 않는다."""
+    return await client.provider_key_settings()
+
+
+@router.patch(
+    "/settings",
+    response_model=ProviderKeySettings,
+    response_model_exclude_none=True,
+)
+async def update_provider_key_settings(
+    req: ProviderKeySettingsUpdate,
+    request: Request,
+    ctx: RequestContext = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN)),
+    client: AsyncAddressClient = Depends(get_client),
+) -> ProviderKeySettings:
+    """외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
+
+    암호화 키가 없으면 저장은 503 ``SECRET_KEY_MISSING``이다. 지우기는 된다.
+    """
+    return await client.update_provider_keys(
+        req, actor=ctx.actor, audit=_audit_request(request)
+    )
+
+
+@router.get(
     "/public-api-keys",
     response_model=list[PublicApiKeySummary],
     response_model_exclude_none=True,
@@ -571,7 +606,7 @@ async def fetch_epost_source(
 ) -> EpostServerFetchResponse:
     """Manual epost server-fetch → RustFS register → postal load launch (T-207)."""
     engine = client._engine()
-    settings = get_settings()
+    settings = await client.epost_settings()
     result = await run_epost_server_fetch(
         engine=engine,
         settings=settings,

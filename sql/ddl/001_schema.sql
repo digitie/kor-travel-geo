@@ -1012,6 +1012,15 @@ CREATE TABLE IF NOT EXISTS ops.public_api_keys (
   )
 );
 
+-- Keep in sync with alembic 0041_provider_keys. Ciphertext only (Fernet tokens start with gAAAAA).
+CREATE TABLE IF NOT EXISTS ops.provider_keys (
+  name        TEXT PRIMARY KEY,
+  ciphertext  TEXT NOT NULL CHECK (ciphertext LIKE 'gAAAAA%'),
+  hint        TEXT CHECK (char_length(hint) = 4),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by  TEXT
+);
+
 -- 공용 운영 콘솔 원장·저장 표(T-329: ops.ops_event·ops_event_watermark·ops_event_pending·
 -- ops_event_txmark·ops_event_seq·emit_event·ops_live_ticket_claim·ops_bridge_state·ops_bridge_run·
 -- ops_action·ops_log·ops_request_log·ops_call_log)는 kor-travel-common 생성기 출력이다. 여기에

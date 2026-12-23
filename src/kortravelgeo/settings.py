@@ -116,6 +116,10 @@ class Settings(BaseSettings):
         "http://openapi.epost.go.kr/postal/downloadAreaCodeService/"
         "downloadAreaCodeService/getAreaCodeInfo"
     )
+    #: 관리 화면에서 저장한 외부 API 키의 암호화 키(쉼표로 구분한 Fernet key, 첫 키로 암호화). 없으면
+    #: 저장만 막는다. 형식은 ``infra/provider_keys.py``가 검사한다. 여기서 검사하면 검증 오류에 원래
+    #: 값이 찍힌다.
+    credential_encryption_key: SecretStr | None = None
 
     cache_enabled: bool = True
     cache_ttl_days: int = Field(default=30, ge=1)

@@ -16,7 +16,8 @@ from xml.etree import ElementTree
 
 import anyio
 import httpx
-from kortravelcommon.settings import SecretStatus
+from kortravelcommon.secrets import SecretCipher
+from kortravelcommon.settings import SecretStatus, SecretStatusError
 
 from kortravelgeo.dto.admin import (
     RustfsConnectionCheck,
@@ -25,6 +26,12 @@ from kortravelgeo.dto.admin import (
     RustfsStorageConfigPatch,
 )
 from kortravelgeo.exceptions import InvalidInputError, NotFoundError
+from kortravelgeo.infra.credentials import (
+    credential_cipher,
+    key_missing_error,
+    open_secret,
+    unreadable_error,
+)
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.settings import Settings
 
@@ -55,6 +62,8 @@ class EffectiveRustfsConfig:
     retention_days: int
     access_key: str | None
     secret_key: str | None
+    #: 저장한 비밀 키를 읽지 못한 까닭. 이때 ``secret_key``는 비어 있다.
+    secret_key_error: SecretStatusError | None = None
 
     @property
     def credentials_configured(self) -> bool:
@@ -551,8 +560,21 @@ class RustfsClient:
         return "/" + "/".join(parts)
 
 
+#: 설정 파일에서 비밀 키의 암호문이 있는 자리.
+_SEALED_SECRET_KEY = "secret_key_ciphertext"
+
+
 def load_rustfs_config(settings: Settings) -> EffectiveRustfsConfig:
+    """저장한 설정이 먼저고 없으면 환경 변수다. 저장한 비밀 키를 읽지 못하면 대신하지 않고 비운다."""
     file_config = _read_config_file(settings.rustfs_config_path)
+    sealed = _secret_value(file_config.get(_SEALED_SECRET_KEY))
+    error: SecretStatusError | None = None
+    if sealed is not None:
+        secret_key, error = open_secret(credential_cipher(settings), sealed)
+    else:
+        secret_key = _secret_value(file_config.get("secret_key")) or _settings_secret(
+            settings.rustfs_secret_key
+        )
     return EffectiveRustfsConfig(
         enabled=bool(file_config.get("enabled", settings.rustfs_enabled)),
         endpoint_url=str(file_config.get("endpoint_url", settings.rustfs_endpoint_url)).rstrip("/"),
@@ -568,8 +590,8 @@ def load_rustfs_config(settings: Settings) -> EffectiveRustfsConfig:
         ),
         access_key=_secret_value(file_config.get("access_key"))
         or _settings_secret(settings.rustfs_access_key),
-        secret_key=_secret_value(file_config.get("secret_key"))
-        or _settings_secret(settings.rustfs_secret_key),
+        secret_key=secret_key,
+        secret_key_error=error,
     )
 
 
@@ -583,20 +605,50 @@ def describe_rustfs_config(config: EffectiveRustfsConfig) -> RustfsStorageConfig
         force_path_style=config.force_path_style,
         retention_days=config.retention_days,
         access_key=_secret_status(config.access_key),
-        secret_key=_secret_status(config.secret_key),
+        secret_key=_secret_status(config.secret_key, config.secret_key_error),
     )
 
 
 def save_rustfs_config(settings: Settings, patch: RustfsStorageConfigPatch) -> RustfsStorageConfig:
-    current = _read_config_file(settings.rustfs_config_path)
-    payload = dict(current)
+    """바꾼 항목만 저장한다. 비밀 키는 암호문으로만 쓰며, 암호화 키가 없으면 503이다."""
+    payload = _read_config_file(settings.rustfs_config_path)
+    cipher = credential_cipher(settings)
+    if patch.secret_key is not None and cipher is None:
+        raise key_missing_error()
     updates = patch.model_dump(exclude_none=True)
     for key, value in updates.items():
         if key in {"endpoint_url", "prefix"} and isinstance(value, str):
             value = value.rstrip("/") if key == "endpoint_url" else normalize_object_prefix(value)
         payload[key] = value
+    if patch.secret_key is not None:
+        payload.pop(_SEALED_SECRET_KEY, None)
+    if cipher is not None:
+        _seal_secret_key(payload, cipher)
     _write_config_file(settings.rustfs_config_path, payload)
     return describe_rustfs_config(load_rustfs_config(settings))
+
+
+def _seal_secret_key(payload: dict[str, object], cipher: SecretCipher) -> None:
+    plain = _secret_value(payload.pop("secret_key", None))
+    if plain is not None and _SEALED_SECRET_KEY not in payload:
+        payload[_SEALED_SECRET_KEY] = cipher.encrypt(plain)
+
+
+def rotated_rustfs_config(
+    settings: Settings, cipher: SecretCipher
+) -> tuple[dict[str, object], int]:
+    """비밀 키를 첫 번째 암호화 키로 다시 암호화한 파일 내용과 바꾼 개수. 파일은 쓰지 않는다."""
+    payload = _read_config_file(settings.rustfs_config_path)
+    _seal_secret_key(payload, cipher)
+    sealed = _secret_value(payload.get(_SEALED_SECRET_KEY))
+    if sealed is None:
+        return payload, 0
+    payload[_SEALED_SECRET_KEY] = cipher.rotate(sealed)
+    return payload, 1
+
+
+def write_rustfs_config(settings: Settings, payload: dict[str, object]) -> None:
+    _write_config_file(settings.rustfs_config_path, payload)
 
 
 def require_enabled_rustfs(settings: Settings) -> EffectiveRustfsConfig:
@@ -604,6 +656,8 @@ def require_enabled_rustfs(settings: Settings) -> EffectiveRustfsConfig:
     if not config.enabled:
         msg = "RustFS 저장소가 비활성화되어 있습니다"
         raise InvalidInputError(msg)
+    if config.secret_key_error is not None:
+        raise unreadable_error("RustFS 비밀 키")
     if not config.credentials_configured:
         msg = "RustFS access key와 secret key가 설정되어 있지 않습니다"
         raise InvalidInputError(msg)
@@ -770,7 +824,11 @@ def _strip_etag(value: str | None) -> str | None:
     return stripped or None
 
 
-def _secret_status(value: str | None) -> RustfsSecretStatus:
+def _secret_status(
+    value: str | None, error: SecretStatusError | None = None
+) -> RustfsSecretStatus:
+    if error is not None:
+        return RustfsSecretStatus(**SecretStatus.unreadable(error).to_dict())
     # 공통 설정 계약(kortravelcommon.settings): 12자 미만이면 힌트를 만들지 않는다.
     return RustfsSecretStatus(**SecretStatus.from_value(value).to_dict())
 
@@ -810,12 +868,16 @@ def _read_config_file(path: Path) -> dict[str, object]:
 
 def _write_config_file(path: Path, payload: dict[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    # 쓰다 멈춰도 저장한 비밀 키를 잃지 않게 새 파일로 쓴 뒤 바꿔 넣는다.
+    partial = path.with_name(f"{path.name}.partial")
+    partial.touch(mode=0o600)
+    with suppress(PermissionError):
+        partial.chmod(0o600)
+    partial.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    with suppress(PermissionError):
-        path.chmod(0o600)
+    partial.replace(path)
 
 
 def _rustfs_error_message(response: httpx.Response) -> str:
