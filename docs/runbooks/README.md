@@ -27,6 +27,7 @@ branch)은 표로 분기한다.
 | [backup-schedule.md](./backup-schedule.md) | 정기 백업의 주기와 보관을 정하는 방법, 배포 전후에 Dagster 일정이 그대로인지 확인하는 방법, `GeoBackupStale` 경보가 울릴 때 볼 것 |
 | [stored-credentials.md](./stored-credentials.md) | 관리 화면에서 저장하는 외부 API 키와 RustFS 비밀 키의 우선순위, 암호화 키 만들기·보관·교체, 읽을 수 없을 때와 되돌리는 방법 |
 | [restore-drill-runbook.md](./restore-drill-runbook.md) | 복원 드릴 (T-242). `ktgctl backup restore-drill`로 운영 serving DB를 건드리지 않고 백업이 실제 복원 가능한지 throwaway DB(`<base>_restoretest_<ts>`, `new_database` 모드)에서 증명 — reconcile(T-233) + smoke test + PASS/FAIL artifact, FAIL이면 비0 exit |
+| [restore-rehearsal-plan.md](./restore-rehearsal-plan.md) | 운영 백업을 개발 장비의 임시 DB에 복원하는 시험 계획(T-338). 필요한 디스크와 시간, 멈추는 조건, 합격 기준, 정리. 실행은 소유자가 정한다 |
 
 > **환경·도구·문서화의 1차 reference는 별도다** — 본 runbook은 그걸 운영 절차로
 > 엮는다.

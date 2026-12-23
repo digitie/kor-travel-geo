@@ -68,6 +68,9 @@
     `$BUILDPLATFORM`에서 하고 대상 arch에는 런타임 `node_modules`만(transport frontend 선례), `experimental.cpus` 유지.
   - 완료 조건: common T-510 V-1~V-6 통과 + 전후 이미지 크기·amd64/arm64 빌드 시간 evidence(G-5). Dockerfile 변경은 착수 PR에서 한다.
 
+- [ ] **T-338** — 운영 백업 복원 시험 (규모 S, 소유자가 실행을 정할 때까지 대기). 운영 백업 하나를 개발 장비의 임시 DB에 복원해 백업만으로
+  되살릴 수 있는지 확인한다. 방법, 필요한 디스크와 시간, 멈추는 조건, 정리는 [복원 시험 계획](runbooks/restore-rehearsal-plan.md)에 있다.
+
 T-178a~T-178f Claude Code 리뷰 후속과 T-177 파일 기반 full-load e2e 재검증은 모두 닫혔다.
 T-177은 T-073 shell script에 맞추지 않고, opt-in pytest 통합/e2e가 실제 파일을 읽어 scratch
 PostgreSQL DB를 구축하는 방향으로 완료했다. 상세 계획과 Task 분해는
