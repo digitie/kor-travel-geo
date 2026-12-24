@@ -60,7 +60,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     ["source_file_manager", true],
     ["rebuild_operator", true],
     ["destructive_admin", true]
-  ] as const)("관리 홈의 모니터링 그룹과 로그·지표 권한 — %s", (role, allowed) => {
+  ] as const)("홈 화면의 모니터링 그룹과 로그·지표 권한 — %s", (role, allowed) => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -74,6 +74,27 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(paths).toEqual(allowed ? ["/admin/ops/calls", "/admin/ops/logs", "/admin/tables"] : ["/admin/tables"]);
     expect(screen.queryAllByRole("link", { name: /자원·실시간 지표/ })).toHaveLength(allowed ? 1 : 0);
     expect(screen.getByRole("link", { name: /적재 작업 로그/ })).toHaveAttribute("href", "/admin/ops/x/load-logs");
+  });
+
+  it("첫 메뉴는 집 모양 홈이고, 모든 메뉴에 아이콘이 있으며 홈 화면의 바로가기와 같은 아이콘을 쓴다", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+    pathname.current = "/admin";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AdminRuntimeProvider value={{ sessionRoles: ["destructive_admin"], opsLiveUrl: "" }}>
+          <AppShell sessionRoles={["destructive_admin"]}><AdminHome /></AppShell>
+        </AdminRuntimeProvider>
+      </QueryClientProvider>
+    );
+    const icon = (link: HTMLElement) => link.querySelector("svg")?.getAttribute("class")?.match(/lucide-[a-z0-9-]+/)?.[0];
+    const menu = within(screen.getByRole("navigation", { name: "주요 메뉴" })).getAllByRole("link");
+    expect(menu[0]).toHaveAccessibleName("홈");
+    expect(icon(menu[0])).toBe("lucide-house");
+    const icons = new Map(menu.map(link => [link.getAttribute("href"), icon(link)]));
+    expect([...icons].filter(([, name]) => !name)).toEqual([]);
+    const shortcuts = within(screen.getByRole("main")).getAllByRole("link").filter(link => icons.has(link.getAttribute("href")));
+    expect(shortcuts.length).toBeGreaterThan(10);
+    for (const link of shortcuts) expect(icon(link)).toBe(icons.get(link.getAttribute("href")));
   });
 
   it("로그 페이지에서는 운영 개요 대신 로그 메뉴 하나만 선택한다", () => {
@@ -280,7 +301,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
     renderShell();
     expect(screen.getByRole("button", { name: "좌측 메뉴 펼치기" })).toBeInTheDocument();
-    const brand = screen.getByRole("link", { name: `GA — ${GEO_ADMIN_AREA} 관리 홈` });
+    const brand = screen.getByRole("link", { name: `GA — ${GEO_ADMIN_AREA} 홈` });
     expect(brand).toHaveTextContent("GA");
     expect(brand).toHaveAttribute("data-slot", "admin-brand-link");
     expect(brand).toHaveAttribute("href", ADMIN_PAGES.home.path);
@@ -297,7 +318,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     expect(document.querySelector('[data-slot="admin-shell-description"]')).toHaveTextContent(
       ADMIN_PAGES.backups.description ?? ""
     );
-    expect(screen.getByRole("link", { name: "Geocoder Admin UI 관리 홈" })).toHaveTextContent(
+    expect(screen.getByRole("link", { name: "Geocoder Admin UI 홈" })).toHaveTextContent(
       "Geocoder Admin UI"
     );
   });
@@ -317,6 +338,6 @@ describe("AppShell — Common AdminShell 연결", () => {
 
   it("브랜드 링크는 현재 페이지 표시(aria-current)를 메뉴와 겹쳐 달지 않는다", () => {
     renderShell(ADMIN_PAGES.home.path);
-    expect(screen.getByRole("link", { name: `${GEO_ADMIN_AREA} 관리 홈` })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: `${GEO_ADMIN_AREA} 홈` })).not.toHaveAttribute("aria-current");
   });
 });

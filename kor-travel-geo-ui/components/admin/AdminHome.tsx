@@ -2,28 +2,10 @@
 
 import { useAdminRuntime } from "@/lib/admin-runtime";
 
-import {
-  Activity,
-  Archive,
-  ArrowRightLeft,
-  ArrowRight,
-  BarChart3,
-  BellRing,
-  CalendarClock,
-  Database,
-  Files,
-  FolderUp,
-  Hourglass,
-  Cpu,
-  ListChecks,
-  Logs,
-  ScrollText,
-  Settings,
-  ShieldCheck,
-  Workflow
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
+import { adminPageIcon } from "@/components/layout/admin-menu";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,8 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
   ADMIN_NAV_GROUPS,
   ADMIN_PAGES,
-  canOpenPage,
-  type AdminPageKey
+  canOpenPage
 } from "@/lib/admin-pages";
 import {
   requestJson,
@@ -44,34 +25,8 @@ import { formatTimestamp } from "@/lib/format";
 import { servingRelationIssues, type ReadinessResponse } from "@/lib/readiness";
 import { shortHash } from "@/lib/source-files";
 
-const pageIcons: Record<AdminPageKey, typeof Archive> = {
-  home: ShieldCheck,
-  sourceFiles: FolderUp,
-  files: Files,
-  consistency: ListChecks,
-  backups: Archive,
-  opsOverview: Activity,
-  opsDagster: Workflow,
-  opsFailures: BellRing,
-  opsSchedules: CalendarClock,
-  opsCollections: CalendarClock,
-  opsDatasets: Hourglass,
-  opsResources: Cpu,
-  opsCalls: ArrowRightLeft,
-  opsLogs: Logs,
-  opsHistory: ScrollText,
-  opsLoadLogs: ScrollText,
-  tables: Database,
-  cache: BarChart3,
-  settings: Settings,
-  apiCheck: Activity,
-  audit: ScrollText,
-  credentials: Settings,
-  load: FolderUp
-};
-
 /**
- * 관리 홈 — 운영 상태 3종 요약과 기능 그룹 안내.
+ * 홈 — 운영 상태 3종 요약과 기능 그룹 안내.
  * 상태 조회는 read-only GET 4건(릴리스 카드가 `/v1/readyz`도 함께 본다)뿐이며 실패 시
  * 카드에 "확인 불가"만 표시한다.
  */
@@ -88,14 +43,13 @@ export function AdminHome() {
           <ul className="m-0 grid grid-cols-1 list-none gap-1 p-0 md:grid-cols-2">
             {group.keys.map((key) => {
               const page = ADMIN_PAGES[key];
-              const Icon = pageIcons[key];
               return (
                 <li key={key}>
                   <DocumentNavLink
                     href={page.path}
                     className="group relative flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm font-medium text-text-secondary transition-[color,background-color,border-color] duration-fast ease-out hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:bg-surface-muted"
                   >
-                    <Icon aria-hidden="true" className="size-4 shrink-0 text-brand" />
+                    <span className="shrink-0 text-brand">{adminPageIcon(key)}</span>
                     <span className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
                       <span className="text-sm font-medium text-text-primary">
                         {page.navLabel ?? page.title}

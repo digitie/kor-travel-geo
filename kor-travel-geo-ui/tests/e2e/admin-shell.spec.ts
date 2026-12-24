@@ -272,7 +272,7 @@ test("모바일 메뉴를 닫는 즉시 데스크톱으로 전환해도 메뉴�
   await expect(page.locator('[data-slot="admin-shell-drawer-overlay"]')).toHaveCount(0);
   await expect(page.getByRole("main")).toBeVisible();
   await page.getByRole("button", { name: "좌측 메뉴 접기" }).click();
-  await expect(page.getByRole("link", { name: "GA — Geocoder Admin UI 관리 홈", exact: true })).toHaveText("GA");
+  await expect(page.getByRole("link", { name: "GA — Geocoder Admin UI 홈", exact: true })).toHaveText("GA");
 });
 
 test("좁은 화면에서 홈 링크와 운영 개요 카드가 화면 안에 들어온다", async ({ page }) => {
