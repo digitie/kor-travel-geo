@@ -71,7 +71,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
         )
         conn.exec_driver_sql(
             "INSERT INTO ops.ops_action VALUES "
-            "(7, ?, ?, 'failure.ack', 'done', 'accepted', 'other', 'hidden-id', "
+            "(7, ?, ?, 'failure.ack', 'done', 'accepted', 'operator', 'hidden-id', "
             "'hidden-params', 'hidden-reason', 'hidden-effect')",
             (str(at), _RID),
         )
@@ -251,6 +251,26 @@ def test_timeline_and_repeated_request(api: tuple[TestClient, Connection]) -> No
     assert len({r["log_id"] for r in rows}) == 2
     empty = client.get(f"/v1/ops/timeline/{uuid4()}", headers=_OPERATOR).json()["data"]
     assert empty["http"] is None and not empty["items"]
+
+
+def test_only_admins_read_other_accounts_actions(api: tuple[TestClient, Connection]) -> None:
+    client, conn = api
+    admin = {"X-KTG-Actor": "admin", "X-KTG-Roles": "admin"}
+    operator = {"X-KTG-Actor": "operator", "X-KTG-Roles": "operator"}
+
+    def seen(headers: dict[str, str]) -> tuple[int, int, int]:
+        logs = client.get(_LOGS, headers=headers).json()["data"]
+        audit = client.get(f"{_LOGS}?source=audit", headers=headers).json()["data"]["items"]
+        timeline = client.get(_TIMELINE, headers=headers).json()["data"]["items"]
+        actions = [i for i in timeline if i["kind"] == "action"]
+        return logs["counts"]["audit"], len(audit), len(actions)
+
+    assert seen(operator) == seen(admin) == (1, 1, 1)
+    conn.exec_driver_sql("UPDATE ops.ops_action SET actor = 'admin'")
+    assert seen(operator) == (0, 0, 0)
+    assert seen(admin) == (1, 1, 1)
+    found = client.get(_LOGS, params={"q": "failure.ack"}, headers=operator).json()
+    assert found["data"]["items"] == []
 
 
 def test_action_keys_in_error_messages_cannot_be_searched(

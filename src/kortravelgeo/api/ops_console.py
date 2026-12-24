@@ -495,6 +495,7 @@ GEO_ACTIONS = {**_DAGSTER, **_FAILURES}
 #: geo가 실제로 내는 원장·휘발 topic(capabilities와 구독 허용 목록이 같다 — 내지 않는 topic을
 #: 광고하지 않는다). 생산자가 붙을 때마다 여기에 더한다: `log.tail`(OpsLogHandler),
 #: `dagster.run`·`dagster.step`·`dagster.run_log`·`failure.signature`(Dagster 브리지).
+#: `action`은 넣지 않는다 — 공용 채널은 계정으로 거르지 않아 다른 계정의 동작까지 보낸다(ADR-076).
 GEO_TOPIC_NAMES: tuple[str, ...] = (
     "dagster.run",
     "dagster.run_log",
@@ -542,10 +543,19 @@ def ops_scopes(roles: frozenset[str]) -> frozenset[str]:
     return frozenset(scopes)
 
 
+@dataclass(frozen=True)
 class GeoActionAccess(ActionAccess):
+    #: 다른 계정의 동작 기록까지 보는가 — 관리자만(ADR-076). 나머지는 자기 기록만 본다.
+    all_actors: bool = False
+
     @property
     def logs(self) -> bool:
         return can_read_audit(self.scopes)
+
+    @property
+    def audit_actor(self) -> str | None:
+        """동작 기록을 이 계정으로 좁힌다. ``None``이면 좁히지 않는다."""
+        return None if self.all_actors else self.actor
 
 
 def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
@@ -555,7 +565,12 @@ def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
         actions.update(_FAILURES)
     if ROLE_DESTRUCTIVE_ADMIN in roles:
         actions.update(_DAGSTER)
-    return GeoActionAccess(actor=actor, scopes=ops_scopes(roles), actions=frozenset(actions))
+    return GeoActionAccess(
+        actor=actor,
+        scopes=ops_scopes(roles),
+        actions=frozenset(actions),
+        all_actors=ROLE_DESTRUCTIVE_ADMIN in roles,
+    )
 
 
 def ops_subject(settings: Settings, actor: str) -> str:

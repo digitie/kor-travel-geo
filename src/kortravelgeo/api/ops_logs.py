@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from kortravelcommon.ops.log_query import LogQuery, LogQueryEngine, LogSearchLimitError
 
 from kortravelgeo.api.log_redaction import redact_geo_log
 from kortravelgeo.api.ops_models import GeoLogListData, GeoTimelineData
+
+if TYPE_CHECKING:
+    from kortravelcommon.ops.cursor import CursorCodec
+    from kortravelcommon.ops.log_models import OpsConsoleLogs, OpsConsoleTimeline
+    from sqlalchemy.ext.asyncio import AsyncEngine
 
 __all__ = [
     "CALL_FAILED_SQL",
@@ -44,6 +51,8 @@ _REQUEST_MESSAGE = f"""method || ' ' || {REQUEST_ROUTE_SQL} || ' ' || CAST(statu
     || ' (' || CAST(duration_ms AS text) || 'ms)'"""
 _ACTION_LEVEL = """CASE WHEN result IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"""
 _ACTION_MESSAGE = """action || ' → ' || coalesce(result, state)"""
+# 동작 기록은 관리자가 아니면 자기 것만 본다(ADR-076). 값이 NULL이면 거르지 않는다.
+_ACTION_ACTOR = "(CAST(:audit_actor AS text) IS NULL OR actor = CAST(:audit_actor AS text))"
 _STRUCTURED = f"""
 SELECT 'request:' || request_log_id AS log_id, at, 'request' AS source,
        {_REQUEST_LEVEL} AS level, 'http' AS logger, error_code AS event,
@@ -52,7 +61,7 @@ FROM ops.ops_request_log
 UNION ALL
 SELECT 'audit:' || CAST(id AS text), created_at, 'audit', {_ACTION_LEVEL},
        'ops.action', action, {_ACTION_MESSAGE}, request_id, NULL
-FROM ops.ops_action
+FROM ops.ops_action WHERE {_ACTION_ACTOR}
 UNION ALL
 SELECT 'run:' || run_id, ended_at, 'run',
        CASE status WHEN 'FAILURE' THEN 'ERROR' WHEN 'CANCELED' THEN 'WARNING' ELSE 'INFO' END,
@@ -70,7 +79,7 @@ FROM ops.ops_log WHERE request_id = :rid
 UNION ALL
 SELECT created_at, 'action', 'audit:' || CAST(id AS text), {_ACTION_LEVEL},
        {_ACTION_MESSAGE}, NULL, NULL, NULL, NULL
-FROM ops.ops_action WHERE request_id = :rid
+FROM ops.ops_action WHERE request_id = :rid AND {_ACTION_ACTOR}
 UNION ALL
 SELECT started_at, 'call', call_id,
        CASE WHEN {CALL_FAILED_SQL} THEN 'ERROR'
@@ -88,5 +97,22 @@ _LOGS = LogQueryEngine(
     logs_model=GeoLogListData,
     timeline_model=GeoTimelineData,
 )
-read_logs = _LOGS.read_logs
-read_timeline = _LOGS.read_timeline
+
+
+async def read_logs(
+    engine: AsyncEngine, app: str, codec: CursorCodec, query: LogQuery, *, audit_actor: str | None
+) -> tuple[OpsConsoleLogs, dict[str, Any]]:
+    """``audit_actor``가 있으면 동작 기록은 그 계정의 것만 싣고 센다."""
+    scope = {"audit_actor": audit_actor}
+    return await _LOGS.read_logs(
+        engine, app, codec, query, bindings=lambda: scope, scope=scope if audit_actor else None
+    )
+
+
+async def read_timeline(
+    engine: AsyncEngine, app: str, request_id: str, *, audit_actor: str | None
+) -> tuple[OpsConsoleTimeline, bool]:
+    """``audit_actor``가 있으면 동작 기록은 그 계정의 것만 싣는다."""
+    return await _LOGS.read_timeline(
+        engine, app, request_id, bindings={"audit_actor": audit_actor}
+    )

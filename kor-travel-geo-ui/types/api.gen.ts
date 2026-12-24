@@ -2490,6 +2490,7 @@ export interface paths {
          * Ops Logs
          * @description 최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.
          *
+         *     동작 기록은 관리자가 아니면 자기 것만 싣는다.
          *     선택한 범위에서 1만 건을 읽어도 한 쪽을 확정할 수 없으면 422 LOG_SEARCH_LIMIT을 반환한다.
          */
         get: operations["ops_logs_v1_ops_logs_get"];
@@ -2545,6 +2546,8 @@ export interface paths {
         /**
          * Ops Timeline
          * @description Geo에 기록된 요청·호출·로그·동작 최대 500개. HTTP 표본이 하나일 때만 요약한다.
+         *
+         *     동작 기록은 관리자가 아니면 자기 것만 싣는다.
          */
         get: operations["ops_timeline_v1_ops_timeline__request_id__get"];
         put?: never;

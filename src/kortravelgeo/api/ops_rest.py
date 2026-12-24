@@ -992,9 +992,13 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
 
     @logs.get("/logs", response_model=OpsEnvelope[GeoLogListData],
               response_model_exclude_unset=True, responses={403: problem, 422: problem})
-    async def ops_logs(request: Request, response: Response, query: LogQuery = Query()) -> Any:
+    async def ops_logs(
+        request: Request, response: Response, query: LogQuery = Query(),
+        caller: Caller = Depends(caller_dep),
+    ) -> Any:
         """최근 Geo 로그. 검색어가 있으면 counts와 total을 생략한다.
 
+        동작 기록은 관리자가 아니면 자기 것만 싣는다.
         선택한 범위에서 1만 건을 읽어도 한 쪽을 확정할 수 없으면 422 LOG_SEARCH_LIMIT을 반환한다.
         """
         started = time.monotonic()
@@ -1004,7 +1008,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
             await rest.snapshot_meta() if query.source == "system" and not query.cursor else None
         )
         try:
-            payload, page = await read_logs(rest.engine, settings.ops_app, rest.cursor, query)
+            payload, page = await read_logs(
+                rest.engine, settings.ops_app, rest.cursor, query, audit_actor=caller.audit_actor)
         except LogSearchLimitError as exc:
             raise OpsHttpError(422, "LOG_SEARCH_LIMIT", "Unprocessable Entity") from exc
         except CursorTampered as exc:
@@ -1013,13 +1018,20 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
 
     @logs.get("/timeline/{request_id}", response_model=OpsEnvelope[GeoTimelineData],
               responses={403: problem, 422: problem})
-    async def ops_timeline(request_id: str, request: Request, response: Response) -> Any:
-        """Geo에 기록된 요청·호출·로그·동작 최대 500개. HTTP 표본이 하나일 때만 요약한다."""
+    async def ops_timeline(
+        request_id: str, request: Request, response: Response,
+        caller: Caller = Depends(caller_dep),
+    ) -> Any:
+        """Geo에 기록된 요청·호출·로그·동작 최대 500개. HTTP 표본이 하나일 때만 요약한다.
+
+        동작 기록은 관리자가 아니면 자기 것만 싣는다.
+        """
         started = time.monotonic()
         response.headers["Cache-Control"] = "no-store"
         if not is_valid_request_id(request_id):
             raise OpsHttpError(422, "BAD_REQUEST_ID", "Unprocessable Entity")
-        payload, truncated = await read_timeline(rest.engine, settings.ops_app, request_id)
+        payload, truncated = await read_timeline(
+            rest.engine, settings.ops_app, request_id, audit_actor=caller.audit_actor)
         source = timeline_source(settings.ops_app, truncated).model_dump(exclude_none=True)
         return {"data": payload, "meta": _meta(request, started, sources=[source])}
 
@@ -1121,7 +1133,9 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                     result=cast("Any", r[4]), actor=r[5], at=r[6])
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
-                    "FROM ops.ops_action WHERE state = 'done' ORDER BY created_at DESC LIMIT 10"))
+                    "FROM ops.ops_action WHERE state = 'done' "
+                    "AND (CAST(:a AS text) IS NULL OR actor = CAST(:a AS text)) "
+                    "ORDER BY created_at DESC LIMIT 10"), {"a": caller.audit_actor})
             ] if caller.logs else None
         datasets = await _datasets(rest)
         late = [d for d in datasets if d.state in ("stale", "failing")]
@@ -1354,7 +1368,9 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 root_run_id=tags.get("dagster/root_run_id"),
                 tags=redact_value({
                     key: value for key, value in tags.items()
-                    if caller.logs or key not in {"kortravel/actor", "kortravel/action_id"}
+                    if key not in {"kortravel/actor", "kortravel/action_id"}
+                    or caller.all_actors
+                    or (caller.logs and tags.get("kortravel/actor") == caller.actor)
                 }),
                 src_ver=f"{float(node['updateTime']):.3f}" if node.get("updateTime") else None),
             steps=steps, stall=stall, failure=failure, signature=signature,
