@@ -1,12 +1,15 @@
 """C11 sample exports shared by T-125, T-129, T-130 and T-132."""
 
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from kortravelcommon.geoio import GeoIOError, read_geojson
 
 from scripts import run_t125_c11_serving_preflight as t125
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_recorded_points_keep_axis_order_outlier_and_properties(tmp_path: Path) -> None:

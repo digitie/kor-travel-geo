@@ -155,6 +155,19 @@ def test_nested_path_under_root_counts_as_owned() -> None:
     assert _missing(arts, files=set()) == {"nested"}
 
 
+class _UnreadablePath(type(Path())):  # type: ignore[misc]
+    def stat(self, *, follow_symlinks: bool = True) -> Any:
+        raise PermissionError(self)
+
+
+def test_unreadable_archive_is_not_reported_missing(tmp_path: Path) -> None:
+    # Python 3.14의 `Path.is_file()`은 권한 오류에도 False다.
+    # 읽지 못한 백업을 삭제된 것으로 적으면 안 된다.
+    assert backup_janitor._safe_is_file(_UnreadablePath(tmp_path / "a.tar.zst"))
+    assert not backup_janitor._safe_is_file(tmp_path / "a.tar.zst")
+    assert not backup_janitor._safe_is_file(tmp_path)
+
+
 def test_all_candidates_missing_is_refused_as_a_suspect_mount() -> None:
     # an empty auto-created bind dir must not read as "every backup was deleted"
     arts = [_art("a"), _art("b"), _art("c")]

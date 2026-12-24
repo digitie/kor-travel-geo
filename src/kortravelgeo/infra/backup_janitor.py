@@ -27,6 +27,7 @@ a database.
 from __future__ import annotations
 
 import logging
+import stat
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -241,9 +242,15 @@ def _safe_is_dir(path: Path) -> bool:
 
 
 def _safe_is_file(path: Path) -> bool:
-    """``Path.is_file`` that treats an unreadable path as present (never "missing")."""
+    """``Path.is_file`` that treats an unreadable path as present (never "missing").
+
+    Python 3.14의 ``Path.is_file``은 권한 오류에도 ``False``를 준다.
+    읽을 수 없는 백업을 없어진 것으로 적지 않게 오류를 직접 가른다.
+    """
     try:
-        return path.is_file()
+        return stat.S_ISREG(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
     except OSError:
         return True
 

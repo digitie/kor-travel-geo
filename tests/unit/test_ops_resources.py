@@ -1,12 +1,16 @@
 """Geo 운영 자원 권한은 capability와 실제 조회에 동일하게 적용한다."""
 
+from typing import TYPE_CHECKING
+
 import httpx
-import pytest
 from fastapi.testclient import TestClient
 from kortravelcommon.ops import resource_snapshot
 
 import kortravelgeo.settings as settings_mod
 from kortravelgeo.api.app import create_app
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def test_resources_viewer_cannot_access_cached_sample(monkeypatch: pytest.MonkeyPatch) -> None:

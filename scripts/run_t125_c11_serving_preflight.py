@@ -1001,7 +1001,7 @@ def write_geojson(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
         )
     # Validate before opening the destination. Full T-129 reports can exceed
     # Common's 16 MiB interchange limit. Keep the original single, indented file.
-    for batch in batched(features, 500):
+    for batch in batched(features, 500, strict=False):
         encode_geojson({"type": "FeatureCollection", "features": list(batch)})
     payload = {"type": "FeatureCollection", "features": features}
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

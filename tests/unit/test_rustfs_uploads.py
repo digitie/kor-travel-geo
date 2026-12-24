@@ -224,3 +224,17 @@ def _config(
         access_key=access_key,
         secret_key=secret_key,
     )
+
+
+def test_unreadable_rustfs_config_is_not_an_empty_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(_env_file=None, rustfs_config_path=tmp_path / "locked" / "config.json")
+    assert load_rustfs_config(settings).enabled is False
+
+    def denied(path: Path, *_args: object, **_kwargs: object) -> str:
+        raise PermissionError(path)
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    with pytest.raises(PermissionError):
+        load_rustfs_config(settings)
