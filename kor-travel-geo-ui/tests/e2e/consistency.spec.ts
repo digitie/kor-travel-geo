@@ -266,10 +266,11 @@ test.describe("손가락으로 쓰는 화면", () => {
     await mockConsistencyApi(page);
     await page.goto("/admin/consistency");
     await expect(page.getByLabel("심각도 필터")).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^C10\b/ })).toHaveCount(1);
     const heights = await page
       .locator(".filter-bar :is(input[data-slot=input], select), .case-tab-list > [role=tab]")
       .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
-    expect(heights.length).toBeGreaterThan(4);
+    expect(heights.length).toBeGreaterThan(10);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
   });
 });
