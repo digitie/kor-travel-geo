@@ -378,6 +378,12 @@ body {
   width: 16px;
 }
 
+/* 표의 한 칸에 놓는 아이콘 단추. 칸이 좁아도 세로로 쌓이지 않고, 넘치면 표가 옆으로 움직인다. */
+.icon-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
 .toolbar-inline {
   align-items: center;
   display: inline-flex;
@@ -2530,5 +2536,17 @@ body {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* 손가락으로 쓰는 화면. 위의 앱 규칙이 레이어 밖이라 공용 부품의 44px보다 앞서므로 여기서 맞춘다. */
+@media (pointer: coarse) {
+  .field :is(input, select),
+  .field :is(input, select)[data-size="sm"],
+  .filter-bar :is(input, select),
+  .vtable-search,
+  .report-row,
+  .case-tab-list > [role="tab"] {
+    min-height: 2.75rem;
   }
 }

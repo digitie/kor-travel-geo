@@ -257,3 +257,19 @@ test.describe("Consistency 분석 콘솔", () => {
     await expect(metric.getByText("threshold_m")).toBeVisible();
   });
 });
+
+test.describe("손가락으로 쓰는 화면", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "터치 흉내는 Chromium에서만 한다");
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 1100, height: 900 } });
+
+  test("앱 CSS가 정한 필터와 케이스 탭도 44px 이상이다", async ({ page }) => {
+    await mockConsistencyApi(page);
+    await page.goto("/admin/consistency");
+    await expect(page.getByLabel("심각도 필터")).toBeVisible();
+    const heights = await page
+      .locator(".filter-bar :is(input[data-slot=input], select), .case-tab-list > [role=tab]")
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(4);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+  });
+});
