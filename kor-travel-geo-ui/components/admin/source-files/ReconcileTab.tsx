@@ -63,6 +63,8 @@ const SIMPLE_RESOLVE_ACTIONS: ReconcileResolveAction[] = [
   "soft_delete_db_row",
   "restore_soft_deleted"
 ];
+// 원천 파일을 삭제 상태로 바꾸는 해결은 관리자만 한다.
+const OPERATOR_RESOLVE_ACTIONS = SIMPLE_RESOLVE_ACTIONS.filter((action) => action !== "soft_delete_db_row");
 
 type ReconcileViewState = {
   selectedRunId: string | null;
@@ -410,6 +412,7 @@ function ReconcileItemsPanel({
   selectedKeys: ReadonlySet<string>;
   selectedTargets: SourceReconcileItem[];
 }) {
+  const resolveActions = useIsAdmin() ? SIMPLE_RESOLVE_ACTIONS : OPERATOR_RESOLVE_ACTIONS;
   const itemColumns = useMemo<VirtualColumn<SourceReconcileItem>[]>(
     () => [
       {
@@ -481,7 +484,7 @@ function ReconcileItemsPanel({
         cell: (item) =>
           item.state === "open" ? (
             <div className="button-row">
-              {SIMPLE_RESOLVE_ACTIONS.map((action) => (
+              {resolveActions.map((action) => (
                 <Button
                   disabled={resolvePending}
                   key={action}
@@ -504,6 +507,7 @@ function ReconcileItemsPanel({
       onResolve,
       onToggleAllTargets,
       onToggleKey,
+      resolveActions,
       resolvePending,
       selectedKeys,
       selectedTargets.length

@@ -389,6 +389,8 @@ SELECT s.relname AS table_name,
         if buffers:
             options.append("BUFFERS")
         async with self.engine.begin() as conn:
+            # ANALYZE는 문장을 실제로 실행한다. 조회만 하게 한다.
+            await conn.execute(text("SET TRANSACTION READ ONLY"))
             await conn.execute(
                 text("SELECT set_config('statement_timeout', :timeout, true)"),
                 {"timeout": f"{timeout_ms}ms"},

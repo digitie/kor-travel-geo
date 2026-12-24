@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 import pytest
@@ -17,7 +17,11 @@ from kortravelgeo.api.security import KNOWN_ADMIN_ROLES, RequestContext
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.dto.admin import AuditEvent, LoadJobStatus, MaintenanceWindow
 from kortravelgeo.exceptions import ForbiddenError
+from kortravelgeo.infra.batch import BATCH_SOURCE_KINDS
 from kortravelgeo.settings import Settings, get_settings
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 OPERATOR = frozenset({"operator", "source_file_viewer", "source_file_manager", "rebuild_operator"})
 SESSIONS = "/source-files/upload-sessions"
@@ -29,6 +33,7 @@ SAMPLES = "/consistency/{report_id}/cases/{case_code}/samples"
 # 운영자가 쓸 수 있는 쓰기. 새 쓰기 API는 여기에 적거나 관리자만 쓰게 한다. 지우는 것은 적지 않는다.
 OPERATOR_WRITES = {
     ("POST", "/normalize"),
+    # 실제로 실행하는 ANALYZE는 관리자만 한다. 본문을 보고 가른다(아래 시험).
     ("POST", "/explain"),
     ("POST", "/api-checks/{check_id}"),
     # 로그인 경계가 쓴다. 브라우저에서는 관리 화면 서버가 막는다.
@@ -48,12 +53,12 @@ OPERATOR_WRITES = {
     ("POST", f"{GROUP}/restore"),
     ("POST", f"{GROUP}/relink"),
     ("POST", "/source-files/reconcile"),
-    # 저장소의 파일을 지우는 해결만 관리자가 한다. 본문을 보고 가른다(아래 시험).
+    # 지우는 해결만 관리자가 한다. 본문을 보고 가른다(아래 시험).
     ("POST", "/source-files/reconcile/items/{source_storage_reconcile_item_id}/resolve"),
     ("POST", "/storage/rustfs/check"),
     ("POST", "/storage/rustfs/import-prefix"),
     ("POST", "/storage/rustfs/sync-local"),
-    # 적재와 검증. 정합성 오류를 무시하는 승격만 관리자가 한다.
+    # 적재와 검증. 정합성 오류를 무시하는 승격만 관리자가 한다. 본문을 보고 가른다(아래 시험).
     ("POST", "/source-match-sets"),
     ("POST", f"{MATCH}/validate"),
     ("POST", f"{MATCH}/activate"),
@@ -226,3 +231,84 @@ async def test_names_in_the_request_body_are_not_trusted() -> None:
         )
     assert window.status_code == 200, window.text
     assert seen == ["lee", "lee"]
+
+
+RESOLVE = "/source-files/reconcile/items/item/resolve"
+
+
+def _batch(**extra: object) -> dict[str, Any]:
+    payloads = {kind: {"path": f"/data/{kind}"} for kind in BATCH_SOURCE_KINDS}
+    return {"kind": "full_load_batch", "payload": {"payloads": payloads, **extra}}
+
+
+class _ReachedError(Exception):
+    """권한 검사를 지나 client까지 왔다."""
+
+
+class _Stop:
+    def __getattr__(self, name: str) -> Any:
+        raise _ReachedError(name)
+
+
+async def _post(path: str, body: dict[str, Any], roles: str) -> int | str:
+    """거절한 상태 코드, 또는 검사를 지나 처음 부른 client 메서드."""
+    app = create_app()
+    app.dependency_overrides[get_settings] = _settings
+    app.dependency_overrides[get_client] = _Stop
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        try:
+            answer = await http.post(f"/v1/admin{path}", headers=_as("lee", roles), json=body)
+        except _ReachedError as reached:
+            return str(reached)
+    return answer.status_code
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "operator", "admin"),
+    [
+        ("/explain", {"sql": "SELECT 1"}, "explain", "explain"),
+        ("/explain", {"sql": "SELECT 1", "analyze": True}, 403, "explain"),
+        ("/source-match-sets/set/rebuild-db", {"force_promotion": True}, 403, 400),
+        # 강제 승격은 확인 문구를 받는 rebuild-db로만 한다. 관리자도 여기서는 못 한다.
+        ("/loads", _batch(forced_promotion=True), 400, 400),
+        ("/loads", _batch(forced_promotion_actor="kim"), 400, 400),
+        ("/loads", _batch(source_match_set_id="set"), 400, 400),
+        ("/loads", _batch(resume_from_batch_id="batch"), 400, 400),
+        ("/loads", {"kind": "mv_refresh", "payload": {}}, 400, 400),
+        ("/loads", _batch(source_yyyymm="202612"), "_engine", "_engine"),
+        *(
+            (RESOLVE, {"action": action}, 403, "resolve_source_reconcile_item")
+            for action in ("soft_delete_db_row", "delete_object", "retry_delete_object")
+        ),
+        *(
+            (RESOLVE, {"action": action}, *["resolve_source_reconcile_item"] * 2)
+            for action in ("mark_db_missing", "restore_soft_deleted")
+        ),
+    ],
+)
+async def test_the_body_decides_what_operators_may_do(
+    path: str, body: dict[str, Any], operator: int | str, admin: int | str
+) -> None:
+    assert await _post(path, body, "operator") == operator
+    assert await _post(path, body, "admin,operator") == admin
+
+
+async def test_storage_settings_record_the_account_and_changed_names(
+    repository: type[_Repository], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = _settings().model_copy(update={"rustfs_config_path": tmp_path / "config.json"})
+    monkeypatch.setattr("kortravelgeo.api.routers.admin.get_settings", lambda: settings)
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_client] = lambda: AsyncAddressClient(settings)
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        answer = await http.patch(
+            "/v1/admin/storage/rustfs/config",
+            headers=_as("kim", "admin"),
+            json={"bucket": "geo", "access_key": "example-access"},
+        )
+    assert answer.status_code == 200, answer.text
+    [row] = repository.rows
+    assert (row["actor_id"], row["payload"]) == ("kim", {"fields": ["access_key", "bucket"]})

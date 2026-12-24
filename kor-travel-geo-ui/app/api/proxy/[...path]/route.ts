@@ -7,6 +7,7 @@ import {
   ALLOWED_FORWARD_HEADERS,
   ALLOWED_RESPONSE_HEADERS,
   PROXY_ALLOW_PREFIXES,
+  buildProxyTarget,
   proxyIdentityHeaders,
   shouldForwardOrigin
 } from "@/lib/proxy";
@@ -47,8 +48,6 @@ async function authorize(request: Request) {
   const admin = await requestAdmin(request);
   if (admin.status !== "valid") return adminDenied(admin.status);
   const pathname = internalPathname(request);
-  // 로그인 기록은 이 서버의 로그인 route만 남긴다. 브라우저가 지어낸 기록은 받지 않는다.
-  if (pathname === AUTH_EVENTS_PATH) return Response.json({ error: "FORBIDDEN" }, { status: 403 });
   return {
     headers: proxyIdentityHeaders(
       request.headers,
@@ -92,7 +91,12 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   let statusCode = 500;
   try {
     const { path } = await context.params;
-    const response = await handle(request, path);
+    // 로그인 기록은 이 서버의 로그인 route만 남긴다. 브라우저가 지어낸 기록은 받지 않는다. 내부 API로 보낼 경로와
+    // 같은 방법으로 만든 경로를 본다.
+    const refused = buildProxyTarget(path, "", INTERNAL_BASE)?.pathname === AUTH_EVENTS_PATH;
+    const response = refused
+      ? Response.json({ error: "FORBIDDEN" }, { status: 403 })
+      : await handle(request, path);
     statusCode = response.status;
     if (response.body !== null && !response.headers.has("content-type")) {
       // 기존 Geo BFF 의미: 내부 API가 content-type을 주지 않으면 JSON으로 본다.

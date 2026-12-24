@@ -190,6 +190,7 @@ from kortravelgeo.infra.backup import (
     validate_download_token,
 )
 from kortravelgeo.infra.backup_schedule import scheduled_backup_payload
+from kortravelgeo.infra.batch import validate_submitted_load
 from kortravelgeo.infra.concurrency import (
     AdvisoryLockKey,
     AdvisoryLockNamespace,
@@ -251,8 +252,15 @@ async def table_stats(
 @router.post("/explain", response_model=ExplainResponse)
 async def explain(
     req: ExplainRequest,
+    ctx: RequestContext = Depends(get_request_context),
     client: AsyncAddressClient = Depends(get_client),
 ) -> ExplainResponse:
+    # ANALYZE는 문장을 실제로 실행한다. 읽기 전용이어도 함수는 부를 수 있어 관리자만 한다.
+    if req.analyze and not ctx.has_any_role(frozenset({ROLE_DESTRUCTIVE_ADMIN})):
+        raise ForbiddenError(
+            "ANALYZE requires the destructive_admin role",
+            hint=f"requires role: {ROLE_DESTRUCTIVE_ADMIN}",
+        )
     return await client.explain(req.sql, analyze=req.analyze, buffers=req.buffers)
 
 
@@ -1243,10 +1251,14 @@ async def run_source_upload_janitor(
 # --- RustFS reconciliation (T-204) ----------------------------------------
 # DB/RustFS consistency scan + resolve (doc lines ~638-726, ~1449-1479). run +
 # non-destructive resolve = source_file_manager; reads = source_file_viewer;
-# destructive resolves (delete_object / retry_delete_object) additionally require
+# destructive resolves (see _DESTRUCTIVE_RESOLVE_ACTIONS) additionally require
 # destructive_admin (doc lines ~1446-1447, ~1154).
 
-_DESTRUCTIVE_RESOLVE_ACTIONS = frozenset({"delete_object", "retry_delete_object"})
+# 원천 파일을 삭제 상태로 바꾸는 해결도 그룹 삭제와 같은 권한이다(ADR-076).
+# core의 같은 이름은 저장된 객체를 지우는 해결만 가리킨다.
+_DESTRUCTIVE_RESOLVE_ACTIONS = frozenset(
+    {"delete_object", "retry_delete_object", "soft_delete_db_row"}
+)
 
 
 @router.post(
@@ -1851,10 +1863,25 @@ async def rustfs_storage_config() -> RustfsStorageConfig:
     "/storage/rustfs/config",
     response_model=RustfsStorageConfig,
     response_model_exclude_none=True,
-    dependencies=[_DESTRUCTIVE_ADMIN],
 )
-async def patch_rustfs_storage_config(req: RustfsStorageConfigPatch) -> RustfsStorageConfig:
-    return save_rustfs_config(get_settings(), req)
+async def patch_rustfs_storage_config(
+    req: RustfsStorageConfigPatch,
+    request: Request,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
+    client: AsyncAddressClient = Depends(get_client),
+) -> RustfsStorageConfig:
+    result = save_rustfs_config(get_settings(), req)
+    # 바꾼 항목의 이름만 남긴다. 값에는 비밀 키가 있다.
+    await client.record_audit_event(
+        action="rustfs_config.update",
+        actor_type="ui",
+        actor_id=ctx.actor,
+        outcome="succeeded",
+        payload={"fields": sorted(req.model_fields_set)},
+        resource_type="rustfs_config",
+        **_audit_request(request),
+    )
+    return result
 
 
 @router.post(
@@ -1873,16 +1900,31 @@ async def check_rustfs_storage() -> RustfsConnectionCheck:
     response_model=UploadSetStatus,
     response_model_exclude_none=True,
 )
-async def import_rustfs_prefix(req: RustfsImportPrefixRequest) -> UploadSetStatus:
+async def import_rustfs_prefix(
+    req: RustfsImportPrefixRequest,
+    request: Request,
+    ctx: RequestContext = Depends(get_request_context),
+    client: AsyncAddressClient = Depends(get_client),
+) -> UploadSetStatus:
     settings = get_settings()
     config = require_enabled_rustfs(settings)
-    client = RustfsClient(config)
-    return await import_rustfs_prefix_as_upload_set(
+    result = await import_rustfs_prefix_as_upload_set(
         settings.loader_data_dir,
         req,
-        rustfs_client=client,
+        rustfs_client=RustfsClient(config),
         rustfs_config=config,
     )
+    await client.record_audit_event(
+        action="rustfs.import_prefix",
+        actor_type="ui",
+        actor_id=ctx.actor,
+        outcome="succeeded",
+        payload={"prefix": req.prefix},
+        resource_type="upload_set",
+        resource_id=result.upload_set_id,
+        **_audit_request(request),
+    )
+    return result
 
 
 @router.post(
@@ -1890,18 +1932,34 @@ async def import_rustfs_prefix(req: RustfsImportPrefixRequest) -> UploadSetStatu
     response_model=RustfsSyncLocalResult,
     response_model_exclude_none=True,
 )
-async def sync_local_to_rustfs_storage(req: RustfsSyncLocalRequest) -> RustfsSyncLocalResult:
+async def sync_local_to_rustfs_storage(
+    req: RustfsSyncLocalRequest,
+    request: Request,
+    ctx: RequestContext = Depends(get_request_context),
+    client: AsyncAddressClient = Depends(get_client),
+) -> RustfsSyncLocalResult:
     settings = get_settings()
     config = require_enabled_rustfs(settings)
-    client = RustfsClient(config)
-    await client.ensure_bucket()
-    return await sync_local_to_rustfs(
+    rustfs = RustfsClient(config)
+    await rustfs.ensure_bucket()
+    result = await sync_local_to_rustfs(
         settings.loader_data_dir,
         req,
-        rustfs_client=client,
+        rustfs_client=rustfs,
         rustfs_config=config,
         allowed_roots=settings.rustfs_local_import_roots,
     )
+    await client.record_audit_event(
+        action="rustfs.sync_local",
+        actor_type="ui",
+        actor_id=ctx.actor,
+        outcome="succeeded",
+        payload={"uploaded_files": result.uploaded_files, "skipped_files": result.skipped_files},
+        resource_type="upload_set",
+        resource_id=result.upload_set.upload_set_id,
+        **_audit_request(request),
+    )
+    return result
 
 
 # --- 통합 파일 인벤토리 (T-283 파일 관리) ----------------------------------
@@ -1978,6 +2036,7 @@ async def submit_load(
     request: Request,
     client: AsyncAddressClient = Depends(get_client),
 ) -> LoadJobStatus:
+    validate_submitted_load(req.kind, req.payload)
     settings = get_settings()
     engine = client._engine()
     # Unconditional Dagster routing (T-290k PR3): full_load_batch → its batch job, every

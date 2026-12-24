@@ -42,7 +42,7 @@ export function ExplainDebugger() {
               onChange={(e) => setAnalyze(e.target.checked)}
               type="checkbox"
             />{" "}
-            ANALYZE
+            ANALYZE(관리자만)
           </label>
           <label>
             <input

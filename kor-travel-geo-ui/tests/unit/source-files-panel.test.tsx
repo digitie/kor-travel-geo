@@ -210,12 +210,12 @@ function mockApi() {
   apiMocks.postJson.mockResolvedValue({ ok: true });
 }
 
-function renderPanel(initialTab?: Parameters<typeof SourceFilesPanel>[0]["initialTab"]) {
+function renderPanel(initialTab?: Parameters<typeof SourceFilesPanel>[0]["initialTab"], role: "admin" | "operator" = "admin") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
   // 앱 셸(app/providers.tsx)과 동일하게 TooltipProvider로 감싼다 (셀 툴팁 의존).
-  return renderAs("admin",
+  return renderAs(role,
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <SourceFilesPanel initialTab={initialTab} />
@@ -411,6 +411,12 @@ describe("SourceFilesPanel", () => {
     expect(await screen.findByText("해시 불일치")).toBeInTheDocument();
     // capacity panel
     expect(await screen.findByRole("heading", { name: "용량" })).toBeInTheDocument();
+  });
+
+  it.each([["admin", true], ["operator", false]] as const)("%s에게 삭제로 바꾸는 해결을 보이는가: %s", async (role, shown) => {
+    renderPanel("reconcile", role);
+    expect((await screen.findAllByRole("button", { name: "mark_db_missing" })).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: "soft_delete_db_row" }).length > 0).toBe(shown);
   });
 
   it("영구 삭제 확인란으로 진입하고 취소 시 스크롤 이동 없이 호출 버튼으로 돌아간다", async () => {

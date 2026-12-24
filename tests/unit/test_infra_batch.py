@@ -3,7 +3,13 @@ from __future__ import annotations
 import pytest
 
 from kortravelgeo.exceptions import InvalidInputError
-from kortravelgeo.infra.batch import BATCH_SOURCE_KINDS, batch_children
+from kortravelgeo.infra.batch import (
+    BATCH_SOURCE_KINDS,
+    SUBMIT_SOURCE_KINDS,
+    batch_children,
+    validate_submitted_load,
+)
+from kortravelgeo.loaders.batch_dag import _LOADER_DISPATCH
 
 
 def _payloads() -> dict[str, dict[str, str]]:
@@ -97,3 +103,44 @@ def test_source_path_is_accepted_for_child_payloads() -> None:
         }
     )
     assert children == (("juso_text_load", {"source_path": "/data/juso"}),)
+
+
+def test_submitted_kinds_are_the_registered_loaders() -> None:
+    assert set(_LOADER_DISPATCH) == SUBMIT_SOURCE_KINDS
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("full_load_batch", {"payloads": _payloads(), "source_yyyymm": "202612"}),
+        ("full_load_batch", {"payloads": _payloads(), "target_database": "scratch"}),
+        (
+            "full_load_batch",
+            {"children": [{"kind": "bulk_load", "payload": {"path": "/data/b"}}], "source_set": {}},
+        ),
+        ("daily_juso_delta", {"path": "/data/d.zip", "limit_per_file": 10}),
+        ("shp_polygons_load", {"path": "/data/shp", "mode": "delta", "source_yyyymm": "202612"}),
+    ],
+)
+def test_documented_load_requests_are_accepted(kind: str, payload: dict[str, object]) -> None:
+    validate_submitted_load(kind, payload)
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("mv_refresh", {}),
+        ("db_restore", {}),
+        ("juso_text_load", {"path": "/data/j", "load_batch_id": "batch"}),
+        ("full_load_batch", {"payloads": _payloads(), "source_checkpoint": {}}),
+        ("full_load_batch", {"payloads": {**_payloads(), "bulk_load": {"path": "/data/b"}}}),
+        ("full_load_batch", {"children": [{"kind": "mv_refresh", "payload": {}}]}),
+        (
+            "full_load_batch",
+            {"children": [{"kind": "bulk_load", "payload": {"path": "/data/b", "actor": "kim"}}]},
+        ),
+    ],
+)
+def test_unknown_load_kinds_and_keys_are_refused(kind: str, payload: dict[str, object]) -> None:
+    with pytest.raises(InvalidInputError, match="받지 않는"):
+        validate_submitted_load(kind, payload)

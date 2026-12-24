@@ -439,8 +439,8 @@ describe("BFF proxy route handler", () => {
       }
     );
 
-    it("브라우저가 로그인 기록을 지어내지 못한다", async () => {
-      const path = ["v1", "admin", "auth-events"];
+    it.each(["auth-events", "auth%2Devents", "%61uth-events"])("브라우저가 로그인 기록을 지어내지 못한다(%s)", async (name) => {
+      const path = ["v1", "admin", name];
       const headers = new Headers({ host: "ui.test", origin: "http://ui.test" });
       const response = await POST(requestFor("POST", path.join("/"), headers), { params: Promise.resolve({ path }) });
       expect(response.status).toBe(403);
