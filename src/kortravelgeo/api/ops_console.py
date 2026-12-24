@@ -561,7 +561,8 @@ def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
         actor=actor,
         scopes=ops_scopes(roles),
         actions=frozenset(actions),
-        # 다른 계정의 동작 기록은 관리자만 본다(ADR-076). 공용 기본값은 모두 보는 것이라 항상 넘긴다.
+        # 다른 계정의 동작 기록은 관리자만 본다(ADR-076).
+        # 공용 기본값은 모두 보는 것이라 항상 넘긴다.
         all_actors=ROLE_DESTRUCTIVE_ADMIN in roles,
     )
 
