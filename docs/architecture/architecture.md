@@ -28,7 +28,7 @@
   Admin UI에서 생성한 공개 API key가 DB에 있으면 그 key만 유효하고, 아직 생성된 DB key가 없으면
   `KTG_VWORLD_API_KEY`가 기본 key다. trusted proxy identity가 확인된 UI 요청은 Admin API와
   같은 기준으로 key 검증을 우회한다.
-- Admin UI는 단일 admin 로그인으로 보호되며, `/v1/admin/*`는 Next.js admin proxy가 trusted
+- Admin UI는 계정마다 권한(관리자·운영자)을 두고 로그인으로 보호하며(ADR-076), `/v1/admin/*`는 Next.js admin proxy가 trusted
   peer와 shared secret으로 주입한 admin role header만 신뢰한다(ADR-064).
 
 ## 백엔드 계층 (`kor-travel-geo`)
