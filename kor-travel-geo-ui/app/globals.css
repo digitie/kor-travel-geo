@@ -385,6 +385,11 @@ body {
   gap: 6px;
 }
 
+/* 옆으로 미는 표에서는 단추를 한 줄로 두고 칸을 그만큼 넓힌다. */
+.icon-actions[data-row="single"] {
+  flex-wrap: nowrap;
+}
+
 .toolbar-inline {
   align-items: center;
   display: inline-flex;

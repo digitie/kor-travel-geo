@@ -836,7 +836,7 @@ function BackupArtifactActions({
   const isAdmin = useIsAdmin();
   const href = isAdmin ? backupDownloadHref(a.download_url) : null;
   return (
-    <div className="icon-actions">
+    <div className="icon-actions" data-row="single">
       <Button
         aria-label="manifest 보기"
         onClick={() => onView(a)}
