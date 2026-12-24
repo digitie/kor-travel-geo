@@ -20,7 +20,7 @@ jobs:
   # 의존성 버전, 문서, 작업 기록, 할 일, migration, 경보 규칙(promtool 시험 포함). 설정은 kor-travel-common.policy.toml이고
   # push 전에는 `python <common checkout>/tools/policy.py`로 같은 검사를 돌린다.
   policy:
-    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
+    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@efa7d358a5e47fcb07ef0084a467116482d49d75
 
   backend:
     runs-on: ubuntu-latest
@@ -451,13 +451,24 @@ jobs:
           node_modules/.bin/playwright install --with-deps chromium firefox
           bash ../scripts/ci_admin_shell.sh
 
+  # 배포하는 Dockerfile로 관리 화면 이미지를 만들어 띄운다(T-341).
+  admin-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the admin UI image
+        run: docker build -t geo-admin:ci kor-travel-geo-ui
+      - name: Open the login page and the map worker from the image
+        run: bash scripts/ci_admin_image.sh geo-admin:ci
+
   # 필수 검사는 이것 하나다. 다른 job이 실패하거나 취소되거나 건너뛰어지면 막는다. job을 더하면 needs에도 적는다.
   gate:
-    needs: [policy, backend, integration-postgis, dagster, frontend]
+    needs: [policy, backend, integration-postgis, dagster, frontend, admin-image]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: digitie/kor-travel-common/.github/actions/gate@a2cb7f65fe8bec251cd8af3b0dd67daa044c970c
+      - uses: digitie/kor-travel-common/.github/actions/gate@efa7d358a5e47fcb07ef0084a467116482d49d75
         with:
           needs: ${{ toJSON(needs) }}

@@ -252,7 +252,7 @@ def test_overview_audit_requires_logs(
     assert ("audit-actor" in response.text) is audit
     calls = [c.args for c in conn.execute.await_args_list if "ops.ops_action" in str(c.args[0])]
     # 관리자가 아니면 자기 동작만 읽는다.
-    assert [params for _, params in calls] == ([{"a": scope}] if audit else [])
+    assert [params for _, params in calls] == ([{"audit_actor": scope}] if audit else [])
 
 
 def test_disabled_websocket_keeps_polling_behind_authentication(

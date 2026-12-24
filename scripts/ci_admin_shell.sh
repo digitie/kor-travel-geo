@@ -42,4 +42,4 @@ export KTG_UI_PASSWORD_DB="$app/admin-password.sqlite"
 server=$!
 curl --retry 10 --retry-connrefused --retry-delay 1 -sS -o /dev/null "$PLAYWRIGHT_BASE_URL/login"
 kill -0 "$server" "$api"
-node_modules/.bin/playwright test tests/e2e/admin-shell.spec.ts tests/e2e/ops-logs.spec.ts tests/e2e/ops-calls.spec.ts tests/e2e/settings-vworld.spec.ts tests/e2e/accounts.spec.ts --retries=0
+node_modules/.bin/playwright test tests/e2e/admin-shell.spec.ts tests/e2e/ops-logs.spec.ts tests/e2e/ops-calls.spec.ts tests/e2e/ops-collections.spec.ts tests/e2e/settings-vworld.spec.ts tests/e2e/accounts.spec.ts --retries=0

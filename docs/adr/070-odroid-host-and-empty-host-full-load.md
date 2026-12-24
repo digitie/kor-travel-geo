@@ -1,4 +1,4 @@
-# ADR-070: geo 스택을 odroid(192.168.1.13)에서 운영하고, 빈 호스트는 소스에서 serving DB에 직접 풀로드한다
+# ADR-070: geo 스택을 odroid에서 운영하고, 빈 호스트는 소스에서 serving DB에 직접 풀로드한다
 
 - 상태: **accepted (2026-10-15, 소유자)** — accepted 게이트 3건을 소유자가 닫았다(아래 "실행 기록" 끝 "소유자 결정"):
   §14-8 = **dump 복원(D3-6 지름길 (a), 수동 `pg_restore`)으로 갈음**, D3의 serving DB 직접 풀로드는 **다음 재적재 때**로 미룸;
@@ -21,11 +21,11 @@
 
 ## 컨텍스트
 
-**호스트.** 운영 geo 스택(api 12501·ui 12505·Dagster code-server 12503)은 n150(192.168.1.14)의
+**호스트.** 운영 geo 스택(api 12501·ui 12505·Dagster code-server 12503)은 n150의
 `kor-travel-docker-manager` compose 안에서 돌고, PostgreSQL은 같은 호스트의 공용 제어 평면 instance
 `kor-travel-shared-postgres` 11000(`docs/ports.md:27`, `.env.prod.example:53-57`)이다. Map·concierge·PinVi도 같은
 호스트라 소비자 호출은 loopback이고, HAProxy(OPNsense, 저장소 밖)만 LAN peer로 들어온다(설계 §4.4). 소유자 지시로
-geo·weather·transport 세 서비스와 **그들의 PostgreSQL**을 odroid(192.168.1.13)로 옮기고, n150에 남는
+geo·weather·transport 세 서비스와 **그들의 PostgreSQL**을 odroid로 옮기고, n150에 남는
 Map/PinVi/concierge는 REST로만 호출한다.
 포트·URL·컨테이너명·compose 프로젝트명·디렉터리 규칙은 n150과 **동일**, 호스트만 `.14 → .13`.
 데이터 보존·롤백은 비범위 — DB는 소스에서 재적재한다(소유자 지시 "다시 로드").
@@ -40,7 +40,7 @@ Map/PinVi/concierge는 REST로만 호출한다.
 | OS/Docker | "Ubuntu 26.04 또는 Debian 12"(`t055:57`) | noble userland + PID1 systemd 245(focal) + kernel 5.10.198; Docker 29.1.3; **`docker compose` v2·buildx 없음**; cgroup v1(memory on, swap accounting on) |
 | 배포 | `linux/arm64` 멀티아치 이미지를 레지스트리로(`docs/t108-deploy-automation.md:33-35,91-101`) | 레지스트리 없음, n150에 binfmt 없음 → odroid 현지 빌드(D7) |
 
-같은 날 03:4xZ 소유자 승인 처리(fact base §A3)로 **완료된 것**: WSL에서 직접 `ssh digitie@192.168.1.13`
+같은 날 03:4xZ 소유자 승인 처리(fact base §A3)로 **완료된 것**: WSL에서 직접 `ssh odroid`
 (WSL Docker 잔재 네트워크 제거), `/etc/sudoers.d/digitie` NOPASSWD(`sudo -n` 동작), `usermod -aG docker digitie`,
 `timedatectl set-ntp true` + timesyncd 재시작으로 시계 2026-10-13 03:38Z 동기(RTC 갱신). **미완인 것**:
 timesyncd 부팅 순서 사이클(`webvnc-router-timesyncd-config.service`)의 drop-in 영속화(재부팅 뒤 재발 가능),
@@ -66,7 +66,7 @@ fact base §E1; 런북 전제 `docs/deploy/staging-full-load.md:31-33`는 운영
    그 판정은 `resolve_request_context`(`:70-71`)이고 이것은 peer가 `KTG_ADMIN_TRUSTED_PROXY_CIDRS`(또는
    `KTG_GEOIP_TRUSTED_PROXIES`) 안에 있고(`src/kortravelgeo/api/security.py:127-133`), `KTG_ADMIN_PROXY_SECRET`이
    설정돼 있으면 그 헤더가 맞고(`:144-151`, 호출 `:161-164`), `x-ktg-actor`와 인식되는 role이 있어야(`:165-170`) 참이다.
-   즉 면제는 admin 프록시 경로의 것이고, 전환 뒤 peer가 `192.168.1.14`가 되면 CIDR 조건에서부터 거짓이다. 그러면 키가
+   즉 면제는 admin 프록시 경로의 것이고, 전환 뒤 peer가 n150이 되면 CIDR 조건에서부터 거짓이다. 그러면 키가
    대조된다: 유효 집합 = DB `public_api_keys` 활성 해시, 비어 있으면 `KTG_VWORLD_API_KEY` 해시 하나
    (`public_api_key.py:62-67,144-150`). DB에 키가 **하나라도** 있으면 VWorld 폴백은 꺼진다(all-or-nothing); 반대로
    `KTG_VWORLD_API_KEY`가 비어 있고 DB도 비면 유효 집합이 공집합이라 **모든** 키가 거부된다(`:144-150` strip → `:66-67`).
@@ -112,7 +112,7 @@ fact base §E1; 런북 전제 `docs/deploy/staging-full-load.md:31-33`는 운영
 
 ## 결정
 
-**geo 스택은 odroid에서 n150과 같은 포트·이름으로 돌며(호스트만 `.13`), 빈 odroid의 `kor_travel_geo`는
+**geo 스택은 odroid에서 n150과 같은 포트·이름으로 돌며(호스트만 odroid), 빈 odroid의 `kor_travel_geo`는
 원천 ZIP에서 serving DB에 직접 풀로드한다. 공개 키는 오늘도 발급 키로 대조되고 있고 빈 DB로 플립하면 그 키가
 무효가 되므로 정책을 전환 전에 고정하고(소비자별 발급 추천), 풀로드 재적재마다 다시 발급한다. 레지스트리는 두지 않고 odroid에서 현지 빌드한다(설계 §14-6 추천안, 소유자 승인 대기).**
 
@@ -129,7 +129,7 @@ fact base §E1; 런북 전제 `docs/deploy/staging-full-load.md:31-33`는 운영
   Manager compose·root `.env`다(ADR-045 원칙). `docs/ports.md:27`의 PG 행은 지금도 맞고(n150 공용 instance), odroid 이전 뒤의
   모습은 그 행 비고에 "계획" 한 줄로만 둔다(이번 PR).
 - `KTG_ADMIN_TRUSTED_PROXY_CIDRS`는 **loopback 유지**(`.env.prod.example:35` placeholder 불변): admin 호출자(geo-ui
-  BFF·code-server)는 odroid 로컬이고, 공개 키 발급(ADR-064)도 odroid 로컬 admin API에서만 한다. `.14`를 CIDR에
+  BFF·code-server)는 odroid 로컬이고, 공개 키 발급(ADR-064)도 odroid 로컬 admin API에서만 한다. n150을 CIDR에
   **넣지 않는다** — 넣으면 컨텍스트 1의 면제가 Map/concierge에도 열려 키 정책이 무의미해진다.
 - `KTG_DAGSTER_PUBLIC_URL`(`.env.prod.example:47`)은 odroid plane의 공개 host(이름은 소유자 §14-4 — `weather-dagster.`/
   `geo-dagster.` 중 재사용 또는 새 이름, 설계 §4.4·§14-4; `docs/ports.md:34`의 `geo-dagster.digitie.mywire.org`는 독립 plane 시절
@@ -138,7 +138,7 @@ fact base §E1; 런북 전제 `docs/deploy/staging-full-load.md:31-33`는 운영
   (T-324 `docs/tasks.md:57`, `kor-travel-geo-dagster/src/kortravelgeo_dagster/run_tags.py:1-6` docstring, journal 2026-09-30)
   plane webserver 포트·Manager PR(#449)은 Manager 쪽 사실이라 여기 없고, `.env.prod.example:43`·`docs/ports.md:34`는 갱신되지
   않았다. 둘 다 T-326b에서 "Manager compose 주입" 주석으로 함께 정정).
-- 소비자는 REST만 쓴다: Map `KOR_TRAVEL_MAP_DOCKER_GEO_BASE_URL`(Manager compose 기본값 → `http://192.168.1.13:12501`,
+- 소비자는 REST만 쓴다: Map `KOR_TRAVEL_MAP_DOCKER_GEO_BASE_URL`(Manager compose 기본값 → `http://odroid:12501`,
   Map ADR-110), concierge `KOR_TRAVEL_GEO_V2_BASE_URL`(concierge ADR-50). geo는 소비자를 모른다(의존 방향 불변).
 
 ### D2 — 공개 키 정책을 전환 전에 고정하고, 재적재 뒤 다시 적용한다
@@ -165,9 +165,9 @@ fact base §E1; 런북 전제 `docs/deploy/staging-full-load.md:31-33`는 운영
   막힌다(Map ADR-110) — 재적재 창에 Map 재시작을 겹치지 않는다.
 - **전환 전 기록 1회(T-326a (2), 소유자 §14-21 입력)** — 목적은 "면제 여부 확인"이 아니라(그것은 코드·journal로 닫혔다,
   컨텍스트 1) **현재 값 기록**이다: n150 DB `SELECT count(*) FROM ops.public_api_keys WHERE state = 'active'`(기대 ≥1)와, n150에서
-  `curl --interface 192.168.1.14 'http://192.168.1.14:12501/v2/reverse?…&key=<Map .env KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY>'`의
+  `curl --interface <n150 주소> 'http://n150:12501/v2/reverse?…&key=<Map .env KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY>'`의
   200/401(= **Map `.env` 키가 오늘 DB에 대해 유효한가**; curl은 actor 헤더가 없어 항상 키 경로이므로 면제 여부를 측정할 수
-  없다). 대상은 전환 **전**이므로 `.14`(전환 뒤 smoke는 `.13`, 런북 6단계).
+  없다). 대상은 전환 **전**이므로 n150(전환 뒤 smoke는 odroid, 런북 6단계).
 
 ### D3 — 빈 호스트 초기 적재는 소스에서 serving DB로 직접
 
@@ -292,13 +292,13 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
   `GEO_HEAVY_POOL`(Map ADR-109 proposed, 미구현 — instance 전역 1)의 유지 근거는 'n150 디스크 대기'에서 **'odroid CPU
   보호'**로 바뀐다(Map ADR-110에 기록; pool 자체는 불변).
 - **풀로드(D3 기본)는 새 릴리스 → 새 `data_token`**을 만든다. **ADR-069 구현(T-325) 뒤의 동작(계획)**: 소비자 URL을
-  `.13`으로 돌리는 순간 Track 1 센서가 전량 재계획을 만들어 막 적재를 끝낸 odroid geo에 재지오코딩이 걸린다 → **수용**
+  odroid로 돌리는 순간 Track 1 센서가 전량 재계획을 만들어 막 적재를 끝낸 odroid geo에 재지오코딩이 걸린다 → **수용**
   (새 소스로 적재했으면 재지오코딩이 정확성상 옳다; 소유자 §14-19). T-325 **미구현** 상태로 플립하면 센서·재계획은 없고
-  소비자는 기존 호출 경로로 즉시 `.13`을 본다(Track 1·Track 2 어느 쪽이 먼저 머지돼도 플립은 막히지 않는다 — T-326c 수용
+  소비자는 기존 호출 경로로 즉시 odroid를 본다(Track 1·Track 2 어느 쪽이 먼저 머지돼도 플립은 막히지 않는다 — T-326c 수용
   기준은 조건부). 단 URL 전환은 `full_load_batch` SUCCESS(mv_refresh child 포함, D3-5) **다음 날**, geo 야간 job 창 밖에서
   하고 운영자 UI의 계획 skip은 쓰지 않는다. **같은 n150 dump의 복원(D3 지름길)은 서빙 내용 지문이 같아 토큰이
   같으므로 재계획이 0**이다(ADR-069 D1) — 소유자가 §14-8에서 둘을 함께 고른다.
-- 전환 창: §11.2 8a는 n150 geo **code-server만** 멈추고 geo-api는 9단계 게이트까지 serving한다. 소비자(와 센서)가 `.14`를
+- 전환 창: §11.2 8a는 n150 geo **code-server만** 멈추고 geo-api는 9단계 게이트까지 serving한다. 소비자(와 센서)가 n150을
   보면서 n150 geo가 없는 창은 **9단계에서 n150 geo-api를 멈춘 뒤 `ensure map`이 끝나기까지**뿐이고, 그 짧은 창에서만 connect
   timeout(2 s, Map ADR-110·concierge ADR-50)으로 실패한다.
 
@@ -321,7 +321,7 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
 | A. geo만 n150 잔류 | 메모리 조건이 가장 많은 서비스를 안 옮긴다 | **D6 미달 시의 기본값**으로 유지. 옮기면 n150은 디스크 ≈34 GB(geo 몫; +temp 13 GB·MV swap 11.7 GiB 창)·geo cs 피크 4.8 GiB를 해방한다(설계 §3.6의 183 GB는 geo+weather+transport 합계) |
 | B. 레지스트리 + 멀티아치(T-108) | 한 번 빌드, 두 호스트 pull | 기각(보류) — 새 기제(레지스트리·인증), 내용 해시 태그에 arch 없음이 선결, 호스트 2개에는 과함 |
 | C. n150 dump 복원만(풀로드 없음) | 2.18 h×3(전용 12500 시절 값), Track 1 재계획 0, 발급 키 보존 | 소유자 §14-8 선택지로 유지 — 지시 "다시 로드"가 우선이라 기본은 풀로드. **전제**: NOCREATEDB 롤에서 Dagster `db_restore`는 E0410 → 수동 `pg_restore`(`shared_admin`) 또는 ADR-58 롤 amendment가 답에 포함돼야 한다(D3-6) |
-| D. 트러스트 CIDR에 `.14` 추가(키 없이 통과) | 변경 최소 | 기각 — admin 면제 경로를 소비자에게 여는 것이고(컨텍스트 1) 키 정책이 무의미해진다 |
+| D. 트러스트 CIDR에 n150 추가(키 없이 통과) | 변경 최소 | 기각 — admin 면제 경로를 소비자에게 여는 것이고(컨텍스트 1) 키 정책이 무의미해진다 |
 | E. VWorld 폴백 복귀(설계 §14-21 (가)) | DB 키 0, env 키 공유 | 추천 철회 — Map이 VWorld 키 통로를 가드로 끊었고(Map ADR-110 결정 §4, #979) 08-13 사고 구성과 같다; (나) 소비자별 발급을 추천(D2) — 풀로드 재적재마다 재발급·Map 전부 재생성·concierge DB 설정 비용은 수용 |
 
 - 정확성: 호스트 이동은 geo 코드·계약을 바꾸지 않는다 — 바뀌는 것은 "누가 키를 대조당하는가"뿐이라 그것을
@@ -337,7 +337,7 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
 - 전용 PG 인스턴스 + NVMe로 geo의 IO 병목(temp spill·MV swap·GIN 빌드·dump)이 n150 공용 디스크 대기에서 벗어난다
   (단 PCIe 2.0 ×1 — 이득은 IOPS/지연, fio로 확인).
 - n150 디스크 ≈34 GB(geo 몫) 해방, geo cs 피크 메모리 해방, 공용 PG 연결 감소.
-- 키 정책이 명시된다 — 전환 뒤 peer `.14`는 CIDR 밖이라 면제 가능성이 구조적으로 0이 된다. 오늘도 면제가 아니라 키 경로였음은
+- 키 정책이 명시된다 — 전환 뒤 peer n150은 CIDR 밖이라 면제 가능성이 구조적으로 0이 된다. 오늘도 면제가 아니라 키 경로였음은
   코드(Map actor 헤더 0건)와 journal 2026-08-17(발급 키 전환 완료)로 닫혔다(컨텍스트 1); D2의 전환 전 기록 1회는 현재 값
   (active 키 수·Map 키 유효성 200/401)을 남기는 것이다.
 
@@ -350,7 +350,7 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
 - 풀로드 재적재·장애 재배포마다 키 재발급(D2 (나)) — Map `.env` + Map 전부 재생성 + concierge DB 설정, 3곳.
 - odroid 메모리 최악 창(geo run ‖ weather 적재 ‖ Opinet)은 RAM을 넘는다 — memswap 정책으로 run FAILURE가
   되게 두는 것이고, 그 run은 재실행이다. geo 백업·drill이 없어 복구 수단은 재적재뿐(비범위 승인).
-- 소비자가 `.13`을 보는 동안 odroid 다운은 RST가 아니라 timeout이다(소비자 ADR에서 connect timeout 분리).
+- 소비자가 odroid를 보는 동안 odroid 다운은 RST가 아니라 timeout이다(소비자 ADR에서 connect timeout 분리).
 - `docs/t055`·`docs/t108`의 x86·레지스트리 서술은 역사 기록으로 남고 정정 블록만 붙는다(본문 전면 개정 없음).
 
 ## 후속
@@ -369,7 +369,7 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
   `kor-travel-geo-dagster/tests/test_definitions.py:76-88`) + Dagster base digest 재핀(D7: amd64 manifest로 확인될 때만,
   `dagster.Dockerfile:34` + `tests/test_image_constraints.py`) + `.env.prod.example`·`docs/ports.md:34` 주석(D1·D2) + 소요 기록.
 - (open) T-326c — §11.2 9단계(소비자 URL 전환) 뒤 검증: 키 경로 200(발급 키), `/v2/reverse` p50/p95, odroid access log peer
-  `.14`, Track 1 센서 계획(T-325 구현 완료 시 1건 — dump 복원이면 0건; 미구현이면 해당 없음, journal에 어느 쪽인지 기록).
+  n150, Track 1 센서 계획(T-325 구현 완료 시 1건 — dump 복원이면 0건; 미구현이면 해당 없음, journal에 어느 쪽인지 기록).
 - (open) `docs/deploy/docker-compose.geo-source-vol.yml` 삭제 조건: Manager T-MGR-01d(상시 bind) 머지 **그리고** `geo-materialize`
   공유 볼륨이 Manager compose에 들어가거나 `source_rebuild_db` 경로 불사용 결정(D3-2).
 - (open, 저장소 밖) 전달할 정정: **Manager** — T-MGR-01d의 컨테이너 경로 `/source` → `/app/data/source`(D3-2); T-MGR-01d에
@@ -402,7 +402,7 @@ PG cgroup anon도 같은 창에 찍지만 그것은 이 게이트가 아니라 M
    `kor-travel-concierge`를 발급해 odroid에서 정상 응답(운영자 확인). 이로써 active 3건 = 소비자별 1개.
    **문서 정정**: D2·T-326a·런북의 `SELECT count(*) FROM ops.public_api_keys WHERE active`는 열 이름이 틀렸다(열은
    `state TEXT`) — `WHERE state = 'active'`로 고쳤다(이 PR).
-4. **D1·D5 env 확인(odroid geo-api)**: `KTG_ADMIN_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128`(`.14` 없음),
+4. **D1·D5 env 확인(odroid geo-api)**: `KTG_ADMIN_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128`(n150 없음),
    `KTG_BACKUP_SCHEDULE_ENABLED=false`, `KTG_VWORLD_API_KEY` 비어 있지 않음, `KTG_DAGSTER_URL=http://127.0.0.1:11002`(odroid 공용 plane
    webserver), `KTG_DAGSTER_PUBLIC_URL=https://dagster-sub.digitie.mywire.org` — §14-4(odroid plane 공개 host)는 `dagster-sub.`로
    실행됐다. `.env.prod.example`·`docs/ports.md`의 `12502` 서술을 이 사실로 정정(T-326b 수정 파일 중 둘).

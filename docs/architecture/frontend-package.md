@@ -362,7 +362,7 @@ T-049 구현으로 관리 UI에 `/admin/ops` 화면을 추가했다. `/admin/loa
 
 ## A7. 관찰가능성
 
-`kor-travel-geo-ui`는 Next.js 서버 프로세스에서 `/api/metrics`를 노출한다. Prometheus는 앱이 능동 연결하지 않는 pull 방식으로 이 endpoint를 scrape한다. 정확히 `/api/metrics`인 aggregate scrape 경로는 `no-store`로 공개하며, Web Vitals 수집 경로(`/api/metrics/web-vitals`)와 나머지 `/api/*`는 관리자 세션 게이트를 유지한다. 이 endpoint는 UI가 내부망에서만 운영된다는 기존 전제를 따른다. n150 중앙 Prometheus가 odroid `192.168.1.13:12505`(job `kor-travel-geo-ui`, Manager registry 파생)를 긁으므로 호스트/네트워크 ACL도 이 전제를 보장해야 한다.
+`kor-travel-geo-ui`는 Next.js 서버 프로세스에서 `/api/metrics`를 노출한다. Prometheus는 앱이 능동 연결하지 않는 pull 방식으로 이 endpoint를 scrape한다. 정확히 `/api/metrics`인 aggregate scrape 경로는 `no-store`로 공개하며, Web Vitals 수집 경로(`/api/metrics/web-vitals`)와 나머지 `/api/*`는 관리자 세션 게이트를 유지한다. 이 endpoint는 UI가 내부망에서만 운영된다는 기존 전제를 따른다. n150 중앙 Prometheus가 odroid `odroid:12505`(job `kor-travel-geo-ui`, Manager registry 파생)를 긁으므로 호스트/네트워크 ACL도 이 전제를 보장해야 한다.
 
 경보 규칙 정본은 `deploy/prometheus/alerts.yml`이다(동작 시험 `tests/prometheus/alerts_test.yml`, CI `policy` job). 평가·발송은 Manager가 한다(Manager ADR-70): Manager 저장소의 사본 `config/prometheus/rules/kor-travel-geo.yml`(머리 `# source: kor-travel-geo@<odroid에 배포된 sha> deploy/prometheus/alerts.yml`)을 n150 중앙 Prometheus가 읽고, Manager 수집 경보(`prometheus_alerts`)가 Telegram으로 보낸다(`warning`은 매일 요약). 규칙을 바꾸면 geo 배포 뒤 Manager PR로 사본을 갱신하고 n150에서 `prometheus`를 `up -d --no-deps --force-recreate`로 다시 만든다(lifecycle API가 없어 `/-/reload`는 쓰지 않는다).
 

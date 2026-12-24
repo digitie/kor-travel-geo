@@ -545,17 +545,9 @@ def ops_scopes(roles: frozenset[str]) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class GeoActionAccess(ActionAccess):
-    #: 다른 계정의 동작 기록까지 보는가 — 관리자만(ADR-076). 나머지는 자기 기록만 본다.
-    all_actors: bool = False
-
     @property
     def logs(self) -> bool:
         return can_read_audit(self.scopes)
-
-    @property
-    def audit_actor(self) -> str | None:
-        """동작 기록을 이 계정으로 좁힌다. ``None``이면 좁히지 않는다."""
-        return None if self.all_actors else self.actor
 
 
 def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
@@ -569,6 +561,8 @@ def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
         actor=actor,
         scopes=ops_scopes(roles),
         actions=frozenset(actions),
+        # 다른 계정의 동작 기록은 관리자만 본다(ADR-076).
+        # 공용 기본값은 모두 보는 것이라 항상 넘긴다.
         all_actors=ROLE_DESTRUCTIVE_ADMIN in roles,
     )
 

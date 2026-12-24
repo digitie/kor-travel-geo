@@ -47,6 +47,7 @@ from kortravelcommon.dagster_ops import RunControlError
 from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
 from kortravelcommon.ops.action_store import (
+    ACTION_VISIBLE_SQL,
     REPLAY_HEADERS,
     ActionRecord,
     ActionStore,
@@ -1134,8 +1135,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 for r in await conn.execute(text(
                     "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
                     "FROM ops.ops_action WHERE state = 'done' "
-                    "AND (CAST(:a AS text) IS NULL OR actor = CAST(:a AS text)) "
-                    "ORDER BY created_at DESC LIMIT 10"), {"a": caller.audit_actor})
+                    f"AND {ACTION_VISIBLE_SQL} ORDER BY created_at DESC LIMIT 10"),
+                    {"audit_actor": caller.audit_actor})
             ] if caller.logs else None
         datasets = await _datasets(rest)
         late = [d for d in datasets if d.state in ("stale", "failing")]

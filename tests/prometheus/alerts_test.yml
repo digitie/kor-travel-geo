@@ -15,7 +15,7 @@ tests:
   # 정상 운영: 0이 이어지면 울리지 않는다.
   - interval: 15s
     input_series:
-      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="odroid:12505",host="odroid",issue="unknown-role"}'
         values: '0x480'
     alert_rule_test:
       - eval_time: 2h
@@ -26,9 +26,9 @@ tests:
   # issue별로 갈라진다. 다른 job의 같은 이름 지표는 고르지 않는다.
   - interval: 15s
     input_series:
-      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="odroid:12505",host="odroid",issue="unknown-role"}'
         values: '0x40 1x400'
-      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="missing"}'
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="odroid:12505",host="odroid",issue="missing"}'
         values: '0x440'
       - series: 'ktg_ui_admin_roles_issues_total{job="other-ui",instance="127.0.0.1:1",issue="missing"}'
         values: '0x40 5x400'
@@ -58,7 +58,7 @@ tests:
   # UI 재시작(카운터가 0부터 다시)은 경보가 아니다. 재시작 뒤 보고는 다시 잡힌다(3 → 0 → 1).
   - interval: 15s
     input_series:
-      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="odroid:12505",host="odroid",issue="unknown-role"}'
         values: '3x300 0x40 1x100'
     alert_rule_test:
       - eval_time: 75m
@@ -86,7 +86,7 @@ tests:
   # 울리는 중 UI가 재시작해도(1 → 0) 풀리지 않는다 — increase()가 reset 전 증가를 더한다.
   - interval: 15s
     input_series:
-      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid",issue="unknown-role"}'
+      - series: 'ktg_ui_admin_roles_issues_total{job="kor-travel-geo-ui",instance="odroid:12505",host="odroid",issue="unknown-role"}'
         values: '0x40 1x40 0x100'
     alert_rule_test:
       - eval_time: 25m
@@ -111,7 +111,7 @@ tests:
   # 수집이 5분 넘게 끊기면 GeoUiScrapeDown이 운다(그동안 위 규칙은 울릴 수 없다). 4분은 아직 아니다.
   - interval: 15s
     input_series:
-      - series: 'up{job="kor-travel-geo-ui",instance="192.168.1.13:12505",host="odroid"}'
+      - series: 'up{job="kor-travel-geo-ui",instance="odroid:12505",host="odroid"}'
         values: '1x40 0x40'
     alert_rule_test:
       - eval_time: 14m
@@ -123,12 +123,12 @@ tests:
           - exp_labels:
               severity: critical
               job: kor-travel-geo-ui
-              instance: 192.168.1.13:12505
+              instance: odroid:12505
               host: odroid
             exp_annotations:
               summary: "Geo 관리 UI 지표 수집 실패"
               description: >-
-                n150 중앙 Prometheus가 192.168.1.13:12505의 `/api/metrics`를 5분째 긁지 못했다 — 그동안 geo UI 경보(GeoUiAdminRolesIssue)는 울릴 수 없다.
+                n150 중앙 Prometheus가 odroid:12505의 `/api/metrics`를 5분째 긁지 못했다 — 그동안 geo UI 경보(GeoUiAdminRolesIssue)는 울릴 수 없다.
                 odroid geo UI 컨테이너 상태와 n150→odroid 12505 연결을 확인한다.
 
   - interval: 1m
