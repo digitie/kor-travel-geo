@@ -10,9 +10,8 @@ import { initializePasswordStore } from "@kor-travel/ui/admin-password-rotation"
 import { GET, POST } from "@/app/api/auth/password/route";
 import {
   SESSION_COOKIE_NAME,
-  createSessionCookieValue,
-  revokeSessionCookieValue,
-  verifyConfiguredAdminPassword
+  adminAccounts,
+  createGeoSession
 } from "@/lib/auth";
 
 it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 교체하며 다른 세션을 끝낸다", async () => {
@@ -46,7 +45,7 @@ it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 
     vi.stubEnv("KTG_UI_SESSION_SECRET", randomUUID() + randomUUID());
     vi.stubEnv("KTG_UI_PASSWORD_DB", undefined);
     const source = new Headers({ "user-agent": agent });
-    const session = await createSessionCookieValue(source);
+    const session = await createGeoSession().issue(username, source);
     const url = origin + "/api/auth/password";
     const headers = { cookie: SESSION_COOKIE_NAME + "=" + session, "user-agent": agent };
     const get = () => fetch(url, { headers });
@@ -76,12 +75,12 @@ it("실제 HTTP 요청에서 세션·출처를 검사하고 재로그인 없이 
     expect(renewed).toMatch(new RegExp(`^${SESSION_COOKIE_NAME}=.`));
     headers.cookie = renewed;
     expect(await (await get()).json()).toEqual({ version: 1 });
-    expect(await verifyConfiguredAdminPassword(current)).toBe(false);
-    expect(await verifyConfiguredAdminPassword(next)).toBe(true);
-    await revokeSessionCookieValue(renewed.slice(SESSION_COOKIE_NAME.length + 1), source);
+    expect(await adminAccounts().login.verifyPassword(current, username)).toBe(false);
+    expect(await adminAccounts().login.verifyPassword(next, username)).toBe(true);
+    await createGeoSession().revoke(renewed.slice(SESSION_COOKIE_NAME.length + 1), source);
     expect((await post(origin)).status).toBe(401);
     unlinkSync(path);
-    await expect(verifyConfiguredAdminPassword(current)).rejects.toThrow();
+    await expect(adminAccounts().login.verifyPassword(current, username)).rejects.toThrow();
   } finally {
     server.close();
     vi.unstubAllEnvs();

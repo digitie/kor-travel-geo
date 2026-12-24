@@ -1,15 +1,10 @@
 import { hasAdminRole, type AdminRolesInput } from "@kor-travel/ui/admin-identity";
 
 /**
- * T-226: admin role labels + required-role guidance for danger actions.
+ * 계정의 권한과 Geo 역할.
  *
- * Mirrors the backend `api/security.py` ROLE_* constants. The backend `require_role`
- * dependency is the authoritative gate — these labels are display-only operator guidance
- * shown proactively next to high-risk actions so an operator knows the role they need
- * before attempting (and before hitting a 403).
- *
- * 공통 기준 역할(kor-travel-common ADR-024): `viewer` ⊂ `operator` ⊂ `admin`. Geo 고유 역할은 그대로 두고
- * `KTG_ADMIN_SESSION_ROLES`에 기준 역할을 쓰면 대응하는 Geo 역할로 펼친다(백엔드 `BASELINE_ROLE_GRANTS`와 같다).
+ * 계정 권한은 관리자(`admin`)와 운영자(`operator`)다. 관리 화면 서버는 그 이름을 그대로 API에 보내고, 화면은 버튼을
+ * 가르려고 API와 같은 표(`BASELINE_ROLE_GRANTS`)로 Geo 역할을 펼친다. 권한 판정의 정본은 API다.
  */
 export const KNOWN_ADMIN_ROLES = [
   "source_file_viewer",
@@ -20,7 +15,7 @@ export const KNOWN_ADMIN_ROLES = [
 
 export type AdminRole = (typeof KNOWN_ADMIN_ROLES)[number];
 
-/** 공통 기준 역할(낮은 권한부터). */
+/** 공통 기준 역할(낮은 권한부터, kor-travel-common ADR-024). */
 export const BASELINE_ADMIN_ROLES = ["viewer", "operator", "admin"] as const;
 export type BaselineAdminRole = (typeof BASELINE_ADMIN_ROLES)[number];
 
@@ -34,38 +29,11 @@ export const BASELINE_ROLE_GRANTS: Readonly<Record<BaselineAdminRole, readonly A
   admin: ["source_file_viewer", "source_file_manager", "rebuild_operator", "destructive_admin"]
 };
 
-export const GEO_ROLE_LABELS: Readonly<Record<AdminRole, string>> = {
-  source_file_viewer: "원천 파일 조회",
-  source_file_manager: "원천 파일 관리",
-  rebuild_operator: "DB 재구성 운영",
-  destructive_admin: "파괴적 작업 관리"
-};
-
-export function roleLabel(role: string): string {
-  const label = (GEO_ROLE_LABELS as Record<string, string>)[role];
-  return label ? `${role} (${label})` : role;
-}
-
-export function roleLabels(roles: string[]): string {
-  return roles.map(roleLabel).join(" + ");
-}
-
-/** 관리 UI 세션이 API에 싣는 역할 목록 환경변수(쉼표 구분). */
-export const ADMIN_SESSION_ROLES_ENV = "KTG_ADMIN_SESSION_ROLES";
-
-/**
- * `KTG_ADMIN_SESSION_ROLES`가 없을 때의 세션 역할. 파괴적 작업 권한(`destructive_admin` — run 강제 종료·재실행,
- * 스케줄·센서 켜고 끄기, 복원·교체 등)은 운영자가 명시해야만 붙는다. 공통 기준(값이 없으면 `admin`)과 달리
- * Geo는 역할 모델 도입(T-226) 때부터 이 기본값을 써 왔으므로 호환을 위해 유지한다(`operator` 상당).
- */
-export const DEFAULT_ADMIN_SESSION_ROLES: readonly AdminRole[] = [
-  "source_file_viewer",
-  "source_file_manager",
-  "rebuild_operator"
-];
-
-/** 세션 역할로 절대 허용하지 않는 값. `scheduler`는 Dagster 시스템 경로 전용이다(사람 세션이 쓰지 않는다). */
-const FORBIDDEN_SESSION_ROLES = new Set(["scheduler"]);
+/** 계정에 줄 수 있는 권한. id는 서버(`lib/auth.ts`의 계정 저장소)와 같아야 하고, 설명은 API가 나눈 권한을 적는다. */
+export const ACCOUNT_ROLES = [
+  { id: "admin", label: "관리자", description: "모든 화면. 계정, 설정, 키, 삭제, 복원과 일정 바꾸기" },
+  { id: "operator", label: "운영자", description: "조회, 원천 파일 올리기, 적재, 검증, 백업 만들기" }
+] as const;
 
 const BASELINE_ROLE_SET = new Set<string>(BASELINE_ADMIN_ROLES);
 
@@ -73,46 +41,13 @@ export function isBaselineRole(role: string): role is BaselineAdminRole {
   return BASELINE_ROLE_SET.has(role);
 }
 
-export class AdminSessionRolesError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AdminSessionRolesError";
-  }
-}
-
-/**
- * `KTG_ADMIN_SESSION_ROLES`를 읽어 세션 역할을 정한다. 값이 없거나 공백뿐이면 기본값이다.
- * 기준 역할(`viewer`·`operator`·`admin`)은 그 이름과 함께 대응하는 Geo 역할을 더한다.
- * 알 수 없는 역할·`scheduler`가 하나라도 있으면 오타로 권한이 조용히 넓어지거나 좁아지지 않도록
- * `AdminSessionRolesError`를 던진다(호출자는 fail-closed로 요청을 막는다).
- */
-export function resolveAdminSessionRoles(
-  env: Record<string, string | undefined> = process.env
-): SessionRole[] {
-  const raw = env[ADMIN_SESSION_ROLES_ENV]?.trim();
-  if (!raw) {
-    return [...DEFAULT_ADMIN_SESSION_ROLES];
-  }
-  const known = new Set<string>(KNOWN_ADMIN_ROLES);
+/** 계정의 권한을 화면이 쓰는 역할로 펼친다. 모르는 이름은 버린다. */
+export function accountSessionRoles(accountRoles: readonly string[]): SessionRole[] {
   const roles = new Set<SessionRole>();
-  for (const entry of raw.split(",")) {
-    const role = entry.trim();
-    if (!role) continue;
-    if (FORBIDDEN_SESSION_ROLES.has(role)) {
-      throw new AdminSessionRolesError(`${ADMIN_SESSION_ROLES_ENV}에 ${role} 역할은 쓸 수 없습니다.`);
-    }
-    if (isBaselineRole(role)) {
-      roles.add(role);
-      for (const granted of BASELINE_ROLE_GRANTS[role]) roles.add(granted);
-      continue;
-    }
-    if (!known.has(role)) {
-      throw new AdminSessionRolesError(`${ADMIN_SESSION_ROLES_ENV}에 알 수 없는 역할이 있습니다: ${role}`);
-    }
-    roles.add(role as AdminRole);
-  }
-  if (roles.size === 0) {
-    throw new AdminSessionRolesError(`${ADMIN_SESSION_ROLES_ENV}에 유효한 역할이 없습니다.`);
+  for (const role of accountRoles) {
+    if (!isBaselineRole(role)) continue;
+    roles.add(role);
+    for (const granted of BASELINE_ROLE_GRANTS[role]) roles.add(granted);
   }
   return [...roles];
 }
@@ -124,6 +59,11 @@ export function resolveAdminSessionRoles(
  */
 export function sessionHasAnyRole(sessionRoles: AdminRolesInput, required: readonly string[]): boolean {
   return required.some((role) => hasAdminRole(sessionRoles, role));
+}
+
+/** 관리자만 하는 일(삭제, 설정, 키, 복원, 작업 기록 조회)을 할 수 있는가. */
+export function isAdminSession(sessionRoles: AdminRolesInput): boolean {
+  return sessionHasAnyRole(sessionRoles, ["destructive_admin"]);
 }
 
 /** API ops_scopes는 같은 역할 집합에 ops:logs와 ops:metrics를 함께 부여한다. */

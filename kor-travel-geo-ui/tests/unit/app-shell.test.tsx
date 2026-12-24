@@ -20,7 +20,7 @@ const SIDEBAR_COLLAPSED_KEY = "kor-travel-geo:sidebar-collapsed";
 function renderShell(path = "/admin") {
   pathname.current = path;
   return render(
-    <AppShell logsAndMetrics>
+    <AppShell sessionRoles={["destructive_admin"]}>
       <p>본문</p>
     </AppShell>
   );
@@ -47,7 +47,7 @@ describe("AppShell — Common AdminShell 연결", () => {
 
   it("조회 전용이면 자원 메뉴를 숨기고 확장 페이지는 가장 긴 경로로 구분한다", () => {
     pathname.current = "/admin/ops/x/history";
-    render(<AppShell logsAndMetrics={false}><PageHeader title="운영 이력" /></AppShell>);
+    render(<AppShell sessionRoles={["source_file_viewer"]}><PageHeader title="운영 이력" /></AppShell>);
     expect(screen.queryByRole("link", { name: "자원·실시간 지표" })).toBeNull();
     expect(screen.queryByRole("link", { name: "API 호출" })).toBeNull();
     expect(screen.queryByRole("link", { name: "로그·요청 타임라인" })).toBeNull();
@@ -64,7 +64,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <AdminRuntimeProvider value={{ sessionRoles: [role], sessionRolesError: null, opsLiveUrl: "" }}>
+        <AdminRuntimeProvider value={{ sessionRoles: [role], opsLiveUrl: "" }}>
           <AdminHome />
         </AdminRuntimeProvider>
       </QueryClientProvider>
@@ -111,7 +111,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     pathname.current = "/admin";
     render(
       <AppShell
-        logsAndMetrics
+        sessionRoles={["destructive_admin"]}
         identity={{ name: "ops-admin", roles: [{ key: "operator", label: "운영자" }] }}
       >
         <p>본문</p>
@@ -130,7 +130,7 @@ describe("AppShell — Common AdminShell 연결", () => {
   it("세션 역할 설정을 읽지 못하면 계정 표시는 권한 확인 불가다(AC-17)", () => {
     pathname.current = "/admin";
     render(
-      <AppShell logsAndMetrics={false} identity={{ name: "ops-admin", roles: [], rolesStatus: "malformed" }}>
+      <AppShell sessionRoles={null} identity={{ name: "ops-admin", roles: [], rolesStatus: "malformed" }}>
         <p>본문</p>
       </AppShell>
     );
@@ -229,7 +229,7 @@ describe("AppShell — Common AdminShell 연결", () => {
   it("Common 상단 바 한 곳에 페이지 제목·설명·동작을 등록하고 본문 메타를 유지한다", () => {
     pathname.current = ADMIN_PAGES.opsHistory.path;
     render(
-      <AppShell logsAndMetrics>
+      <AppShell sessionRoles={["destructive_admin"]}>
         <PageHeader title="운영 이력" description="최근 운영 기록" actions={<button>새로 고침</button>} meta="기록 3건" />
         <p>본문</p>
       </AppShell>
@@ -267,7 +267,7 @@ describe("AppShell — Common AdminShell 연결", () => {
     fireEvent.click(screen.getByRole("button", { name: "메뉴 열기" }));
     await screen.findByRole("dialog");
     pathname.current = ADMIN_PAGES.sourceFiles.path;
-    view.rerender(<AppShell logsAndMetrics><p>다음 본문</p></AppShell>);
+    view.rerender(<AppShell sessionRoles={["destructive_admin"]}><p>다음 본문</p></AppShell>);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
     const current = screen.getByRole("navigation", { name: "주요 메뉴" });

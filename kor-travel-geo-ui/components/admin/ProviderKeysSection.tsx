@@ -6,7 +6,7 @@ import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAdminRuntime } from "@/lib/admin-runtime";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import {
   ApiError,
   getErrorMessage,
@@ -15,11 +15,8 @@ import {
   requestJson,
   type ProviderKeySettings
 } from "@/lib/api";
-import { sessionHasAnyRole } from "@/lib/roles";
 
 const PATH = "/admin/settings";
-/** `PATCH /v1/admin/settings`가 받는 역할. */
-const MANAGER_ROLES = ["destructive_admin"];
 const REJECTION_CODES = ["INVALID_PROVIDER_KEY", "SECRET_KEY_MISSING", "PROVIDER_KEYS_BUSY"];
 
 /** 서버가 저장을 거절한 이유. 모르는 오류면 null이고 공용 폼의 안내만 남는다. 입력한 값은 들어 있지 않다. */
@@ -33,9 +30,8 @@ function rejectionReason(error: unknown): string | null {
  * 여기서 바꾼 VWorld 키는 서버의 주소 조회에만 쓴다. 지도 키와 공개 API 기본 키는 환경 변수 그대로다.
  */
 export function ProviderKeysSection() {
-  const { sessionRoles } = useAdminRuntime();
-  // 세션 역할을 모르면 쓰기를 잠근다(AC-17). 권한 판정은 API가 한다.
-  const allowed = sessionHasAnyRole(sessionRoles, MANAGER_ROLES);
+  // 권한을 모르면 쓰기를 잠근다(AC-17). 권한 판정은 API가 한다.
+  const allowed = useIsAdmin();
   const [settings, setSettings] = useState<ProviderKeySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,7 +85,7 @@ export function ProviderKeysSection() {
             않습니다. 비워 둔 항목은 그대로 두며, 바꾼 키는 30초 안에 적용됩니다. 저장한 키를 읽지 못하면 환경 변수로
             대신하지 않습니다. 지도와 공개 API 기본 키는 여기서 바꿔도 달라지지 않습니다.
           </span>
-          <RoleRequirementNote roles={MANAGER_ROLES} note="키 저장·삭제" />
+          <RoleRequirementNote admin note="키 저장·삭제" />
         </>
       }
       fields={settings.provider_keys.map(providerKeyField)}
@@ -97,7 +93,7 @@ export function ProviderKeysSection() {
       readOnlyNotice={
         allowed
           ? "서버에 암호화 키(KTG_CREDENTIAL_ENCRYPTION_KEY)가 없어 저장할 수 없습니다."
-          : "필요한 역할이 없어 변경할 수 없습니다."
+          : "관리자만 바꿀 수 있습니다."
       }
       errorMessage={rejectionReason}
       onSave={update}

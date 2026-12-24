@@ -29,9 +29,9 @@ const inbound = {
 
 const fetchMock = vi.fn();
 
-function show(sessionRoles: string[] | null = roles, sessionRolesError: string | null = null) {
+function show(sessionRoles: string[] = roles) {
   return render(
-    <AdminRuntimeProvider value={{ sessionRoles, sessionRolesError, opsLiveUrl: "" }}>
+    <AdminRuntimeProvider value={{ sessionRoles, opsLiveUrl: "" }}>
       <OpsCallsPage />
     </AdminRuntimeProvider>
   );
@@ -54,15 +54,9 @@ afterEach(() => {
 });
 
 describe("Geo API 호출", () => {
-  it.each([["source_file_viewer"], [null]])("직접 이동해도 로그 권한이 없으면 요청하지 않는다 (%s)", role => {
-    show(role ? [role] : null);
+  it("직접 이동해도 로그 권한이 없으면 요청하지 않는다", () => {
+    show(["source_file_viewer"]);
     expect(screen.getByRole("alert")).toHaveTextContent("ops:logs");
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("잘못된 역할 설정은 세션 조회 전에 차단한다", () => {
-    show(roles, "PRIVATE");
-    expect(screen.getByRole("alert")).toHaveTextContent("역할 설정");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -150,7 +150,7 @@ test.describe("VWorld 설정 UI", () => {
   });
 });
 
-// 저장하려면 세션에 `destructive_admin`이 있어야 한다. 서버를 `KTG_ADMIN_SESSION_ROLES=admin`으로 띄운다.
+// 저장은 관리자 계정만 한다. 시험 세션은 첫 계정(관리자)이다.
 test.describe("외부 주소 서비스 API 키", () => {
   const PATH = "**/api/proxy/v1/admin/settings";
   const VALUE = "example-vworld-value";

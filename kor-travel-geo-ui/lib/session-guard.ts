@@ -1,6 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { SESSION_COOKIE_NAME, sanitizeLocalPath, verifySessionCookieValueNow } from "@/lib/auth";
+import { requestAdmin, sanitizeLocalPath, type AdminRequest } from "@/lib/auth";
 import { PATHNAME_HEADER } from "@/lib/session-headers";
 
 /**
@@ -27,22 +27,21 @@ import { PATHNAME_HEADER } from "@/lib/session-headers";
  * event, so the natural follow-up is to reject sessions issued before the newest logout event,
  * failing closed on backend error. Tracked as the #513 follow-up.
  */
-export async function sessionIsValidInNode(): Promise<boolean> {
+export async function adminInNode(): Promise<AdminRequest> {
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
-  const session = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionCookieValueNow(session, process.env, headerStore);
+  return requestAdmin({ cookies: cookieStore, headers: headerStore });
 }
 
 /**
- * Redirect to `/login` unless the caller holds a still-valid (non-revoked) session.
+ * Redirect to `/login` unless the caller holds a still-valid (non-revoked) session. Returns the account.
  *
  * Preserves where the operator was heading in `?next=` (the path is handed down by `proxy.ts`)
  * so a revoked session does not silently lose its destination on re-login.
  */
-export async function requireSession(): Promise<void> {
-  if (await sessionIsValidInNode()) {
-    return;
-  }
+export async function requireSession(): Promise<Extract<AdminRequest, { status: "valid" }>> {
+  const admin = await adminInNode();
+  if (admin.status === "valid") return admin;
+  if (admin.status === "password_change") redirect("/password");
   const headerStore = await headers();
   // Supplied by the proxy. Without it, send the operator to a bare /login.
   const requested = headerStore.get(PATHNAME_HEADER);

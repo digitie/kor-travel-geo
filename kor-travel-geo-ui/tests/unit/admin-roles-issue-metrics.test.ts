@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { ADMIN_ROLES_ISSUES } from "@kor-travel/ui/admin-roles-issues";
 import { createAdminRolesIssueMetrics, parseAdminRolesIssueReport } from "@kor-travel/ui/admin-metrics";
-import { SESSION_COOKIE_NAME, createSessionCookieValue } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, createGeoSession } from "@/lib/auth";
 import { GET } from "@/app/api/metrics/route";
 import { POST } from "@/app/api/metrics/admin-roles-issues/route";
 
@@ -155,7 +155,7 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
     const before = sample(await GET().text(), 'ktg_ui_admin_roles_issues_total{issue="too-many"}');
     expect(before).toBe(0);
     vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef".repeat(2));
-    const cookie = SESSION_COOKIE_NAME + "=" + await createSessionCookieValue();
+    const cookie = SESSION_COOKIE_NAME + "=" + await createGeoSession().issue("admin");
     const sameOrigin = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "http://ui.test", "sec-fetch-site": "same-origin", cookie },

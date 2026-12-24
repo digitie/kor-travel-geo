@@ -34,7 +34,7 @@ const board = (name: string) => Response.json({ data: { items: [{
 
 function show(page: React.ReactNode, role = viewer, opsLiveUrl = "") {
   return render(
-    <AdminRuntimeProvider value={{ sessionRoles: [role], sessionRolesError: null, opsLiveUrl }}>
+    <AdminRuntimeProvider value={{ sessionRoles: [role], opsLiveUrl }}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         {page}
       </QueryClientProvider>
@@ -207,7 +207,7 @@ it("세션이 바뀌면 예전 화면에서는 제출·상태 확인·새로 고
   fetchMock.mockResolvedValueOnce(roles(admin)).mockResolvedValueOnce(roles(admin, "next"));
   const { result } = renderHook(() => useGeoOpsActions("dagster", refresh), {
     wrapper: ({ children }) => (
-      <AdminRuntimeProvider value={{ sessionRoles: [admin], sessionRolesError: null, opsLiveUrl: "" }}>
+      <AdminRuntimeProvider value={{ sessionRoles: [admin], opsLiveUrl: "" }}>
         <GeoOpsSession access="read">{children}</GeoOpsSession>
       </AdminRuntimeProvider>
     )

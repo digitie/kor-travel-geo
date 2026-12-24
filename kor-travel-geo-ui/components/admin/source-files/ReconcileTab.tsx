@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import { getErrorMessage, postJson, requestJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { toast } from "@/lib/toast";
@@ -185,8 +186,12 @@ export function ReconcileTab() {
   });
   const { isPending: resolvePending, mutate: resolveMutate } = resolveItem;
 
-  // 정리 대상(미등록 stored object) — 수동 일괄 영구 삭제 (T-212, ADR-052).
-  const cleanupTargets = useMemo(() => items.filter(isBulkHardDeleteEligible), [items]);
+  // 정리 대상(미등록 stored object) — 관리자만 하는 수동 일괄 영구 삭제 (T-212, ADR-052).
+  const isAdmin = useIsAdmin();
+  const cleanupTargets = useMemo(
+    () => (isAdmin ? items.filter(isBulkHardDeleteEligible) : []),
+    [isAdmin, items]
+  );
   const selectedTargets = useMemo(
     () => cleanupTargets.filter((item) => selectedKeys.has(item.object_key as string)),
     [cleanupTargets, selectedKeys]
@@ -425,7 +430,8 @@ function ReconcileItemsPanel({
             />
           ) : undefined,
         cell: (item) => {
-          const eligible = isBulkHardDeleteEligible(item);
+          // 관리자가 아니면 정리 대상이 없다.
+          const eligible = cleanupTargets.includes(item);
           const objectKey = item.object_key ?? "";
           return eligible ? (
             <Checkbox
@@ -494,7 +500,7 @@ function ReconcileItemsPanel({
       }
     ],
     [
-      cleanupTargets.length,
+      cleanupTargets,
       onResolve,
       onToggleAllTargets,
       onToggleKey,
@@ -597,7 +603,7 @@ function BulkHardDeleteDialog({
             참조하는 객체는 백엔드 가드가 자동 제외(skip)합니다.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <RoleRequirementNote roles={["destructive_admin"]} />
+        <RoleRequirementNote admin />
         <ul className="key-list">
           {objectKeys.slice(0, 8).map((key) => (
             <li key={key} title={key}>

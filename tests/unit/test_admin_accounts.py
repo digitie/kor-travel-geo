@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 import pytest
@@ -114,7 +114,7 @@ async def test_every_write_is_admin_only_or_listed_for_operators() -> None:
 class _Repository:
     """`AdminRepository` 대신 저장할 값을 받아 둔다."""
 
-    rows: list[dict[str, Any]] = []
+    rows: ClassVar[list[dict[str, Any]]] = []
 
     def __init__(self, _engine: object) -> None:
         pass

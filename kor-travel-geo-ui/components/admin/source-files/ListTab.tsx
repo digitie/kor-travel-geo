@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/Panel";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import { getErrorMessage, postJson, requestJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { toast } from "@/lib/toast";
@@ -83,6 +84,7 @@ const GROUP_STATIC_COLUMNS: VirtualColumn<GroupRow>[] = [
 
 export function ListTab() {
   const queryClient = useQueryClient();
+  const isAdmin = useIsAdmin();
   const [lastResult, setLastResult] = useState<unknown>(null);
 
   const { data: sessions = EMPTY_SESSIONS, refetch, isLoading, error } = useQuery({
@@ -190,29 +192,31 @@ export function ListTab() {
               confirmLabel="복원 실행"
               onConfirm={() => mutateGroupAction({ groupId: row.groupId, action: "restore" })}
             />
-            <ConfirmActionDialog
-              trigger={
-                <Button
-                  aria-label="soft-delete"
-                  disabled={groupActionPending}
-                  size="icon-sm"
-                  title="soft-delete"
-                  type="button"
-                  variant="outline"
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              }
-              title="그룹 soft-delete"
-              description={`${row.category} · ${row.userYyyymm} 그룹을 soft-delete 상태로 표시합니다. 복원으로 되돌릴 수 있습니다.`}
-              confirmLabel="soft-delete 실행"
-              onConfirm={() => mutateGroupAction({ groupId: row.groupId, action: "soft-delete" })}
-            />
+            {isAdmin ? (
+              <ConfirmActionDialog
+                trigger={
+                  <Button
+                    aria-label="soft-delete"
+                    disabled={groupActionPending}
+                    size="icon-sm"
+                    title="soft-delete"
+                    type="button"
+                    variant="outline"
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                }
+                title="그룹 soft-delete"
+                description={`${row.category} · ${row.userYyyymm} 그룹을 soft-delete 상태로 표시합니다. 복원으로 되돌릴 수 있습니다.`}
+                confirmLabel="soft-delete 실행"
+                onConfirm={() => mutateGroupAction({ groupId: row.groupId, action: "soft-delete" })}
+              />
+            ) : null}
           </div>
         )
       }
     ],
-    [groupActionPending, mutateGroupAction]
+    [groupActionPending, isAdmin, mutateGroupAction]
   );
 
   return (

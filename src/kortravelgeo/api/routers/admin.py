@@ -2319,7 +2319,9 @@ async def run_due_scheduled_backup(
             job_id = await _launch_db_backup_dagster_run(client, get_settings(), payload)
             await client.record_audit_event(
                 action="db_backup.scheduled_run_due",
-                actor_type="ui" if ctx.has_any_role(frozenset({ROLE_DESTRUCTIVE_ADMIN})) else "scheduler",
+                actor_type=(
+                    "ui" if ctx.has_any_role(frozenset({ROLE_DESTRUCTIVE_ADMIN})) else "scheduler"
+                ),
                 actor_id=ctx.actor,
                 outcome="started",
                 payload={"job_id": job_id, "reason": status.reason},

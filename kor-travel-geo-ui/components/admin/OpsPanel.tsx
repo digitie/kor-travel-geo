@@ -29,6 +29,7 @@ import {
   TableStatsSnapshot,
   getErrorMessage
 } from "@/lib/api";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import { useGeoOpsRequest } from "@/lib/ops/use-geo-ops-signal";
 import { fingerprintFailureNote, recentFingerprintsMissing, sameDataAsPrevious, validDataToken } from "@/lib/dataset-token";
 import { formatBytes } from "@kor-travel/ui/ops";
@@ -212,6 +213,7 @@ export function OpsPanel() {
   const request = useGeoOpsRequest();
   const [opsData, setOpsData] = useState<OpsDataState>(initialOpsDataState);
   const [windowForm, setWindowForm] = useState<MaintenanceWindowFormState>(initialWindowFormState);
+  const isAdmin = useIsAdmin();
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -235,7 +237,7 @@ export function OpsPanel() {
     try {
       const [audit, snapshots, releases, artifacts, windows, stats, pgStats] =
         await Promise.allSettled([
-          request<AuditEvent[]>("/admin/ops/audit-events?limit=20"),
+          isAdmin ? request<AuditEvent[]>("/admin/ops/audit-events?limit=20") : [],
           request<DatasetSnapshot[]>("/admin/ops/snapshots?limit=10"),
           request<ServingRelease[]>("/admin/ops/releases?limit=10"),
           request<OpsArtifact[]>("/admin/ops/artifacts?limit=10"),
@@ -274,7 +276,7 @@ export function OpsPanel() {
       setRefreshing(false);
       setInitialLoading(false);
     }
-  }, [request]);
+  }, [isAdmin, request]);
 
   async function createWindow(confirmation: string) {
     try {
@@ -427,15 +429,17 @@ export function OpsPanel() {
           rows={artifacts}
         />
 
-        <OpsTablePanel
-          title="감사 이벤트"
-          caption="감사 이벤트 목록"
-          columns={auditEventColumns}
-          emptyHint="감사 이벤트가 없습니다."
-          loading={initialLoading}
-          rowKey={(r) => r.audit_event_id}
-          rows={auditEvents}
-        />
+        {isAdmin ? (
+          <OpsTablePanel
+            title="감사 이벤트"
+            caption="감사 이벤트 목록"
+            columns={auditEventColumns}
+            emptyHint="감사 이벤트가 없습니다."
+            loading={initialLoading}
+            rowKey={(r) => r.audit_event_id}
+            rows={auditEvents}
+          />
+        ) : null}
 
         <ActionResultPanel result={lastResult} />
       </div>

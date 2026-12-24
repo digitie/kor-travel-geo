@@ -54,6 +54,7 @@ import {
   stagePhase,
   terminalJobState
 } from "@/lib/backup-workflow";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import { selectLiveStreamIds } from "@/lib/live-stream-budget";
 import { httpUrlSchema } from "@/lib/schemas";
 import { shortHash } from "@/lib/source-files";
@@ -106,11 +107,11 @@ type BackupWorkflowStep = {
   needsDbLifecycle?: boolean;
 };
 
-const BACKUPS_TABS: { id: BackupsTabId; label: string }[] = [
+const BACKUPS_TABS: { id: BackupsTabId; label: string; adminOnly?: boolean }[] = [
   { id: "overview", label: "개요" },
   { id: "backup", label: "백업" },
-  { id: "restore", label: "복원" },
-  { id: "hotswap", label: "Hot-swap" },
+  { id: "restore", label: "복원", adminOnly: true },
+  { id: "hotswap", label: "Hot-swap", adminOnly: true },
   { id: "jobs", label: "작업" }
 ];
 const BACKUP_WORKFLOW_STEPS: BackupWorkflowStep[] = [
@@ -139,7 +140,10 @@ const BACKUP_WORKFLOW_STEPS: BackupWorkflowStep[] = [
 ];
 
 export function BackupsPanel({ initialTab = "overview" }: { initialTab?: BackupsTabId }) {
-  const [activeTab, setActiveTab] = useState<BackupsTabId>(initialTab);
+  const isAdmin = useIsAdmin();
+  const tabs = BACKUPS_TABS.filter((tab) => isAdmin || !tab.adminOnly);
+  const [selectedTab, setSelectedTab] = useState<BackupsTabId>(initialTab);
+  const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : "overview";
   const controller = useBackupsPanelController();
   const {
     allowedDirs,
@@ -166,9 +170,9 @@ export function BackupsPanel({ initialTab = "overview" }: { initialTab?: Backups
   return (
     <AdminTabs
       className="backups-shell"
-      items={BACKUPS_TABS.map((tab) => ({ value: tab.id, label: tab.label }))}
+      items={tabs.map((tab) => ({ value: tab.id, label: tab.label }))}
       label="백업/복원 관리 탭"
-      onValueChange={setActiveTab}
+      onValueChange={setSelectedTab}
       value={activeTab}
     >
       <AdminTabsContent value="overview">
@@ -176,7 +180,7 @@ export function BackupsPanel({ initialTab = "overview" }: { initialTab?: Backups
           <BackupsWorkflowGuide
             availableCount={availableArtifacts.length}
             lifecycleBlocked={dbLifecycleBlocked(lifecycle)}
-            onGoTo={setActiveTab}
+            onGoTo={setSelectedTab}
             onRefresh={loadAll}
             runningCount={runningCount}
             totalArtifacts={artifacts.length}
@@ -197,19 +201,23 @@ export function BackupsPanel({ initialTab = "overview" }: { initialTab?: Backups
           <BackupArtifactsPanel artifacts={artifacts} onDeleteArtifact={deleteArtifact} />
         </div>
       </AdminTabsContent>
-      <AdminTabsContent value="restore">
-        <RestoreWizard
-          lifecycle={lifecycle}
-          onSubmitted={(result) => {
-            recordResult(result);
-            void loadAll();
-          }}
-        />
-        <RestoreReconcilePanel />
-      </AdminTabsContent>
-      <AdminTabsContent value="hotswap">
-        <HotSwapTab lifecycle={lifecycle} />
-      </AdminTabsContent>
+      {isAdmin ? (
+        <>
+          <AdminTabsContent value="restore">
+            <RestoreWizard
+              lifecycle={lifecycle}
+              onSubmitted={(result) => {
+                recordResult(result);
+                void loadAll();
+              }}
+            />
+            <RestoreReconcilePanel />
+          </AdminTabsContent>
+          <AdminTabsContent value="hotswap">
+            <HotSwapTab lifecycle={lifecycle} />
+          </AdminTabsContent>
+        </>
+      ) : null}
       <AdminTabsContent value="jobs">
         <BackupJobsPanel jobRows={jobRows} onCancelJob={cancelJob} />
       </AdminTabsContent>
@@ -232,6 +240,9 @@ function BackupsWorkflowGuide({
   runningCount: number;
   totalArtifacts: number;
 }) {
+  const isAdmin = useIsAdmin();
+  const adminTabs = BACKUPS_TABS.filter((tab) => tab.adminOnly).map((tab) => tab.id);
+  const steps = BACKUP_WORKFLOW_STEPS.filter((step) => isAdmin || !step.tab || !adminTabs.includes(step.tab));
   const nextAction =
     totalArtifacts === 0
       ? "백업본이 없습니다 — [백업] 탭에서 첫 백업을 생성하세요."
@@ -243,7 +254,7 @@ function BackupsWorkflowGuide({
     <Panel actions={<RefreshButton onClick={onRefresh} />} title="백업/복원 다음 액션">
       <p className="backups-next-action">{nextAction}</p>
       <ol className="backups-guide">
-        {BACKUP_WORKFLOW_STEPS.map((step) => (
+        {steps.map((step) => (
           <li key={step.title}>
             <div className="backups-guide-step">
               <strong>{step.title}</strong>
@@ -821,7 +832,9 @@ function BackupArtifactActions({
   onDeleteArtifact: (artifactId: string) => Promise<void>;
   onView: (artifact: BackupArtifact) => void;
 }) {
-  const href = backupDownloadHref(a.download_url);
+  // 내려받기와 삭제는 관리자만 한다.
+  const isAdmin = useIsAdmin();
+  const href = isAdmin ? backupDownloadHref(a.download_url) : null;
   return (
     <div className="toolbar-inline">
       <Button
@@ -841,22 +854,24 @@ function BackupArtifactActions({
           </a>
         </Button>
       )}
-      <ConfirmActionDialog
-        confirmLabel="삭제"
-        description={
-          <>
-            백업본 <strong>{a.display_name ?? a.artifact_id}</strong>을(를) 영구
-            삭제합니다. 되돌릴 수 없습니다.
-          </>
-        }
-        onConfirm={() => onDeleteArtifact(a.artifact_id)}
-        title="백업본 삭제"
-        trigger={
-          <Button aria-label="삭제" size="icon-sm" title="삭제" type="button" variant="outline">
-            <Trash2 aria-hidden="true" size={16} />
-          </Button>
-        }
-      />
+      {isAdmin ? (
+        <ConfirmActionDialog
+          confirmLabel="삭제"
+          description={
+            <>
+              백업본 <strong>{a.display_name ?? a.artifact_id}</strong>을(를) 영구
+              삭제합니다. 되돌릴 수 없습니다.
+            </>
+          }
+          onConfirm={() => onDeleteArtifact(a.artifact_id)}
+          title="백업본 삭제"
+          trigger={
+            <Button aria-label="삭제" size="icon-sm" title="삭제" type="button" variant="outline">
+              <Trash2 aria-hidden="true" size={16} />
+            </Button>
+          }
+        />
+      ) : null}
     </div>
   );
 }

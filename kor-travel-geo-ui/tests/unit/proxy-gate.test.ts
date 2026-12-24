@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 
-import { SESSION_COOKIE_NAME, createSessionCookieValue } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, createGeoSession } from "@/lib/auth";
 import { PATHNAME_HEADER } from "@/lib/session-headers";
 import { config, proxy } from "@/proxy";
 
@@ -12,7 +12,7 @@ function makeRequest(path: string, init: { method?: string; headers?: Record<str
 }
 
 async function signedIn(): Promise<Record<string, string>> {
-  return { cookie: `${SESSION_COOKIE_NAME}=${await createSessionCookieValue()}` };
+  return { cookie: `${SESSION_COOKIE_NAME}=${await createGeoSession().issue("admin")}` };
 }
 
 beforeEach(() => vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef0123456789abcdef"));

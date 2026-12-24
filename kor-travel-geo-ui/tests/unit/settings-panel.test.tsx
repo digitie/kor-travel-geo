@@ -5,6 +5,7 @@ import { LoginHistorySection, SettingsPanel } from "@/components/admin/SettingsP
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import type { ExternalKey } from "@kor-travel/ui/public-api-keys";
 import type { AuditEvent } from "@/lib/api";
+import { renderAs } from "./helpers/render-as";
 
 const api = vi.hoisted(() => ({
   requestJson: vi.fn(),
@@ -68,15 +69,6 @@ beforeEach(() => {
   });
 });
 
-/** 키 관리 역할이 있는 관리 세션(레이아웃이 내려 주는 실행 값)으로 렌더한다. */
-function renderAsManager() {
-  return render(
-    <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], sessionRolesError: null, opsLiveUrl: "" }}>
-      <SettingsPanel />
-    </AdminRuntimeProvider>
-  );
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -90,7 +82,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
       keys.push(KEY);
       return { api_key: "issued-key-value-0001", item: KEY };
     });
-    renderAsManager();
+    renderAs("admin", <SettingsPanel />);
     await screen.findByText("발급한 키가 없습니다.");
     fireEvent.click(screen.getByRole("button", { name: "키 발급" }));
     fireEvent.change(await screen.findByLabelText("이름"), { target: { value: "운영 연동" } });
@@ -113,17 +105,18 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     await waitFor(() => expect(api.deleteJson).toHaveBeenCalledWith("/admin/public-api-keys/key-1"));
   });
 
-  it("키 관리 역할이 없는 세션은 보기만 하고 필요 역할을 안내한다", async () => {
+  it("운영자는 키와 저장소 설정을 보기만 하고 필요한 권한을 안내받는다", async () => {
     routeRequests({ keys: [KEY] });
-    render(
-      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], sessionRolesError: null, opsLiveUrl: "" }}>
-        <SettingsPanel />
-      </AdminRuntimeProvider>
-    );
+    renderAs("operator", <SettingsPanel />);
     expect((await screen.findAllByText("운영 연동")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "키 발급" })).toBeNull();
     expect(screen.queryByRole("button", { name: "운영 연동 키 폐기" })).toBeNull();
-    expect(screen.getAllByText(/필요 역할: source_file_manager \(원천 파일 관리\)/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/필요한 권한: 관리자/).length).toBeGreaterThan(0);
+    const storage = document.querySelector<HTMLElement>('[data-section="storage"]')!;
+    expect(await within(storage).findByLabelText("Bucket")).toBeDisabled();
+    expect(within(storage).getByRole("checkbox")).toBeDisabled();
+    expect(within(storage).queryByRole("button", { name: "저장" })).toBeNull();
+    expect(within(storage).getByRole("button", { name: "연결 테스트" })).toBeEnabled();
   });
 
   it("세션 역할을 모르면(레이아웃 밖) 키 발급을 잠근다(AC-17 fail-closed)", async () => {
@@ -174,7 +167,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
       access_key: { configured: true, hint: "wxyz" }, secret_key: { configured: true, hint: null },
       _body: body
     }));
-    render(<SettingsPanel />);
+    renderAs("admin", <SettingsPanel />);
     const access = await screen.findByLabelText("Access key");
     expect(access).toHaveValue("");
     expect(access).toHaveAccessibleDescription(/설정됨/);
@@ -215,7 +208,7 @@ it("다른 탭에서 로그아웃하면 이전 감사 요청을 취소하고 같
   const blocked = new Promise<void>(done => { resume = done; });
   vi.stubGlobal("fetch", vi.fn(async () => {
     if (revision === "third") await blocked;
-    return Response.json({ roles: ["source_file_manager"], revision });
+    return Response.json({ roles: ["destructive_admin"], revision });
   }));
   const pending: { signal: AbortSignal; resolve: (rows: AuditEvent[]) => void }[] = [];
   api.requestJson.mockImplementation((path: string, { signal }: { signal: AbortSignal }) => {
@@ -223,7 +216,7 @@ it("다른 탭에서 로그아웃하면 이전 감사 요청을 취소하고 같
     return new Promise<AuditEvent[]>(resolve => pending.push({ signal, resolve }));
   });
   render(
-    <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], sessionRolesError: null, opsLiveUrl: "" }}>
+    <AdminRuntimeProvider value={{ sessionRoles: ["destructive_admin"], opsLiveUrl: "" }}>
       <SecurityPanel section="audit" />
     </AdminRuntimeProvider>
   );

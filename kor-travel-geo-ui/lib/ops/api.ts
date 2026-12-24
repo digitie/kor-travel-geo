@@ -42,8 +42,7 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
   DAGSTER_UNAVAILABLE: "Dagster에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   DAGSTER_REPOSITORY_UNAVAILABLE: "Dagster 코드 위치를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   CURSOR_TAMPERED: "목록 위치가 바뀌었습니다. 처음부터 다시 불러와 주세요.",
-  CURSOR_EXPIRED: "목록 위치가 만료됐습니다. 처음부터 다시 불러와 주세요.",
-  ADMIN_SESSION_ROLES_INVALID: "관리 UI 세션 역할 설정(KTG_ADMIN_SESSION_ROLES)이 잘못돼 요청을 막았습니다."
+  CURSOR_EXPIRED: "목록 위치가 만료됐습니다. 처음부터 다시 불러와 주세요."
 };
 
 /** 화면에 보일 오류 문구(사람이 읽는 문장 + 필요하면 코드). */

@@ -3,7 +3,7 @@ import {
   filterBffResponseHeaders,
   forwardBffRequestHeaders
 } from "@kor-travel/ui/admin-bff";
-import { KNOWN_ADMIN_ROLES, type AdminRole, type SessionRole } from "@/lib/roles";
+import { KNOWN_ADMIN_ROLES, type AdminRole } from "@/lib/roles";
 
 // BFF route(`app/api/proxy/[...path]`)는 공용 `createBffHandler`(@kor-travel/ui/admin-bff)로 돈다. 이 파일은
 // Geo 고유 설정 — 허용 경로·전달 헤더 목록, 행위자·역할·내부 비밀 헤더, Origin 선택 전달 — 만 둔다.
@@ -42,7 +42,7 @@ type Env = Record<string, string | undefined>;
 
 export type LiveE2EAdminIdentity = {
   actor: string;
-  roles: readonly SessionRole[];
+  roles: readonly string[];
 };
 
 export function buildProxyTarget(

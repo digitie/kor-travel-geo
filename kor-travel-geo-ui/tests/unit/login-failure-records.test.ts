@@ -29,8 +29,7 @@ it("같은 주소에서 다섯 번 틀리면 막고, 막힌 시도까지 모두 
     statuses.push(response.status);
   }
   expect(statuses).toEqual([401, 401, 401, 401, 401, 429, 429]);
-  // DB 기준 제한은 이 다섯 줄을 센다. 재시작해도 막히려면 하나도 빠지면 안 된다. 공용 기록기의 기본값은 막힌
-  // 시도를 1분에 한 줄만 남기므로, 두 줄이 다 있으면 줄이기가 꺼진 것이다.
+  // 공용 기록기의 기본값은 막힌 시도를 1분에 한 줄만 남기므로, 두 줄이 다 있으면 줄이기가 꺼진 것이다.
   expect(recorded.filter((row) => row.reason === "invalid_credentials")).toHaveLength(5);
   expect(recorded).toHaveLength(7);
   expect(recorded.at(-1)).toMatchObject({ outcome: "denied", reason: "rate_limited", client_ip: "198.51.100.77" });

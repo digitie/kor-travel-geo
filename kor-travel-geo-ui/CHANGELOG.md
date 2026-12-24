@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Changed
+- **Breaking(운영)**: 관리자 계정을 여럿 두고 권한을 계정에서 읽는다(ADR-076). `KTG_ADMIN_SESSION_ROLES`는 없앴다. 지금의 계정이 첫
+  관리자가 되고 비밀번호와 로그인해 둔 세션은 그대로다. 삭제, 설정, 키, 복원, 작업 기록은 관리자만 한다.
+- 로그인 실패를 계정별로 세고 메모리에만 둔다. 화면 서버를 다시 시작하면 센 횟수가 비워진다.
 - Common UI 1.6.0·`vworld-map-web` 1.1.0으로 올렸다. BFF route는 공용 `createBffHandler`로 돈다: 원천 작업만 30분,
   나머지 295초 응답 상한(504 problem), upstream 연결 실패는 502 problem, 허용 밖 경로 403, 내부 API 리디렉션은 같은
   origin일 때만 `/api/proxy/…` 위치로 전달한다. 로그인 감사는 공용 HTTP sink(요청 ID는 `x-request-id` 헤더)로 보낸다.
@@ -17,7 +20,7 @@
   스케줄·센서·데이터셋 신선도다. 동작은 `POST /v1/ops/actions`(`Idempotency-Key`)로 보내고, 실시간 갱신은 API 공개 origin의
   WebSocket(`KTG_PUBLIC_API_URL`) 또는 BFF polling을 쓴다. 상단 바에 실시간 연결 배지가 있다. 기존 운영 이력·릴리스·스냅샷·
   유지보수 창은 `/admin/ops/x/history`로 옮겼다. 메뉴 "수집 파이프라인"은 "운영" 묶음으로 바뀌었다.
-- **Breaking(운영)**: UI 세션이 API에 싣는 역할을 `KTG_ADMIN_SESSION_ROLES`로 정한다. 기본값은
+- **Breaking(운영)**: UI 세션이 API에 싣는 역할을 `KTG_ADMIN_SESSION_ROLES`로 정한다(ADR-076에서 없앰). 기본값은
   `source_file_viewer,source_file_manager,rebuild_operator`라 `destructive_admin`은 명시해야만 붙는다(예전에는 모든 역할을 실었다).
   `scheduler`·알 수 없는 역할이 있으면 BFF가 프록시 요청을 막는다.
 - BFF 프록시가 `Idempotency-Key`를 넘기고, 브라우저 `Origin`은 `POST /v1/ops/live/ticket`에만 넘기며, 응답 헤더

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BackupsPanel } from "@/components/admin/BackupsPanel";
+import { renderAs } from "./helpers/render-as";
 
 const apiMocks = vi.hoisted(() => ({
   postJson: vi.fn(),
@@ -55,7 +56,7 @@ describe("BackupsPanel tab shell (T-248)", () => {
   });
 
   it("renders the five workflow tabs and the overview next-action guide", async () => {
-    render(<BackupsPanel />);
+    renderAs("admin", <BackupsPanel />);
     const tablist = await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
     expect(tablist).toBeTruthy();
     expect(tablist).toHaveClass("case-tab-list");
@@ -71,8 +72,18 @@ describe("BackupsPanel tab shell (T-248)", () => {
     expect(screen.getAllByText("CLI 전용").length).toBe(2);
   });
 
+  it("운영자에게는 복원 화면과 백업본 내려받기·삭제가 없다", async () => {
+    renderAs("operator", <BackupsPanel initialTab="restore" />);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["개요", "백업", "작업"]);
+    expect(screen.getByText("백업/복원 다음 액션")).toBeTruthy();
+    selectTab("백업");
+    expect((await screen.findAllByRole("button", { name: "manifest 보기" })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "다운로드" })).toBeNull();
+  });
+
   it("switches to the backup tab and shows the create form + artifacts list", async () => {
-    render(<BackupsPanel />);
+    renderAs("admin", <BackupsPanel />);
     await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
     selectTab("백업");
     expect(screen.getByText("DB Backup")).toBeTruthy();
@@ -91,7 +102,7 @@ describe("BackupsPanel tab shell (T-248)", () => {
   });
 
   it("shows the hot-swap plan UI (T-250)", async () => {
-    render(<BackupsPanel />);
+    renderAs("admin", <BackupsPanel />);
     await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
     selectTab("Hot-swap");
     expect(screen.getByText("1 · Hot-swap plan")).toBeTruthy();
@@ -115,7 +126,7 @@ describe("BackupsPanel tab shell (T-248)", () => {
       return [];
     });
 
-    render(<BackupsPanel />);
+    renderAs("admin", <BackupsPanel />);
     await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
     expect(apiMocks.requestJson).toHaveBeenCalledWith("/admin/db-capabilities");
     // overview: restore drill (3) and restore/hot-swap (4) steps carry the note

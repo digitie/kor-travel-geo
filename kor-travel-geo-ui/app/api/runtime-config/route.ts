@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { uiMetrics } from "@/lib/metrics";
 import { resolveVWorldApiKey } from "@/lib/runtime-config";
-import { sessionIsValidInNode } from "@/lib/session-guard";
+import { adminDenied } from "@/lib/auth";
+import { adminInNode } from "@/lib/session-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -12,11 +13,9 @@ export async function GET() {
     // This returns the VWorld API key, so it must not rely on the Edge middleware alone:
     // middleware cannot see revoked sessions, and a cookie copied before logout used to
     // still get the key back (issue #513). Re-validate in Node, where revocation lives.
-    if (!(await sessionIsValidInNode())) {
-      const denied = NextResponse.json(
-        { error: "AUTH_REQUIRED" },
-        { status: 401, headers: { "cache-control": "no-store" } }
-      );
+    const admin = await adminInNode();
+    if (admin.status !== "valid") {
+      const denied = adminDenied(admin.status);
       statusCode = denied.status;
       return denied;
     }

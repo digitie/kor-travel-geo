@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SourceFilesPanel } from "@/components/admin/source-files/SourceFilesPanel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api";
+import { renderAs } from "./helpers/render-as";
 
 const apiMocks = vi.hoisted(() => ({
   postJson: vi.fn(),
@@ -214,7 +215,7 @@ function renderPanel(initialTab?: Parameters<typeof SourceFilesPanel>[0]["initia
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
   // 앱 셸(app/providers.tsx)과 동일하게 TooltipProvider로 감싼다 (셀 툴팁 의존).
-  return render(
+  return renderAs("admin",
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <SourceFilesPanel initialTab={initialTab} />

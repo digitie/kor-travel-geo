@@ -34,7 +34,7 @@ function apiError(status: number, body: object) {
 
 function renderAs(...sessionRoles: string[]) {
   return render(
-    <AdminRuntimeProvider value={{ sessionRoles, sessionRolesError: null, opsLiveUrl: "" }}>
+    <AdminRuntimeProvider value={{ sessionRoles, opsLiveUrl: "" }}>
       <ProviderKeysSection />
     </AdminRuntimeProvider>
   );
@@ -113,7 +113,7 @@ describe("외부 주소 서비스 API 키", () => {
   it("역할이 없으면 저장과 삭제를 막는다", async () => {
     api.requestJson.mockResolvedValue(settings(SAVED));
     renderAs("source_file_manager");
-    expect(await screen.findByText("필요한 역할이 없어 변경할 수 없습니다.")).toBeInTheDocument();
+    expect(await screen.findByText("관리자만 바꿀 수 있습니다.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
     expect(screen.queryByRole("button", { name: /저장한 값 지우기/ })).toBeNull();
   });

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-ADMIN = {"X-KTG-Actor": "ops-admin", "X-KTG-Roles": "source_file_manager"}
+ADMIN = {"X-KTG-Actor": "ops-admin", "X-KTG-Roles": "admin,operator"}
 VIEWER = {"X-KTG-Actor": "ops-viewer", "X-KTG-Roles": "source_file_viewer"}
 PATH = "/v1/admin/public-api-keys"
 DEFAULT = "env-vworld-value"

@@ -32,20 +32,15 @@ export function GeoOpsSession({ children, clearOnFocus = false, access = "logs" 
   children: ReactNode;
   access?: "read" | "logs" | "metrics";
 }) {
-  const { sessionRoles, sessionRolesError } = useAdminRuntime();
+  const { sessionRoles } = useAdminRuntime();
   const allowed = access === "read"
     ? sessionHasAnyRole(sessionRoles ?? [], KNOWN_ADMIN_ROLES)
     : canReadLogsAndMetrics(sessionRoles);
-  const { scopeKey, verify } = useOpsRoleSession(
-    sessionRoles, !sessionRolesError && allowed
-  );
+  const { scopeKey, verify } = useOpsRoleSession(sessionRoles, allowed);
 
   if (!scopeKey) {
     const deniedCode = access === "read" ? "FORBIDDEN" : access === "metrics" ? "METRICS_DENIED" : "SCOPE_DENIED";
-    const error = sessionRolesError
-      ? opsErrorMessage(500, "ADMIN_SESSION_ROLES_INVALID")
-      : opsErrorMessage(403, deniedCode);
-    return <OpsScreenFallback slot="geo-ops-session" error={error} />;
+    return <OpsScreenFallback slot="geo-ops-session" error={opsErrorMessage(403, deniedCode)} />;
   }
 
   return (

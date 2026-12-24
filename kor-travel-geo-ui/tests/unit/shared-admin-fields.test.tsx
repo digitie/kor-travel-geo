@@ -4,6 +4,7 @@ import { SettingsPanel } from "@/components/admin/SettingsPanel";
 import { NumberField } from "@/components/admin/shared/NumberField";
 import { TypedConfirmField } from "@kor-travel/ui/typed-confirm-field";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
+import { renderAs } from "./helpers/render-as";
 
 vi.mock("@/lib/vworld-key", () => ({ useVWorldApiKey: () => ({ loading: true }) }));
 vi.mock("@/lib/api", async importOriginal => ({
@@ -23,7 +24,7 @@ describe("관리자 입력 안내", () => {
       unobserve = vi.fn();
       disconnect = vi.fn();
     });
-    render(<SettingsPanel />);
+    renderAs("admin", <SettingsPanel />);
     const endpoint = await screen.findByLabelText("Endpoint URL");
     const bucket = screen.getByLabelText("Bucket");
     expect(endpoint).not.toHaveAttribute("aria-describedby");

@@ -1,7 +1,6 @@
 "use client";
 
 import { useAdminRuntime } from "@/lib/admin-runtime";
-import { canReadLogsAndMetrics } from "@/lib/roles";
 
 import {
   Activity,
@@ -32,7 +31,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
   ADMIN_NAV_GROUPS,
   ADMIN_PAGES,
-  isViewerPage,
+  canOpenPage,
   type AdminPageKey
 } from "@/lib/admin-pages";
 import {
@@ -78,9 +77,8 @@ const pageIcons: Record<AdminPageKey, typeof Archive> = {
  */
 export function AdminHome() {
   const { sessionRoles } = useAdminRuntime();
-  const logsAndMetrics = canReadLogsAndMetrics(sessionRoles);
   const groups = ADMIN_NAV_GROUPS.map(group => ({
-    ...group, keys: group.keys.filter(key => logsAndMetrics || isViewerPage(ADMIN_PAGES[key].path))
+    ...group, keys: group.keys.filter(key => canOpenPage(ADMIN_PAGES[key].path, sessionRoles))
   })).filter(group => group.keys.length > 0);
   return (
     <div className="admin-home">
