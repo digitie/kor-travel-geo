@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from kortravelcommon.ops.action_store import ACTION_VISIBLE_SQL
 from kortravelcommon.ops.log_query import LogQuery, LogQueryEngine, LogSearchLimitError
 
 from kortravelgeo.api.log_redaction import redact_geo_log
@@ -51,8 +52,6 @@ _REQUEST_MESSAGE = f"""method || ' ' || {REQUEST_ROUTE_SQL} || ' ' || CAST(statu
     || ' (' || CAST(duration_ms AS text) || 'ms)'"""
 _ACTION_LEVEL = """CASE WHEN result IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"""
 _ACTION_MESSAGE = """action || ' → ' || coalesce(result, state)"""
-# 동작 기록은 관리자가 아니면 자기 것만 본다(ADR-076). 값이 NULL이면 거르지 않는다.
-_ACTION_ACTOR = "(CAST(:audit_actor AS text) IS NULL OR actor = CAST(:audit_actor AS text))"
 _STRUCTURED = f"""
 SELECT 'request:' || request_log_id AS log_id, at, 'request' AS source,
        {_REQUEST_LEVEL} AS level, 'http' AS logger, error_code AS event,
@@ -61,7 +60,7 @@ FROM ops.ops_request_log
 UNION ALL
 SELECT 'audit:' || CAST(id AS text), created_at, 'audit', {_ACTION_LEVEL},
        'ops.action', action, {_ACTION_MESSAGE}, request_id, NULL
-FROM ops.ops_action WHERE {_ACTION_ACTOR}
+FROM ops.ops_action WHERE {ACTION_VISIBLE_SQL}
 UNION ALL
 SELECT 'run:' || run_id, ended_at, 'run',
        CASE status WHEN 'FAILURE' THEN 'ERROR' WHEN 'CANCELED' THEN 'WARNING' ELSE 'INFO' END,
@@ -79,7 +78,7 @@ FROM ops.ops_log WHERE request_id = :rid
 UNION ALL
 SELECT created_at, 'action', 'audit:' || CAST(id AS text), {_ACTION_LEVEL},
        {_ACTION_MESSAGE}, NULL, NULL, NULL, NULL
-FROM ops.ops_action WHERE request_id = :rid AND {_ACTION_ACTOR}
+FROM ops.ops_action WHERE request_id = :rid AND {ACTION_VISIBLE_SQL}
 UNION ALL
 SELECT started_at, 'call', call_id,
        CASE WHEN {CALL_FAILED_SQL} THEN 'ERROR'
