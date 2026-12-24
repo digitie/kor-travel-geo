@@ -378,9 +378,10 @@ body {
   width: 16px;
 }
 
-/* 표의 한 칸에 놓는 아이콘 단추. 칸이 좁아도 세로로 쌓이지 않고, 넘치면 표가 옆으로 움직인다. */
+/* 표의 한 칸에 놓는 아이콘 단추. 칸이 좁으면 줄을 바꿔 모두 보이게 한다. */
 .icon-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -2548,5 +2549,10 @@ body {
   .report-row,
   .case-tab-list > [role="tab"] {
     min-height: 2.75rem;
+  }
+
+  /* 단추가 커서 줄을 바꾸면 세로로 길게 쌓인다. 한 줄로 두고 표를 옆으로 민다. */
+  .icon-actions {
+    flex-wrap: nowrap;
   }
 }

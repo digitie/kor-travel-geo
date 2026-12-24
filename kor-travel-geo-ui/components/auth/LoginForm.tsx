@@ -10,7 +10,6 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
     <AdminLoginPage
       brand={GEO_ADMIN_AREA}
       railService={GEO_RAIL_SERVICE}
-      surfaceClassName="geo-common-surface"
       defaultUsername="admin"
       nextPath={nextPath}
       timeoutMs={25_000}
