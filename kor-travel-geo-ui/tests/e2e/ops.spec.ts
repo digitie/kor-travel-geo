@@ -247,7 +247,8 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     await confirmButton.click();
 
     // 성공 toast + 서버 계약 body(confirmation/kind/reason) 그대로 전송.
-    await expect(page.getByText("유지보수 윈도우를 등록했습니다.")).toBeVisible();
+    // 화면 읽기 프로그램용 알림에도 같은 문장이 있어 정확히 일치하는 것만 본다.
+    await expect(page.getByText("유지보수 윈도우를 등록했습니다.", { exact: true })).toBeVisible();
     expect(postBody).not.toBeNull();
     expect(postBody).toMatchObject({
       confirmation: "CONFIRM",

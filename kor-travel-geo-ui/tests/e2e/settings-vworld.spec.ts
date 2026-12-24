@@ -69,7 +69,7 @@ test.describe("VWorld 설정 UI", () => {
     await input.fill("browser-key");
     await settingsSection(page, "VWorld 인증키").getByRole("button", { exact: true, name: "저장" }).click();
 
-    await expect(page.getByText("지도 설정을 저장했습니다.")).toBeVisible();
+    await expect(page.getByText("지도 설정을 저장했습니다.", { exact: true })).toBeVisible();
     await expect(statusValue(page, "적용 출처")).toHaveText("현재 탭 입력값");
     await expect(input).toHaveValue("browser-key");
     // 현재 탭 전용 값이라 장기·세션 웹 저장소 어디에도 쓰지 않는다.
