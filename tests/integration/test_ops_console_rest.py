@@ -150,6 +150,8 @@ def test_failure_list_cursor_is_signed(app: FastAPI) -> None:
 def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     run_id = str(uuid.uuid4())
 
+    marks: list[dict[str, str]] = []
+
     async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
         run = {"runId": run_id, "jobName": "db_backup", "status": "FAILURE",
                "startTime": 1765500000.0, "endTime": 1765500060.0, "updateTime": 1765500060.0,
@@ -157,7 +159,7 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
                "solidSelection": None, "stepKeysToExecute": None, "assetSelectionCount": 0,
                "assetCheckSelectionCount": 0,
                "tags": [{"key": "dagster/schedule_name", "value": "nightly"},
-                        {"key": "note", "value": "postgresql://u:pw@h/db"}],
+                        {"key": "note", "value": "postgresql://u:pw@h/db"}, *marks],
                "repositoryOrigin": {"repositoryLocationName": LOCATION,
                                     "repositoryName": "__repository__"},
                "stepStats": [{"stepKey": "dump", "status": "FAILURE", "startTime": 1765500000.0,
@@ -228,6 +230,15 @@ def test_runs_are_scoped_to_the_geo_location(app: FastAPI) -> None:
     assert no_phrase.status_code == 422 and no_phrase.json()["code"] == "CONFIRM_TEXT_MISMATCH"
     tagged = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=VIEWER).json()["data"]
     assert tagged["run"]["tags"]["note"] == "postgresql://redacted@h/db"
+    # 누가 실행했는지는 관리자와 본인만 본다.
+    for actor, seen_by in (("ops-operator", [ADMIN, OPERATOR]), ("ops-admin", [ADMIN])):
+        mine = {"kortravel/actor": actor, "kortravel/action_id": "a1"}
+        marks[:] = [{"key": key, "value": value} for key, value in mine.items()]
+        for headers in (ADMIN, OPERATOR, VIEWER):
+            shown = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}", headers=headers).json()
+            tags = shown["data"]["run"]["tags"]
+            assert {k: v for k, v in tags.items() if k in mine} == (
+                mine if headers in seen_by else {})
     events = _call(app, "GET", f"/v1/ops/dagster/runs/{run_id}/events", headers=VIEWER)
     assert events.status_code == 403  # 로그는 ops:logs
 
