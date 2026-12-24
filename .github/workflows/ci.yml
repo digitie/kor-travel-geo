@@ -451,9 +451,20 @@ jobs:
           node_modules/.bin/playwright install --with-deps chromium firefox
           bash ../scripts/ci_admin_shell.sh
 
+  # 배포하는 Dockerfile로 관리 화면 이미지를 만들어 띄운다(T-341).
+  admin-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the admin UI image
+        run: docker build -t geo-admin:ci kor-travel-geo-ui
+      - name: Open the login page and the map worker from the image
+        run: bash scripts/ci_admin_image.sh geo-admin:ci
+
   # 필수 검사는 이것 하나다. 다른 job이 실패하거나 취소되거나 건너뛰어지면 막는다. job을 더하면 needs에도 적는다.
   gate:
-    needs: [policy, backend, integration-postgis, dagster, frontend]
+    needs: [policy, backend, integration-postgis, dagster, frontend, admin-image]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
