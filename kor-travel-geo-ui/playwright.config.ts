@@ -20,6 +20,9 @@ const mockAuthStatePath = (browser: string) => `test-results/mock-auth/state-${b
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
+  // CI 실행기와 같은 수로 고정한다. 정하지 않으면 CPU 수에 따라 늘어나, 코어가 많은 개발 PC에서는
+  // 화면 서버 하나에 요청이 몰려 로그인·계정 시험이 시간 초과로 실패한다. `--workers`로 바꿀 수 있다.
+  workers: 2,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   globalSetup: mockLogin ? "./tests/e2e/mock-auth-setup.ts" : undefined,
