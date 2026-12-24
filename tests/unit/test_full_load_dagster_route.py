@@ -184,7 +184,7 @@ async def test_launch_full_load_batch_target_database_routes_rows_to_scratch_eng
         events["run_config"] = run_config
         return "run-fl-scratch"
 
-    monkeypatch.setattr(launch_mod, "ensure_scratch_database", fake_ensure)
+    monkeypatch.setattr(launch_mod, "create_scratch_database", fake_ensure)
     monkeypatch.setattr(launch_mod, "scratch_database_dsn", fake_scratch_dsn)
     monkeypatch.setattr(launch_mod, "create_async_engine", fake_create_engine)
     monkeypatch.setattr(launch_mod, "AdminRepository", _RecordingRepo)

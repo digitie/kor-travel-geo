@@ -331,7 +331,7 @@ async def test_scratch_full_load_refused_before_the_scratch_db_is_created(
     async def fail_launch(*_args: object, **_kwargs: object) -> str:
         raise AssertionError("no Dagster run may be launched")
 
-    monkeypatch.setattr(launch_mod, "ensure_scratch_database", fail_ensure)
+    monkeypatch.setattr(launch_mod, "create_scratch_database", fail_ensure)
     monkeypatch.setattr(launch_mod, "launch_dagster_run", fail_launch)
 
     with pytest.raises(UnsupportedOnInstanceError, match="scratch full-load"):

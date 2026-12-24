@@ -1,6 +1,6 @@
 """scratch_database_dsn unit coverage (T-290j staging blue-green).
 
-``ensure_scratch_database`` runs real CREATE DATABASE + schema DDL, so its round-trip lives
+``create_scratch_database`` runs real CREATE DATABASE + schema DDL, so its round-trip lives
 in ``tests/integration/test_scratch_db_roundtrip.py`` (opt-in ``KTG_TEST_PG_DSN``); here we
 pin the pure DSN-swap + identifier validation the launcher and op both rely on.
 """
@@ -26,13 +26,29 @@ def test_scratch_database_dsn_swaps_database_and_normalizes_driver() -> None:
 
 def test_scratch_database_dsn_preserves_existing_psycopg_driver() -> None:
     dsn = scratch_database_dsn(
-        "postgresql+psycopg://addr:addr@localhost:5432/kor_travel_geo", "scratch_db"
+        "postgresql+psycopg://addr:addr@localhost:5432/kor_travel_geo",
+        "kor_travel_geo_scratch_a1",
     )
     assert dsn.startswith("postgresql+psycopg://")
-    assert dsn.endswith("/scratch_db")
+    assert dsn.endswith("/kor_travel_geo_scratch_a1")
 
 
-@pytest.mark.parametrize("bad", ["bad name", "db; DROP DATABASE x", "1", "", "a" * 100])
-def test_scratch_database_dsn_rejects_invalid_identifier(bad: str) -> None:
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "bad name",
+        "db; DROP DATABASE x",
+        "",
+        "postgres",
+        "template1",
+        "kor_travel_geo",
+        "kor_travel_geo_restore_1",
+        "kor_travel_geo_scratch_",
+        "kor_travel_geo_scratch_A",
+        "kor_travel_geo_scratch_a\n",
+        "kor_travel_geo_scratch_" + "a" * 41,
+    ],
+)
+def test_only_scratch_names_are_accepted(bad: str) -> None:
     with pytest.raises(InvalidInputError):
         scratch_database_dsn("postgresql+psycopg://addr:addr@localhost:5432/db", bad)

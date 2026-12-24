@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from kortravelgeo.exceptions import InvalidInputError
+from kortravelgeo.infra.scratch_db import validate_scratch_database_name
 
 BATCH_SOURCE_KINDS: tuple[str, ...] = (
     "juso_text_load",
@@ -41,6 +42,8 @@ def validate_submitted_load(kind: str, payload: dict[str, Any]) -> None:
         _refuse_unknown(kind, payload)
         return
     _refuse_keys(payload, SUBMIT_BATCH_KEYS, kind)
+    if "target_database" in payload:
+        validate_scratch_database_name(payload["target_database"])
     # 기본 여섯 종류는 이름으로 고르므로 모르는 이름이 있으면 조용히 빠진다.
     payloads = payload.get("payloads")
     for child_kind in payloads if isinstance(payloads, dict) else ():

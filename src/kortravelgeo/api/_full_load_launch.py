@@ -34,7 +34,11 @@ from kortravelgeo.infra.concurrency import (
 )
 from kortravelgeo.infra.db_capabilities import require_db_lifecycle
 from kortravelgeo.infra.load_job_executor import LoadJobExecutor
-from kortravelgeo.infra.scratch_db import ensure_scratch_database, scratch_database_dsn
+from kortravelgeo.infra.scratch_db import (
+    create_scratch_database,
+    scratch_database_dsn,
+    validate_scratch_database_name,
+)
 from kortravelgeo.infra.source_rebuild_service import SourceRebuildService
 
 if TYPE_CHECKING:
@@ -60,7 +64,7 @@ async def _control_engine(
     if not target_database:
         yield engine
         return
-    await ensure_scratch_database(settings, str(target_database))
+    await create_scratch_database(settings, str(target_database))
     scratch_dsn = scratch_database_dsn(settings.pg_dsn, str(target_database))
     scratch_engine = create_async_engine(scratch_dsn)
     try:
@@ -143,7 +147,8 @@ async def launch_full_load_batch_dagster_run(
             )
         return await _launch_inserted_batch(engine, settings, root.job_id, checked)
     children = list(batch_children(payload))
-    if payload.get("target_database"):
+    if payload.get("target_database") is not None:
+        validate_scratch_database_name(payload["target_database"])
         # T-312: the scratch DB needs CREATE DATABASE via the maintenance DB — refuse (E0410)
         # before any DB is created or row inserted on an instance whose role cannot.
         await require_db_lifecycle(engine, settings, "scratch_full_load")

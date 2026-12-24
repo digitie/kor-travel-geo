@@ -113,7 +113,10 @@ def test_submitted_kinds_are_the_registered_loaders() -> None:
     ("kind", "payload"),
     [
         ("full_load_batch", {"payloads": _payloads(), "source_yyyymm": "202612"}),
-        ("full_load_batch", {"payloads": _payloads(), "target_database": "scratch"}),
+        (
+            "full_load_batch",
+            {"payloads": _payloads(), "target_database": "kor_travel_geo_scratch_a"},
+        ),
         (
             "full_load_batch",
             {"children": [{"kind": "bulk_load", "payload": {"path": "/data/b"}}], "source_set": {}},
@@ -144,3 +147,11 @@ def test_documented_load_requests_are_accepted(kind: str, payload: dict[str, obj
 def test_unknown_load_kinds_and_keys_are_refused(kind: str, payload: dict[str, object]) -> None:
     with pytest.raises(InvalidInputError, match="받지 않는"):
         validate_submitted_load(kind, payload)
+
+
+@pytest.mark.parametrize("name", ["kor_travel_geo", "postgres", "map", "", None, ["x"]])
+def test_only_scratch_databases_can_be_named(name: object) -> None:
+    with pytest.raises(InvalidInputError, match="target_database"):
+        validate_submitted_load(
+            "full_load_batch", {"payloads": _payloads(), "target_database": name}
+        )

@@ -13,36 +13,55 @@ for the ``CREATE DATABASE``).
 
 from __future__ import annotations
 
+import re
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text as sa_text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from kortravelgeo.infra.backup import normalize_sqlalchemy_dsn, validate_database_identifier
+from kortravelgeo.exceptions import ConflictError, InvalidInputError
+from kortravelgeo.infra.backup import normalize_sqlalchemy_dsn
 from kortravelgeo.infra.ops_console import ensure_ops_console_schema
 from kortravelgeo.infra.sql import INDEX_SQL, MV_SQL, SCHEMA_SQL, iter_sql_statements
 
 if TYPE_CHECKING:
     from kortravelgeo.settings import Settings
 
-__all__ = ["ensure_scratch_database", "scratch_database_dsn"]
+__all__ = ["create_scratch_database", "scratch_database_dsn", "validate_scratch_database_name"]
+
+#: 작업용 DB 이름. 서빙·관리·복원 DB와 겹치지 않는 접두만 받는다. PostgreSQL은 63바이트를
+#: 넘는 이름을 잘라 다른 이름으로 만들므로 길이도 여기서 막는다.
+_SCRATCH_NAME_RE = re.compile(r"kor_travel_geo_(?:scratch|fullload)_[a-z0-9_]{1,39}")
+#: duplicate_database, 그리고 같은 이름을 동시에 만들 때의 unique_violation.
+_ALREADY_EXISTS = frozenset({"42P04", "23505"})
+
+
+def validate_scratch_database_name(value: object) -> str:
+    """요청이 적은 작업용 DB 이름을 확인한다."""
+    if not isinstance(value, str) or not _SCRATCH_NAME_RE.fullmatch(value):
+        raise InvalidInputError(
+            "target_database는 kor_travel_geo_scratch_ 또는 kor_travel_geo_fullload_로 시작하는 "
+            "소문자·숫자·밑줄 63자 이하의 새 이름이어야 합니다."
+        )
+    return value
 
 
 def scratch_database_dsn(pg_dsn: str, db_name: str) -> str:
     """``pg_dsn`` with its database swapped to ``db_name`` (validated), SQLAlchemy-normalized."""
-    validate_database_identifier(db_name, "target_database")
+    validate_scratch_database_name(db_name)
     swapped = make_url(pg_dsn).set(database=db_name).render_as_string(hide_password=False)
     return normalize_sqlalchemy_dsn(swapped)
 
 
-async def _create_database_if_absent(pg_dsn: str, db_name: str) -> None:
+async def _create_new_database(pg_dsn: str, db_name: str) -> None:
     """``CREATE DATABASE db_name TEMPLATE template0`` via the cluster ``postgres`` DB.
 
     AUTOCOMMIT because ``CREATE DATABASE`` cannot run inside a transaction (mirrors
-    :func:`kortravelgeo.infra.restore_drill._create_drill_database`). Idempotent — a
-    concurrent create losing the race is swallowed.
+    :func:`kortravelgeo.infra.restore_drill._create_drill_database`).
+    ``CREATE DATABASE``의 결과로 판정하므로, 이미 있는 DB는 동시에 요청해도 쓰지 않는다.
     """
     maintenance_dsn = (
         make_url(pg_dsn).set(database="postgres").render_as_string(hide_password=False)
@@ -52,28 +71,28 @@ async def _create_database_if_absent(pg_dsn: str, db_name: str) -> None:
     )
     try:
         async with engine.connect() as conn:
-            exists = await conn.scalar(
-                sa_text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": db_name}
+            await conn.execute(
+                sa_text(f'CREATE DATABASE "{db_name}" TEMPLATE template0 ENCODING \'UTF8\'')
             )
-            if not exists:
-                await conn.execute(
-                    sa_text(f'CREATE DATABASE "{db_name}" TEMPLATE template0 ENCODING \'UTF8\'')
-                )
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) in _ALREADY_EXISTS:
+            raise ConflictError("target_database가 이미 있습니다. 새 이름을 쓰세요.") from exc
+        raise
     finally:
         await engine.dispose()
 
 
-async def ensure_scratch_database(settings: Settings, db_name: str) -> str:
-    """Create ``db_name`` (if absent) and fresh-init its schema; return its scratch DSN.
+async def create_scratch_database(settings: Settings, db_name: str) -> str:
+    """Create the new ``db_name`` and fresh-init its schema; return its scratch DSN.
 
-    Idempotent. Applies SCHEMA_SQL (incl. ``CREATE EXTENSION postgis``) + INDEX_SQL +
-    MV_SQL and seeds the C1~C17 consistency registry — identical to ``ktgctl init-db`` —
+    이미 있는 DB는 409로 거절한다. Applies SCHEMA_SQL (incl. ``CREATE EXTENSION postgis``) +
+    INDEX_SQL + MV_SQL and seeds the C1~C17 consistency registry — identical to ``ktgctl init-db`` —
     so the scratch DB is a valid ``full_load_batch`` target. Serving is never opened:
     every statement runs against the scratch DSN (and the maintenance ``postgres`` DB for
     the ``CREATE``).
     """
-    validate_database_identifier(db_name, "target_database")
-    await _create_database_if_absent(settings.pg_dsn, db_name)
+    validate_scratch_database_name(db_name)
+    await _create_new_database(settings.pg_dsn, db_name)
     target_dsn = scratch_database_dsn(settings.pg_dsn, db_name)
 
     engine = create_async_engine(target_dsn)
