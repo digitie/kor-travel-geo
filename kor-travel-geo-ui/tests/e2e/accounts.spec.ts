@@ -18,12 +18,13 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ animations: "disabled", path: join(shots, `accounts-${page.viewportSize()?.width}-${name}.png`) });
 }
 
-/** 로그인과 첫 비밀번호 화면의 메뉴 자리가 관리 화면의 메뉴와 같은 색이고, 단추도 메뉴와 같은 색표를 쓰는지 본다. */
+/** 로그인과 첫 비밀번호 화면의 메뉴 자리가 관리 화면의 메뉴와 같은 색이고, 단추도 그 색인지 본다. */
 async function expectRailTone(page: Page, rail: string, submit: string) {
   const area = page.locator("[data-slot=admin-login-rail]");
   await expect(area.locator("[data-slot=login-brand]")).toHaveText(GEO_ADMIN_AREA);
   await expect(area).toHaveCSS("background-color", rail);
   await expect(page.locator(submit)).toHaveAttribute("data-kt-service", GEO_RAIL_SERVICE);
+  await expect(page.locator(submit)).toHaveCSS("background-color", rail);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 }
 

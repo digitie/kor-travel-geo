@@ -200,7 +200,7 @@ export const OPS_MENU_GROUPS = opsMenuGroups({
   })
 });
 
-/** 시스템 그룹의 표준 항목(AC-3: 파일 관리 → 백업 → 설정). 조회·진단 화면은 AppShell이 맨 끝에 붙인다. */
+/** 시스템 그룹의 표준 항목(AC-3: 파일 관리 → 백업 → 설정). 조회·진단 화면은 components/layout/admin-menu.tsx가 맨 끝에 붙인다. */
 export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: "settings", apiCheck: "apiCheck" } as const satisfies Record<
   string,
   AdminPageKey
