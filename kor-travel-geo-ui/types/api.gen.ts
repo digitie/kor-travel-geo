@@ -5171,6 +5171,8 @@ export interface components {
             blockers: components["schemas"]["OpsScheduleIssue"][];
             /** Daily Share */
             daily_share: number | null;
+            /** Day Reason */
+            day_reason?: ("crowded" | "not_today") | null;
             /** Revision */
             revision: number;
             timeline: components["schemas"]["OpsCollectionTimeline"] | null;
