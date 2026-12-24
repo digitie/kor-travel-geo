@@ -69,6 +69,7 @@ __all__ = [
     "SOURCE_UPLOAD_REGISTER",
     "RequestContext",
     "get_request_context",
+    "presents_admin_identity",
     "require_role",
     "resolve_request_context",
 ]
@@ -112,7 +113,7 @@ ROLE_IMPLIES: dict[str, str] = {
 }
 
 #: 기준 역할이 주는 Geo 역할. 기존 라우트 가드(``require_role(ROLE_SOURCE_FILE_MANAGER)`` 등)를
-#: 바꾸지 않고 ``KTG_ADMIN_SESSION_ROLES=admin`` 같은 기준 역할 세션을 받기 위한 표다. 요청이
+#: 바꾸지 않고 관리 화면 계정의 권한(``admin``·``operator``)을 받기 위한 표다. 요청이
 #: 직접 실어 온 기준 역할만 펼친다(앱 역할에서 유도한 기준 역할은 다시 펼치지 않는다 —
 #: ``destructive_admin`` 하나만 가진 세션이 원천 파일 관리 권한을 얻지 않게).
 BASELINE_ROLE_GRANTS: dict[str, frozenset[str]] = {
@@ -206,6 +207,13 @@ def _admin_proxy_secret_matches(request: Request, settings: Settings) -> bool:
     if not actual:
         return False
     return constant_time_equal(actual, expected.get_secret_value())
+
+
+def presents_admin_identity(request: Request) -> bool:
+    """관리자 프록시만 보내는 헤더가 있는가. 인증한 것은 아니다."""
+    return any(
+        name in request.headers for name in (ACTOR_HEADER, ROLES_HEADER, ADMIN_PROXY_SECRET_HEADER)
+    )
 
 
 def resolve_request_context(request: Request, settings: Settings) -> RequestContext | None:
