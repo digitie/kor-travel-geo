@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "kortravelgeo-dagster"
 version = "0.1.0"
 description = "Dagster code location for kor-travel-geo backup/restore and ETL orchestration."
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 license = { text = "GPL-3.0-only" }
 authors = [{ name = "digitie" }]
 keywords = ["kor-travel-geo", "dagster", "etl", "postgis", "geocoding"]
@@ -15,7 +15,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
 dependencies = [
@@ -65,7 +65,7 @@ module_name = "kortravelgeo_dagster.definitions"
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 # Kept consistent with the repo root ``pyproject.toml`` select set.
@@ -80,7 +80,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "TCH", "RUF", "A
 "src/kortravelgeo_dagster/**/*.py" = ["TC001", "TC002", "TC003"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true
 explicit_package_bases = true
 mypy_path = "src"

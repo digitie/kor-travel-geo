@@ -72,7 +72,7 @@ class SharedPythonConsumptionTests(unittest.TestCase):
                         "kor-travel-geo-dagster/docker/constraints-dagster.txt",
                     ],
                     "build-tools": True,
-                    "python-version": "3.12",
+                    "python-version": "3.14",
                 }
             ],
         )

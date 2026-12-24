@@ -65,7 +65,7 @@ class GdalCacheBoundaryTests(unittest.TestCase):
 
     def test_same_locked_mount_on_gdal_and_application_build_commands(self) -> None:
         mount = (
-            "--mount=type=cache,id=geo-gdal-py312-d348349087e7-${TARGETARCH},"
+            "--mount=type=cache,id=geo-gdal-py314-6d1ef73b35eb-${TARGETARCH},"
             "target=/root/.cache/pip,sharing=locked"
         )
         for path in (_API, _CS):
@@ -85,7 +85,7 @@ class GdalCacheBoundaryTests(unittest.TestCase):
                 self.assertIn('"gdal==${GDAL_VERSION}"', command)
                 self.assertIn("if lib_version not in python_version:", (_ROOT / path).read_text())
                 bases = [value for kind, value in instructions(path) if kind == "FROM"]
-                self.assertTrue(all(value.startswith("python:3.12") for value in bases))
+                self.assertTrue(all(value.startswith("python:3.14") for value in bases))
 
     @staticmethod
     def _application_command(path: str) -> str:
@@ -203,7 +203,7 @@ if "wheel" in args:
     wheel=next(x.split("=",1)[1] for x in args if x.startswith("--wheel-dir="))
     p=Path(wheel);p.mkdir(parents=True)
     version=next(x.split("==",1)[1] for x in args if x.startswith("gdal=="))
-    (p/("gdal-"+version+"-cp312-cp312-linux_aarch64.whl")).write_bytes(b"local-wheel-stub")
+    (p/("gdal-"+version+"-cp314-cp314-linux_aarch64.whl")).write_bytes(b"local-wheel-stub")
 if "--prefix=/install" in args:
     assert "--only-binary=gdal" in args
     wheels=[Path(x) for x in args if x.endswith(".whl")]

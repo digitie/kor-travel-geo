@@ -22,7 +22,7 @@ ux = ["kor-travel-geo-ui"]
 root = "."
 constraints = ["docker/constraints-shared-python.txt", "kor-travel-geo-dagster/docker/constraints-dagster.txt"]
 build-tools = true
-python-version = "3.12"
+python-version = "3.14"
 
 [[frontend]]
 package = "kor-travel-geo-ui/package.json"

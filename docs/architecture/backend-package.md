@@ -137,7 +137,7 @@ __all__ = ["AsyncAddressClient", "dto", "exceptions", "__version__"]
 [project]
 name = "kor-travel-geo"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
   "pydantic>=2.9,<3",
   "pydantic-settings>=2.5",
@@ -162,13 +162,13 @@ dev     = ["pytest>=8.3", "pytest-asyncio>=0.24", "pytest-postgresql>=6.1",
 kor-travel-geo = "kortravelgeo.cli.main:app"
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 [tool.ruff.lint]
 select = ["E","F","W","I","N","UP","B","A","C4","SIM","TCH","RUF","ASYNC"]
 
@@ -1650,7 +1650,7 @@ services:
 steps:
   - uses: actions/checkout@v4
   - uses: actions/setup-python@v5
-    with: { python-version: '3.12' }
+    with: { python-version: '3.14' }
   - run: pip install -e ".[api,loaders,dev]"
   - run: ruff check .
   - run: mypy src/kortravelgeo
