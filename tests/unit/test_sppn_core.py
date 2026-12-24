@@ -52,7 +52,7 @@ class _SppnGeocodeRepo:
         _ = region_hint
         return None
 
-    async def fuzzy_roads(self, parts, *, limit: int = 5, region_hint=None):
+    async def fuzzy_roads(self, parts, *, region_hint=None):
         _ = region_hint
         return []
 

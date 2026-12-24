@@ -4595,6 +4595,14 @@
             ],
             "title": "Rncode Full"
           },
+          "type": {
+            "enum": [
+              "ROAD",
+              "PARCEL"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
           "zip_no": {
             "anyOf": [
               {
@@ -4608,6 +4616,7 @@
           }
         },
         "required": [
+          "type",
           "refined",
           "confidence"
         ],

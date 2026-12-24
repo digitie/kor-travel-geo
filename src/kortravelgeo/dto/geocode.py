@@ -68,6 +68,8 @@ class SppnMakareaContext(FrozenModel):
 class GeocodeAlternative(FrozenModel):
     """입력에 맞는 구역이 둘 이상일 때의 다른 후보."""
 
+    # 도로명 주소와 지번이 함께 후보일 수 있다("중구 남성로 108").
+    type: VWorldAddressType
     refined: RefinedAddress
     point: Point | None = None
     confidence: float = Field(ge=0.0, le=1.0)

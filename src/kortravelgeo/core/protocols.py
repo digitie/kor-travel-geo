@@ -34,7 +34,7 @@ class AddressLookup:
     buld_nm: str | None = None
     pt_source: Literal["entrance", "centroid"] | None = None
     confidence: float = 1.0
-    # 지번 조회와, 없어진 시군구로 적은 도로명 주소의 조회가 채운다. ``ambiguous``이면
+    # 지번 조회와, 시군구를 하나로 정할 수 없는 도로명 주소의 조회가 채운다. ``ambiguous``이면
     # ``alternatives``에 같은 조건의 다른 후보가 있다.
     region_match: JibunRegionMatch | None = None
     alternatives: tuple[AddressLookup, ...] = ()
@@ -180,7 +180,6 @@ class GeocodeRepo(Protocol):
         self,
         parts: AddrParts,
         *,
-        limit: int = 5,
         region_hint: RegionHint | None = None,
     ) -> list[AddressLookup]: ...
 

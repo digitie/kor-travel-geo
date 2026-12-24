@@ -67,7 +67,7 @@ def geocode_v2_from_v1(inp: GeocodeV2Input, response: GeocodeResponse) -> Geocod
         )
         if extension is not None:
             candidates.extend(
-                _candidate_from_alternative(inp, response, extension, alternative)
+                _candidate_from_alternative(inp, extension, alternative)
                 for alternative in extension.alternatives or ()
             )
     return GeocodeV2Response(
@@ -81,10 +81,10 @@ def geocode_v2_from_v1(inp: GeocodeV2Input, response: GeocodeResponse) -> Geocod
 
 def _candidate_from_alternative(
     inp: GeocodeV2Input,
-    response: GeocodeResponse,
     extension: GeocodeExtension,
     alternative: GeocodeAlternative,
 ) -> CandidateV2:
+    address_type: AddressType = "road" if alternative.type == "ROAD" else "parcel"
     metadata = {
         "bd_mgt_sn": alternative.bd_mgt_sn,
         "rncode_full": alternative.rncode_full,
@@ -95,10 +95,10 @@ def _candidate_from_alternative(
     }
     return CandidateV2(
         confidence=alternative.confidence,
-        match_kind=_geocode_match_kind(inp, response),
+        match_kind="keyword" if inp.keyword else address_type,
         address=_address_from_v1(
             full=alternative.refined.text,
-            address_type=response.input.type,
+            address_type=address_type,
             structure=alternative.refined.structure,
             metadata=metadata,
         ),

@@ -4297,6 +4297,11 @@ export interface components {
             refined: components["schemas"]["RefinedAddress"];
             /** Rncode Full */
             rncode_full?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "ROAD" | "PARCEL";
             /** Zip No */
             zip_no?: string | null;
         };

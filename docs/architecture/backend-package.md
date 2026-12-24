@@ -305,12 +305,12 @@ await client.geocode(query="왕산로 189-4", sig_cd="11230", bjd_cd="1123010700
 ### `core/geocoder.py` 흐름
 
 1. `parse_address` → `AddrParts`. `sgg_nrm` 없으면 `InvalidAddressError`.
-2. `type=="road"`: 도로명/본번/부번/지하구분 검증 → `repo.lookup_by_road(...)`. 실패 시 `fallback != "off"`면 `repo.fuzzy_roads(...)`로 5개 후보 재시도 (`confidence = sim`). T-171 이후 fuzzy fallback도 `buld_mnnm`/`buld_slno`/`buld_se_cd`를 모두 맞춘 뒤 `similarity DESC → entrance 우선 → bd_mgt_sn` 순서로 결정적으로 정렬한다.
+2. `type=="road"`: 도로명/본번/부번/지하구분 검증 → `repo.lookup_by_road(...)`. 실패 시 `fallback != "off"`면 `repo.fuzzy_roads(...)`로 재시도 (`confidence = sim`). 가장 비슷한 후보를 시군구마다 한 건씩 받고, 둘 이상의 시군구에 있으면 `ambiguous`로 알린다. 이름이 "로"로 끝나는 법정동(남성로·시장북로·세종로)은 지번도 찾는다. T-171 이후 fuzzy fallback도 `buld_mnnm`/`buld_slno`/`buld_se_cd`를 모두 맞춘 뒤 `similarity DESC → entrance 우선 → bd_mgt_sn` 순서로 결정적으로 정렬한다.
 3. `type=="parcel"`: 동/번지 검증 → `repo.lookup_by_jibun(...)`. 세종특별자치시(`sido_without_sgg`)는 `sgg_nm IS NULL`을 명시한 별도 SQL로 `idx_mv_jibun_name_exact`를 번지·리까지 타고, 시군구 대신 읍면동으로 같은 이름의 리(조치원읍·전의면 신흥리)를 가른다(T-320).
 4. 결과 없으면 `GeocodeResponse(status="NOT_FOUND")`.
 5. `RefinedAddress(text, structure)` 빌드. `GeocodeExtension(source="local", confidence, bd_mgt_sn, rncode_full, bjd_cd, zip_no, zip_source, buld_nm)`.
 
-Confidence 산정은 T-172 이후 `kortravelgeo.core.confidence`가 담당한다. Local exact 기본값은 `1.0`이고, `pt_source="centroid"`는 `0.82` cap을 적용한다. 국가지점번호 10m grid cell 후보는 geocode/reverse 모두 `0.72`, VWorld fallback은 `0.70`, Juso fallback은 `0.65`다. 지번 조회가 법정동을 정하지 못한 답(`ambiguous`)은 `0.5`, 없어진 읍·면 이름을 새 이름으로 추정한 답은 `0.7`을 넘지 않는다. Reverse v2 주소 후보는 `1 - distance_m / radius_m` 선형식으로 거리 증가에 따라 단조 감소한다.
+Confidence 산정은 T-172 이후 `kortravelgeo.core.confidence`가 담당한다. Local exact 기본값은 `1.0`이고, `pt_source="centroid"`는 `0.82` cap을 적용한다. 국가지점번호 10m grid cell 후보는 geocode/reverse 모두 `0.72`, VWorld fallback은 `0.70`, Juso fallback은 `0.65`다. 법정동이나 시군구를 정하지 못한 답(`ambiguous`)은 `0.5`, 없어진 읍·면 이름을 새 이름으로 추정한 답은 `0.7`을 넘지 않는다. Reverse v2 주소 후보는 `1 - distance_m / radius_m` 선형식으로 거리 증가에 따라 단조 감소한다.
 
 `fallback="api"`는 core가 직접 HTTP를 호출하지 않는다. `AsyncAddressClient.geocode()`가 내부 v1 호환 geocode 경로를 실행하다가 로컬 core 결과가 `NOT_FOUND`일 때만 `infra/external_api.py::ExternalGeocodeClient`를 호출하고, 결과를 후보 schema로 투영한다. 호출 순서는 vworld 주소 좌표 API → juso 검색 + 좌표 API다. Juso 좌표 API의 `admCd`/`rnMgtSn`/`udrtYn`/`buldMnnm`/`buldSlno`는 `core.address.AddressCodeSet`으로 정규화한 뒤 전달한다(T-056). 외부 응답은 내부적으로 `GeocodeResponse` DTO로 변환한 뒤 공개 응답에서는 `CandidateV2.source = "vworld" | "juso"`로 노출한다. 단, T-057 region hint가 명시된 요청에서는 외부 provider가 hint를 보존하지 못하므로 로컬 `NOT_FOUND` 뒤에도 외부 fallback을 호출하지 않는다.
 

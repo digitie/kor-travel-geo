@@ -333,7 +333,8 @@ def test_text_search_queries_use_slim_mv_before_target_join() -> None:
     fuzzy_sql = str(geocode_repo._FUZZY_ROADS)
     search_sql = str(search_repo._SEARCH_SQL)
 
-    assert "WITH candidates AS MATERIALIZED" in fuzzy_sql
+    assert "WITH matched AS MATERIALIZED" in fuzzy_sql
+    assert "DISTINCT ON (m.si_nm, m.sgg_nm)" in fuzzy_sql
     assert "FROM mv_geocode_text_search ts" in fuzzy_sql
     assert "AND ts.buld_mnnm = :mnnm" in fuzzy_sql
     assert "AND ts.buld_slno = :slno" in fuzzy_sql
