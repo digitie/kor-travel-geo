@@ -102,13 +102,13 @@ def test_dockerfile_installs_the_code_location_under_the_constraints() -> None:
     )
 
 
-def test_dockerfile_base_images_are_one_digest_pinned_python_312() -> None:
+def test_dockerfile_base_images_are_one_digest_pinned_python_314() -> None:
     bases = re.findall(r"^FROM\s+(\S+)", _DOCKERFILE.read_text(encoding="utf-8"), re.MULTILINE)
     assert len(bases) == 2, bases
     # builder and runtime share one base: the GDAL binding built in the builder links the
     # libgdal of that debian release.
     assert len(set(bases)) == 1, bases
-    assert re.fullmatch(r"python:3\.12-slim-trixie@sha256:[0-9a-f]{64}", bases[0]), bases[0]
+    assert re.fullmatch(r"python:3\.14-slim-trixie@sha256:[0-9a-f]{64}", bases[0]), bases[0]
 
 
 def _declared_requirements() -> list[Requirement]:
