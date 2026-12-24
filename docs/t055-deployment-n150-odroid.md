@@ -8,7 +8,7 @@
 
 ### 2026-10-13 정정 — Odroid는 실측됐고 x86 가정은 오류다 (ADR-070)
 
-아래 본문은 2026-05-27 시점의 계획이며 **역사 기록으로 그대로 둔다.** 2026-10-13 odroid(192.168.1.13) 비root
+아래 본문은 2026-05-27 시점의 계획이며 **역사 기록으로 그대로 둔다.** 2026-10-13 odroid 비root
 읽기 전용 실측(설계 fact base §A2 — 저장소 밖 수치)으로 다음이 확정됐다. 결정·전환 계획은
 [ADR-070](adr/070-odroid-host-and-empty-host-full-load.md)(proposed, 미구현)이 정본이고, 호스트 초기화·PG 인스턴스는
 Manager ADR-58이 정본이다.
@@ -21,7 +21,7 @@ Manager ADR-58이 정본이다.
 | OS / Docker | "Ubuntu 26.04 또는 Debian 12" | **실측** noble userland + PID1 systemd 245(focal) + kernel 5.10.198; Docker 29.1.3, `docker compose` v2·buildx 없음(설치는 **계획**); cgroup v1(memory on, swap accounting on) |
 | PostgreSQL | 아래 "Odroid 권장" 열(`shared_buffers` 2 GB·`effective_cache_size` 6 GB·`work_mem` 32 MB …) | 아래 "권장" 열은 **무효** — 값은 Manager ADR-58 결정 (8)(proposed, 미구현)이 정본이고 여기 복제하지 않는다(`mem_limit` 가드 vs 하드 캡은 설계 §14-14 소유자 결정, 열림). "RAM 8GB라면 `shared_buffers` 축소"(남은 위험 절)는 T-326a n150 anon·T-326b odroid 실측 뒤 닫는다 |
 | MV swap temp | "+11.67GiB" 위치 미명시 | **계획**(ADR-070 D3·Manager ADR-58 결정 (4) 파생 규칙 R5, fstab bind 미완): odroid에서는 PGDATA·temp가 NVMe(`/mnt/media/kor-travel/shared-data/pgdata`) 전제 — eMMC(33 G free)에는 둘 수 없다 |
-| 접근 | — | **실측** WSL에서 직접 `ssh digitie@192.168.1.13` 가능, NOPASSWD sudo·docker 그룹·NTP 수동 활성화 **완료**(2026-10-13 03:4xZ); timesyncd 부팅 순서 drop-in·compose v2/buildx·방화벽·fstab bind·swapfile은 **미완** |
+| 접근 | — | **실측** WSL에서 직접 `ssh odroid` 가능, NOPASSWD sudo·docker 그룹·NTP 수동 활성화 **완료**(2026-10-13 03:4xZ); timesyncd 부팅 순서 drop-in·compose v2/buildx·방화벽·fstab bind·swapfile은 **미완** |
 
 - **종료(2026-12-24, 소유자 결정)**: 아래 부하 측정(T-326a)은 하지 않는다. #728 배포 전후 24시간의 응답 시간 비교로 갈음했다.
   T-063은 N150의 geo가 은퇴해 비교할 대상이 없어 닫았다. 아래는 당시 계획의 기록이다.

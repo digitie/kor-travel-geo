@@ -126,14 +126,14 @@ WSL 직접 ssh·NOPASSWD sudo·docker 그룹·NTP 수동 동기까지 완료, ti
    `.env` `KOR_TRAVEL_MAP_KOR_TRAVEL_GEO_API_KEY` 갱신 + n150 `ensure map`(Map 컨테이너 **전부** 재생성, Map ADR-110 결정 §4(a))
    + concierge admin 설정(DB 우선) 갱신; (가) 폴백이면 DB에 키를 **발급하지 않고**(하나라도 있으면 폴백 off) Map `.env`를 VWorld
    키로 되돌려야 하는데 Map 가드(#979)가 막는다 — Map ADR-110은 채택 불가로 둔다.
-6. smoke: 키 경로 `GET /v2/reverse`·`POST /v2/dataset/version` 200 — n150에서 `curl --interface 192.168.1.14
-   'http://192.168.1.13:12501/v2/reverse?…&key=<Map .env 키(5단계 뒤의 발급 키)>'`(대상은 **odroid `.13`**; 전환 **전** `.14` 기록은
+6. smoke: 키 경로 `GET /v2/reverse`·`POST /v2/dataset/version` 200 — n150에서 `curl --interface <n150 주소>
+   'http://odroid:12501/v2/reverse?…&key=<Map .env 키(5단계 뒤의 발급 키)>'`(대상은 **odroid**; 전환 **전** n150 기록은
    ADR-070 D2·T-326a (2)). 데이터 수용 기준: batch run의 consistency report PASS + `mv_geocode_target`·`tl_juso_text` `count(*)` > 0,
    그리고 T-326a에서 미리 찍은 **n150 운영 `count(*)`**와 비교해 차이가 기준월 차이로 설명 가능(숫자 둘 다 journal). 6,416,637은
    T-061/T-290l 참고값(`docs/t055:112`, journal 2026-07-12)일 뿐 통과 조건이 아니다 — 새 원천 ZIP은 기준월이 달라 일치하지 않는다.
 7. (다음 날, geo 야간 job 창 밖) 소비자 URL 전환(설계 §11.2 9단계 — Manager·HAProxy; n150 geo-api stop → `ensure map` 사이의
    짧은 창만 connect timeout). ADR-069(T-325)가 **구현돼 있으면** Track 1 센서가 새 `data_token`으로 전량 재계획을 만든다(수용,
-   ADR-070 D8); 미구현이면 센서·재계획 없이 소비자가 즉시 `.13`을 본다.
+   ADR-070 D8); 미구현이면 센서·재계획 없이 소비자가 즉시 odroid를 본다.
 
 ### 소요 기록
 
