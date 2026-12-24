@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
-import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/LoginForm";
-import {
-  SESSION_COOKIE_NAME,
-  sanitizeLocalPath,
-  verifySessionCookieValueNow
-} from "@/lib/auth";
+import { sanitizeLocalPath } from "@/lib/auth";
+import { adminInNode } from "@/lib/session-guard";
 
 export const metadata: Metadata = {
   title: "로그인"
@@ -21,10 +17,8 @@ export default async function LoginPage({
   const nextPath = sanitizeLocalPath(
     typeof params.next === "string" ? params.next : undefined
   );
-  const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
-  const session = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (await verifySessionCookieValueNow(session, process.env, headerStore)) {
-    redirect(nextPath);
-  }
+  const { status } = await adminInNode();
+  if (status === "valid") redirect(nextPath);
+  if (status === "password_change") redirect("/password");
   return <LoginForm nextPath={nextPath} />;
 }

@@ -21,8 +21,11 @@ Dagster `full_load_batch`를 **serving DB를 건드리지 않고** 격리된 스
 로드·swap한다. `payload.target_database`가 그 스위치다.
 
 - API 런처(`_full_load_launch.launch_full_load_batch_dagster_run`)가 `target_database`를 보면
-  `ensure_scratch_database`(= `ktgctl init-db` 시퀀스: SCHEMA_SQL+INDEX_SQL+MV_SQL+consistency
+  `create_scratch_database`(= `ktgctl init-db` 시퀀스: SCHEMA_SQL+INDEX_SQL+MV_SQL+consistency
   registry)로 스크래치 DB를 만들고, root/child `load_jobs` 행을 **스크래치 엔진**에 넣는다.
+  이름은 `kor_travel_geo_scratch_` 또는 `kor_travel_geo_fullload_`로 시작하는 새 이름만 받는다(소문자·숫자·밑줄,
+  63자 이하). 이미 있는 DB는 역할과 상관없이 409로 거절하므로, 실패한 실행을 다시 할 때는 새 이름을 쓰거나 아래
+  "검증 / 정리"로 먼저 지운다. 정합성 단계 재개에는 `target_database`를 쓸 수 없다.
 - Dagster op(`run_full_load_batch_op`)이 같은 `target_database`로 스크래치 엔진을 해석해
   `execute_load_job`(adopt/lease/heartbeat)와 `run_full_load_batch`(DAG) 양쪽에 넘긴다. run 종료 시
   엔진 dispose.

@@ -137,7 +137,7 @@ __all__ = ["AsyncAddressClient", "dto", "exceptions", "__version__"]
 [project]
 name = "kor-travel-geo"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
   "pydantic>=2.9,<3",
   "pydantic-settings>=2.5",
@@ -162,13 +162,13 @@ dev     = ["pytest>=8.3", "pytest-asyncio>=0.24", "pytest-postgresql>=6.1",
 kor-travel-geo = "kortravelgeo.cli.main:app"
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 [tool.ruff.lint]
 select = ["E","F","W","I","N","UP","B","A","C4","SIM","TCH","RUF","ASYNC"]
 
@@ -1018,7 +1018,7 @@ ADR-017에 따라 `full_load_batch`는 실행 핸들러가 없는 root job으로
 
 T-050 4차 이후 `mv_refresh` handler가 성공하면 `ops.dataset_snapshots`와 `ops.serving_releases`를 자동 기록한다. `full_load_batch`가 등록한 swap은 root payload의 `source_set`, 최신 consistency report, 주요 row count를 snapshot으로 고정하고 `release_kind='full_load'` active release를 만든다. 단독 refresh는 `release_kind='manual_rebuild'`로 기록한다. 새 active release를 만들기 전 기존 active release는 같은 transaction에서 `superseded`로 전환하며, 변경 이력은 `ops.audit_events`에 남긴다.
 
-`full_load_batch` payload는 enqueue 직전에 `infra.batch.batch_children()`에서 검증한다. 기본 경로는 `payload.payloads` 객체에 source child 6종을 모두 넣어야 하며, 각 child payload는 실제 로더가 요구하는 `path` 또는 `source_path`를 포함해야 한다. 이 검증은 REST `/v1/admin/loads`와 라이브러리 `AsyncAddressClient.submit_load("full_load_batch", ...)`가 같은 helper를 공유하므로 두 표면에서 동일하게 적용된다.
+`full_load_batch` payload는 enqueue 직전에 `infra.batch.batch_children()`에서 검증한다. 기본 경로는 `payload.payloads` 객체에 source child 6종을 모두 넣어야 하며, 각 child payload는 실제 로더가 요구하는 `path` 또는 `source_path`를 포함해야 한다. REST `/v1/admin/loads`는 정한 종류와 키만 받고 나머지는 400이다. 매칭 세트, 정합성 재개, 강제 승격은 `rebuild-db`로만 한다. `batch_children()` 검증은 REST `/v1/admin/loads`와 라이브러리 `AsyncAddressClient.submit_load("full_load_batch", ...)`가 같은 helper를 공유하므로 두 표면에서 동일하게 적용된다.
 
 ```json
 {
@@ -1650,7 +1650,7 @@ services:
 steps:
   - uses: actions/checkout@v4
   - uses: actions/setup-python@v5
-    with: { python-version: '3.12' }
+    with: { python-version: '3.14' }
   - run: pip install -e ".[api,loaders,dev]"
   - run: ruff check .
   - run: mypy src/kortravelgeo

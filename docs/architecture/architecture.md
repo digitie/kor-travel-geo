@@ -28,7 +28,7 @@
   Admin UI에서 생성한 공개 API key가 DB에 있으면 그 key만 유효하고, 아직 생성된 DB key가 없으면
   `KTG_VWORLD_API_KEY`가 기본 key다. trusted proxy identity가 확인된 UI 요청은 Admin API와
   같은 기준으로 key 검증을 우회한다.
-- Admin UI는 단일 admin 로그인으로 보호되며, `/v1/admin/*`는 Next.js admin proxy가 trusted
+- Admin UI는 계정마다 권한(관리자·운영자)을 두고 로그인으로 보호하며(ADR-076), `/v1/admin/*`는 Next.js admin proxy가 trusted
   peer와 shared secret으로 주입한 admin role header만 신뢰한다(ADR-064).
 
 ## 백엔드 계층 (`kor-travel-geo`)
@@ -291,7 +291,7 @@ T-050 5차부터 `ops.table_stats_snapshots`는 수동 capture API뿐 아니라 
 ## 운영 환경
 
 - DB: PostgreSQL 16 + PostGIS 3.4 (또는 호환 마이너 버전). `pg_trgm`, `unaccent` 확장 사용.
-- 백엔드 런타임: Python 3.12, `uvicorn --workers 2 --proxy-headers` 권장. ARM 8GB 환경에서는 워커 수를 보수적으로.
+- 백엔드 런타임: Python 3.14, `uvicorn --workers 2 --proxy-headers` 권장. ARM 8GB 환경에서는 워커 수를 보수적으로.
 - 프론트엔드: Node.js 20 LTS, Next.js 16. 사내망 또는 VPN 뒤에서만 접근 (별도 애플리케이션 인증 없음).
 - 외부 노출이 필요하면 nginx/traefik의 basic auth, IP allowlist 또는 사내 SSO 게이트웨이 뒤에 둔다. 애플리케이션 코드에 인증 로직을 침투시키지 않는다(ADR-013).
 

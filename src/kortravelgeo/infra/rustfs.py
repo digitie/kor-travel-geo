@@ -866,9 +866,13 @@ def _config_int(value: object, default: int) -> int:
 
 
 def _read_config_file(path: Path) -> dict[str, object]:
-    if not path.exists():
+    # `Path.exists()`는 Python 3.14부터 권한 오류도 없음으로 답한다.
+    # 읽지 못한 설정을 빈 설정으로 쓰지 않는다.
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(text)
     if not isinstance(data, dict):
         msg = f"invalid RustFS config file: {path}"
         raise InvalidInputError(msg)

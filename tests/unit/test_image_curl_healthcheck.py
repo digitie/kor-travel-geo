@@ -263,8 +263,8 @@ def test_web_image_ships_only_the_standalone_server() -> None:
 
 def test_api_and_dagster_share_slim_base_and_isolate_gdal_compilers() -> None:
     base = (
-        "python:3.12-slim-trixie@sha256:"
-        "d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14"
+        "python:3.14-slim-trixie@sha256:"
+        "6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0"
     )
     for path in ("docker/api.Dockerfile", "kor-travel-geo-dagster/docker/dagster.Dockerfile"):
         text = (_ROOT / path).read_text()

@@ -1,4 +1,4 @@
-"""Real-Postgres round-trip for ensure_scratch_database (opt-in: ``KTG_TEST_PG_DSN``).
+"""Real-Postgres round-trip for create_scratch_database (opt-in: ``KTG_TEST_PG_DSN``).
 
 Validates the actual ``CREATE DATABASE`` + full schema init (SCHEMA_SQL + INDEX_SQL + MV_SQL +
 consistency registry) that makes a scratch DB a valid ``full_load_batch`` target — the seam the
@@ -15,8 +15,9 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from kortravelgeo.exceptions import ConflictError
 from kortravelgeo.infra.backup import normalize_sqlalchemy_dsn
-from kortravelgeo.infra.scratch_db import ensure_scratch_database, scratch_database_dsn
+from kortravelgeo.infra.scratch_db import create_scratch_database, scratch_database_dsn
 from kortravelgeo.settings import Settings
 
 pytestmark = pytest.mark.asyncio
@@ -38,7 +39,7 @@ async def _drop_scratch(base_dsn: str, db_name: str) -> None:
         await engine.dispose()
 
 
-async def test_ensure_scratch_database_creates_valid_full_load_target() -> None:
+async def test_create_scratch_database_creates_valid_full_load_target() -> None:
     base_dsn = os.getenv("KTG_TEST_PG_DSN")
     if not base_dsn:
         pytest.skip("set KTG_TEST_PG_DSN to a disposable PostgreSQL/PostGIS cluster")
@@ -46,14 +47,17 @@ async def test_ensure_scratch_database_creates_valid_full_load_target() -> None:
 
     await _drop_scratch(base_dsn, _SCRATCH_DB)
     try:
-        target_dsn = await ensure_scratch_database(settings, _SCRATCH_DB)
+        target_dsn = await create_scratch_database(settings, _SCRATCH_DB)
         assert target_dsn == scratch_database_dsn(base_dsn, _SCRATCH_DB)
-        # idempotent: a second call re-applies the create (no-op) + idempotent DDL cleanly.
-        await ensure_scratch_database(settings, _SCRATCH_DB)
-
         engine = create_async_engine(target_dsn)
+        async with engine.begin() as conn:
+            await conn.execute(text("CREATE TABLE keep_me AS SELECT 1 AS id"))
+        # 이미 있는 DB는 이름이 규칙에 맞아도 건드리지 않는다.
+        with pytest.raises(ConflictError):
+            await create_scratch_database(settings, _SCRATCH_DB)
         try:
             async with engine.connect() as conn:
+                assert await conn.scalar(text("SELECT count(*) FROM keep_me")) == 1
                 load_jobs = await conn.scalar(text("SELECT to_regclass('public.load_jobs')"))
                 juso = await conn.scalar(text("SELECT to_regclass('public.tl_juso_text')"))
                 mv = await conn.scalar(

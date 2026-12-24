@@ -64,7 +64,6 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
   it("서버 값의 형식이 틀리면 AdminRuntimeProvider가 한 번 보고한다(역할 값은 싣지 않는다)", async () => {
     const value = {
       sessionRoles: ["source_file_viewer", 1] as unknown as string[],
-      sessionRolesError: null,
       opsLiveUrl: ""
     };
     // StrictMode의 effect 두 번 실행과 화면 이동(다시 mount)이 보고를 늘리지 않는다.
@@ -82,21 +81,16 @@ describe("세션 역할 형식 오류 보고(onIssue)", () => {
 
   it("모르는 역할이 섞인 partial도 보고한다", async () => {
     render(
-      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer", "superuser"], sessionRolesError: null, opsLiveUrl: "" }}>
+      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer", "superuser"], opsLiveUrl: "" }}>
         {null}
       </AdminRuntimeProvider>
     );
     expect(await beaconBodies(sendBeacon)).toEqual([{ issues: ["unknown-role"] }]);
   });
 
-  it("정상 역할과 서버가 거절한 환경변수(null)는 보고하지 않는다", () => {
+  it("정상 역할은 보고하지 않는다", () => {
     render(
-      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], sessionRolesError: null, opsLiveUrl: "" }}>
-        {null}
-      </AdminRuntimeProvider>
-    );
-    render(
-      <AdminRuntimeProvider value={{ sessionRoles: null, sessionRolesError: "bad roles", opsLiveUrl: "" }}>
+      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], opsLiveUrl: "" }}>
         {null}
       </AdminRuntimeProvider>
     );

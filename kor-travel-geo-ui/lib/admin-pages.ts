@@ -1,5 +1,6 @@
 import { OPS_COLLECTIONS_LABEL, opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
 import { OPS_COLLECTION_LINKS, OPS_PATHS } from "@/lib/ops/links";
+import { canReadLogsAndMetrics, isAdminSession } from "@/lib/roles";
 
 /**
  * Admin 페이지 계약 상수 — 경로/제목(h1·네비 라벨)/짧은 설명의 단일 소스.
@@ -159,7 +160,7 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
   },
   apiCheck: { key: "apiCheck", path: "/admin/api-test", title: "API 점검", description: "데이터베이스 연결 상태 확인" },
   audit: { key: "audit", path: "/admin/audit", title: "로그인·관리자 감사", description: "로그인과 관리자 작업 기록" },
-  credentials: { key: "credentials", path: "/admin/credentials", title: "비밀번호·키", description: "관리자 비밀번호 변경" },
+  credentials: { key: "credentials", path: "/admin/credentials", title: "비밀번호·키", description: "계정과 비밀번호" },
   settings: {
     key: "settings",
     path: "/admin/settings",
@@ -218,9 +219,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   { id: "admin-security", title: "보안·감사", keys: ["audit", "credentials"] }
 ];
 
-/** 조회 전용 세션에서도 테이블 통계와 앱 확장 메뉴는 유지한다. */
-export function isViewerPage(href: string): boolean {
-  return href !== ADMIN_PAGES.audit.path && href !== OPS_PATHS.resources && href !== OPS_PATHS.calls && href !== OPS_PATHS.logs;
+const LOG_PAGES = new Set<string>([OPS_PATHS.resources, OPS_PATHS.calls, OPS_PATHS.logs]);
+
+/** 이 권한으로 쓸 수 있는 화면인가. 메뉴와 관리 홈이 함께 쓴다. */
+export function canOpenPage(href: string, roles: readonly string[] | null): boolean {
+  if (href === ADMIN_PAGES.audit.path) return isAdminSession(roles);
+  return !LOG_PAGES.has(href) || canReadLogsAndMetrics(roles);
 }
 
 /** 관리자 셸 상단 바의 영역 이름. 제목은 "Geocoder Admin UI - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */

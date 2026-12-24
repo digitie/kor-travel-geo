@@ -1,13 +1,13 @@
 import { createAdminPasswordHandler } from "@kor-travel/ui/admin-auth";
-import { adminAuthOptions, adminPasswordRotation } from "@/lib/auth";
+import { adminAccounts, adminAuthOptions } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
 const handle = createAdminPasswordHandler({
   session: adminAuthOptions.session,
   origin: adminAuthOptions.origin,
-  canChangePassword: () => true,
-  rotation: () => adminPasswordRotation()
+  canChangePassword: (username) => adminAccounts().password.canChangePassword(username),
+  rotation: (username) => adminAccounts().password.rotation(username)
 });
 
 export { handle as GET, handle as POST };

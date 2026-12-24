@@ -5,8 +5,7 @@ import {
   normalizeMetricRoute
 } from "@kor-travel/ui/admin-metrics";
 import { createHash } from "node:crypto";
-import { parseCookieHeader } from "@kor-travel/ui/admin-session";
-import { SESSION_COOKIE_NAME, requestHasSameOrigin, verifySessionCookieValueNow } from "@/lib/auth";
+import { createGeoSession, requestAdmin, requestHasSameOrigin } from "@/lib/auth";
 
 // 지표 저장·렌더·beacon 검사는 @kor-travel/ui/admin-metrics(원천: 이 파일)가 맡는다.
 // 여기에는 Geo 고유 값만 둔다: 지표 접두어(ktg_ui — 기존 지표 이름 유지)와 Web Vitals 경로 허용 목록.
@@ -72,8 +71,8 @@ export const adminRolesIssueMetrics = createAdminRolesIssueMetrics({
   prefix: "ktg_ui",
   isAllowedOrigin: (request) => requestHasSameOrigin(request, process.env, { requireOrigin: true }),
   async getSessionKey(request) {
-    const cookie = parseCookieHeader(request.headers.get("cookie"), SESSION_COOKIE_NAME);
-    if (!cookie || !(await verifySessionCookieValueNow(cookie, process.env, request))) return null;
+    const cookie = createGeoSession().readCookie(request);
+    if (!cookie || (await requestAdmin(request)).status !== "valid") return null;
     return createHash("sha256").update(cookie).digest("base64url").slice(0, 22);
   },
   recordRequest: uiMetrics.recordRequest

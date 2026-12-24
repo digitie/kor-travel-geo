@@ -15,7 +15,7 @@ import {
 } from "@kor-travel/ui/ops";
 import { DagsterOpenLink, OpsScreenFrame } from "@/components/admin/ops/OpsScreenFrame";
 import { Button } from "@/components/ui/button";
-import { useAdminRuntime } from "@/lib/admin-runtime";
+import { useAdminRuntime, useIsAdmin } from "@/lib/admin-runtime";
 import { canReadLogsAndMetrics } from "@/lib/roles";
 import { backupDownloadHref } from "@/lib/backup-workflow";
 import { useGeoOpsActions } from "@/lib/ops/use-geo-ops-actions";
@@ -37,8 +37,8 @@ const RUN_LEVEL_GROUP = "(run)";
  * geo 추가 필드: 백업 artifact 내려받기, "Dagster에서 열기"(`dagster_run_url`), 이 쪽의 step별 이벤트 수(`step_counts`).
  */
 export function RunDetailScreen({ runId }: { runId: string }) {
-  const { sessionRoles, sessionRolesError } = useAdminRuntime();
-  const canRead = !sessionRolesError && canReadLogsAndMetrics(sessionRoles);
+  const { sessionRoles } = useAdminRuntime();
+  const canRead = canReadLogsAndMetrics(sessionRoles);
   return <RunScreen key={JSON.stringify([runId, sessionRoles, canRead])} runId={runId} canRead={canRead} />;
 }
 
@@ -124,9 +124,10 @@ const BACKUP_ARTIFACT_STATE_LABELS: Readonly<Record<string, string>> = {
   expired: "만료됨"
 };
 
-/** geo 추가: 이 실행이 만든 백업 artifact(복원·보관용 내려받기). 내려받기는 BFF를 거친다. */
+/** geo 추가: 이 실행이 만든 백업 artifact. 내려받기는 관리자만 하고 BFF를 거친다. */
 function BackupArtifactNote({ artifact }: { artifact: GeoOpsBackupArtifact }) {
-  const href = backupDownloadHref(artifact.download_url);
+  const isAdmin = useIsAdmin();
+  const href = isAdmin ? backupDownloadHref(artifact.download_url) : null;
   return (
     <OpsSection title="백업 artifact" slot="ops-run-backup-artifact" className="mb-4">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -138,7 +139,9 @@ function BackupArtifactNote({ artifact }: { artifact: GeoOpsBackupArtifact }) {
             내려받기
           </a>
         ) : (
-          <span className="text-xs text-muted-foreground">내려받을 수 있는 상태가 아닙니다.</span>
+          <span className="text-xs text-muted-foreground">
+            {isAdmin ? "내려받을 수 있는 상태가 아닙니다." : "내려받기는 관리자만 할 수 있습니다."}
+          </span>
         )}
       </p>
     </OpsSection>

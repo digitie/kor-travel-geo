@@ -6,11 +6,14 @@ import type { NextRequest } from "next/server";
 // The route gates on a valid admin session (lib/auth) before proxying. Mock it as authenticated
 // so these tests exercise the abort/499/500 seam rather than the 401 auth gate.
 // 요청 출처 판정은 실제 구현을 쓴다.
-vi.mock("@/lib/auth", async (importOriginal) => ({
-  requestHasSameOrigin: (await importOriginal<typeof import("@/lib/auth")>()).requestHasSameOrigin,
-  requestHasValidSession: vi.fn().mockResolvedValue(true),
-  adminUsernameFromEnv: vi.fn().mockReturnValue("e2e-admin")
-}));
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const { adminDenied, requestHasSameOrigin } = await importOriginal<typeof import("@/lib/auth")>();
+  return {
+    adminDenied,
+    requestHasSameOrigin,
+    requestAdmin: vi.fn().mockResolvedValue({ status: "valid", actor: "e2e-admin", roles: ["admin", "operator"] })
+  };
+});
 
 // Mock the metrics sink: recordProxyUpstream/recordRequest become spies we can assert on.
 vi.mock("@/lib/metrics", () => ({
@@ -22,7 +25,7 @@ vi.mock("@/lib/metrics", () => ({
 
 import { uiMetrics } from "@/lib/metrics";
 import { GET, POST } from "@/app/api/proxy/[...path]/route";
-import { requestHasValidSession } from "@/lib/auth";
+import { requestAdmin } from "@/lib/auth";
 
 const fetchMock = vi.fn();
 
@@ -55,7 +58,7 @@ async function untilFetched(): Promise<void> {
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockReset();
-  vi.mocked(requestHasValidSession).mockClear();
+  vi.mocked(requestAdmin).mockClear();
   vi.mocked(uiMetrics.recordProxyUpstream).mockClear();
   vi.mocked(uiMetrics.recordRequest).mockClear();
 });
@@ -186,7 +189,7 @@ describe("BFF proxy route handler", () => {
   });
 
   it("장시간 원천 작업도 유효 세션이 없으면 401이고 upstream을 호출하지 않는다", async () => {
-    vi.mocked(requestHasValidSession).mockResolvedValueOnce(false);
+    vi.mocked(requestAdmin).mockResolvedValueOnce({ status: "invalid" });
     const request = { ...makeRequest(new AbortController().signal), method: "POST" } as NextRequest;
     const response = await POST(request, { params: Promise.resolve({ path: ["v1", "admin", "source-files", "upload-sessions", "session", "preview-validate"] }) });
     expect(response.status).toBe(401);
@@ -297,7 +300,7 @@ describe("BFF proxy route handler", () => {
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toMatchObject({ code: "ADMIN_PROXY_TARGET_REJECTED" });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(requestHasValidSession).not.toHaveBeenCalled();
+    expect(requestAdmin).not.toHaveBeenCalled();
   });
 
   it("내부 API의 같은 origin 리디렉션은 BFF 경로로 바꿔 전달하고 다른 origin은 502로 막는다", async () => {
@@ -389,19 +392,14 @@ describe("BFF proxy route handler", () => {
     expect(res.headers.has("x-internal-debug")).toBe(false);
   });
 
-  describe("세션 역할(KTG_ADMIN_SESSION_ROLES)", () => {
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
+  describe("계정의 이름과 권한", () => {
     it.each(["logs", "calls/outbound", "calls/inbound", "timeline/01JQFWTZFP2T9K7F5DVPF4Y1CR"])(
       "운영 로그 %s는 세션이 필요하고 브라우저의 역할을 무시하며 API의 403을 유지한다",
       async (path) => {
         const ctx = { params: Promise.resolve({ path: ["v1", "ops", ...path.split("/")] }) };
         const request = makeRequest(new AbortController().signal, `v1/ops/${path}`);
         request.headers.set("x-ktg-roles", "destructive_admin");
-        vi.stubEnv("KTG_ADMIN_SESSION_ROLES", "source_file_viewer");
-        vi.mocked(requestHasValidSession).mockResolvedValueOnce(false);
+        vi.mocked(requestAdmin).mockResolvedValueOnce({ status: "invalid" });
         expect((await GET(request, ctx)).status).toBe(401);
         expect(fetchMock).not.toHaveBeenCalled();
 
@@ -411,7 +409,7 @@ describe("BFF proxy route handler", () => {
         await expect(response.json()).resolves.toEqual({ code: "SCOPE_DENIED" });
         const [target, init] = fetchMock.mock.calls[0];
         expect(target.pathname).toBe(`/v1/ops/${path}`);
-        expect(init.headers.get("x-ktg-roles")).toBe("source_file_viewer");
+        expect(init.headers.get("x-ktg-roles")).toBe("admin,operator");
         // 라벨 접기(timeline/:id)는 lib/metrics의 backendRoute가 한다(metrics.test.ts).
         expect(uiMetrics.recordProxyUpstream).toHaveBeenCalledWith(expect.objectContaining({
           backendRoute: `/v1/ops/${path}`
@@ -419,31 +417,34 @@ describe("BFF proxy route handler", () => {
       }
     );
 
-    async function forwardedRoles(): Promise<string | null> {
+    it("로그인한 계정의 이름과 권한을 싣고 브라우저가 보낸 값은 버린다", async () => {
+      vi.mocked(requestAdmin).mockResolvedValueOnce({ status: "valid", actor: "second", roles: ["operator"] });
       fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
-      await GET(makeRequest(new AbortController().signal), context);
-      return (fetchMock.mock.calls.at(-1)![1].headers as Headers).get("x-ktg-roles");
-    }
-
-    it("기본은 destructive_admin 없이 조회·관리·재구성 역할만 싣는다", async () => {
-      vi.stubEnv("KTG_ADMIN_SESSION_ROLES", "");
-      expect(await forwardedRoles()).toBe("source_file_viewer,source_file_manager,rebuild_operator");
+      const request = makeRequest(new AbortController().signal);
+      request.headers.set("x-ktg-roles", "admin");
+      request.headers.set("x-ktg-actor", "someone-else");
+      await GET(request, context);
+      const headers = fetchMock.mock.calls.at(-1)![1].headers as Headers;
+      expect([headers.get("x-ktg-actor"), headers.get("x-ktg-roles")]).toEqual(["second", "operator"]);
     });
 
-    it("운영자가 명시한 역할만 싣는다(destructive_admin opt-in)", async () => {
-      vi.stubEnv("KTG_ADMIN_SESSION_ROLES", "source_file_viewer,destructive_admin");
-      expect(await forwardedRoles()).toBe("source_file_viewer,destructive_admin");
-    });
-
-    it.each(["source_file_viewer,scheduler", "rebuild_operater"])(
-      "잘못된 값(%s)이면 upstream을 부르지 않고 500으로 막는다",
-      async (value) => {
-        vi.stubEnv("KTG_ADMIN_SESSION_ROLES", value);
-        const res = await GET(makeRequest(new AbortController().signal), context);
-        expect(res.status).toBe(500);
-        await expect(res.json()).resolves.toMatchObject({ error: "ADMIN_SESSION_ROLES_INVALID" });
+    it.each([["password_change", 403, "PASSWORD_CHANGE_REQUIRED"], ["unavailable", 503, "AUTH_UNAVAILABLE"]] as const)(
+      "계정이 %s이면 upstream을 부르지 않는다",
+      async (status, code, error) => {
+        vi.mocked(requestAdmin).mockResolvedValueOnce({ status });
+        const response = await GET(makeRequest(new AbortController().signal), context);
+        expect(response.status).toBe(code);
+        await expect(response.json()).resolves.toEqual({ error });
         expect(fetchMock).not.toHaveBeenCalled();
       }
     );
+
+    it.each(["auth-events", "auth%2Devents", "%61uth-events"])("브라우저가 로그인 기록을 지어내지 못한다(%s)", async (name) => {
+      const path = ["v1", "admin", name];
+      const headers = new Headers({ host: "ui.test", origin: "http://ui.test" });
+      const response = await POST(requestFor("POST", path.join("/"), headers), { params: Promise.resolve({ path }) });
+      expect(response.status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

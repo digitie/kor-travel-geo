@@ -241,7 +241,7 @@ uv pip install -e ".[loaders]"
 ### 4.1 conda/mamba (forge)
 
 ```bash
-mamba create -n kortravel -c conda-forge python=3.12 gdal geopandas shapely fiona pyogrio
+mamba create -n kortravel -c conda-forge python=3.14 gdal geopandas shapely fiona pyogrio
 mamba activate kortravel
 pip install -e ".[api,loaders,dev]"
 ```

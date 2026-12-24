@@ -6,65 +6,70 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/auth/session/route";
 import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
-import { requestHasValidSession } from "@/lib/auth";
+import { requestAdmin } from "@/lib/auth";
 import { notifyGeoLogout } from "@/lib/ops/session-events";
-import { ADMIN_SESSION_ROLES_ENV } from "@/lib/roles";
+import { accountSessionRoles } from "@/lib/roles";
 
-vi.mock("@/lib/auth", () => ({
+vi.mock("@/lib/auth", async (importOriginal) => ({
+  adminDenied: (await importOriginal<typeof import("@/lib/auth")>()).adminDenied,
   SESSION_COOKIE_NAME: "test_session",
-  requestHasValidSession: vi.fn()
+  requestAdmin: vi.fn()
 }));
 
-const roles = ["source_file_viewer", "rebuild_operator"];
+const roles: string[] = accountSessionRoles(["operator"]);
+const signedIn = (...accountRoles: string[]) => ({ status: "valid" as const, actor: "second", roles: accountRoles });
 const path = "/api/auth/session";
 const logout = "kor-travel-geo:logout";
-const valid = vi.mocked(requestHasValidSession);
+const admin = vi.mocked(requestAdmin);
 const request = (cookie = "sample-a") => new NextRequest("https://geo.invalid" + path, {
   headers: { cookie: "test_session=" + cookie, "x-ktg-roles": "destructive_admin" }
 });
 
 function logs(sessionRoles = roles) {
   return (
-    <AdminRuntimeProvider value={{ sessionRoles, sessionRolesError: null, opsLiveUrl: "" }}>
+    <AdminRuntimeProvider value={{ sessionRoles, opsLiveUrl: "" }}>
       <GeoOpsSession><input aria-label="로그 검색" /></GeoOpsSession>
     </AdminRuntimeProvider>
   );
 }
 
 beforeEach(() => {
-  valid.mockResolvedValue(true);
-  vi.stubEnv(ADMIN_SESSION_ROLES_ENV, roles.join(","));
+  admin.mockResolvedValue(signedIn("operator"));
 });
 
 afterEach(() => {
-  valid.mockReset();
+  admin.mockReset();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   window.localStorage.removeItem(logout);
 });
 
 describe("Geo UI의 운영 로그 세션 확인", () => {
-  it("서버의 세션 검사와 역할 설정을 사용하고 인증 정보 없이 재로그인을 구분한다", async () => {
+  it("서버의 세션 검사와 계정 권한을 사용하고 인증 정보 없이 재로그인을 구분한다", async () => {
     const req = request();
     const response = await GET(req);
-    expect(valid).toHaveBeenCalledWith(req);
+    expect(admin).toHaveBeenCalledWith(req);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
-    expect(body).toEqual({ roles, revision: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(body).toEqual({ actor: "second", roles, revision: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(await (await GET(request())).json()).toEqual(body);
     expect((await (await GET(request("sample-b"))).json()).revision).not.toEqual(body.revision);
   });
 
-  it("폐기된 세션과 역할 설정 오류를 거부하고 오류 원문도 내보내지 않는다", async () => {
-    valid.mockResolvedValueOnce(false);
-    const denied = await GET(request());
-    expect(denied.status).toBe(401);
-    expect(denied.headers.get("cache-control")).toBe("no-store");
-    vi.stubEnv(ADMIN_SESSION_ROLES_ENV, "invalid-role");
-    const invalid = await GET(request());
-    expect(invalid.status).toBe(500);
-    expect(invalid.headers.get("cache-control")).toBe("no-store");
-    expect(await invalid.text()).not.toContain("invalid-role");
+  it.each([["invalid", 401], ["password_change", 403], ["unavailable", 503], ["misconfigured", 503]] as const)(
+    "세션이 %s이면 계정과 권한을 내보내지 않는다", async (status, code) => {
+      admin.mockResolvedValueOnce({ status });
+      const denied = await GET(request());
+      expect(denied.status).toBe(code);
+      expect(denied.headers.get("cache-control")).toBe("no-store");
+      expect(Object.keys(await denied.json())).toEqual(["error"]);
+    }
+  );
+
+  it("예상하지 못한 오류의 원문은 내보내지 않는다", async () => {
+    admin.mockRejectedValueOnce(new Error("secret-detail"));
+    const failed = await GET(request());
+    expect(failed.status).toBe(500);
+    expect(await failed.text()).not.toContain("secret-detail");
   });
 
   it("백엔드 없이 UI 서버에서 확인하고 역할이 바뀌면 다음 조회를 닫는다", async () => {
@@ -78,11 +83,11 @@ describe("Geo UI의 운영 로그 세션 확인", () => {
     expect(fetchSession).toHaveBeenCalledExactlyOnceWith(path, expect.objectContaining({
       cache: "no-store", credentials: "same-origin", redirect: "error", signal: expect.any(AbortSignal)
     }));
-    vi.stubEnv(ADMIN_SESSION_ROLES_ENV, "source_file_manager");
+    admin.mockResolvedValue(signedIn("admin"));
     fireEvent(window, new Event("focus"));
     expect(await screen.findByRole("alert")).toBeVisible();
     expect(screen.queryByRole("textbox")).toBeNull();
-    rerender(logs(["source_file_manager"]));
+    rerender(logs(accountSessionRoles(["admin"])));
     await screen.findByRole("textbox");
     rerender(logs(["source_file_viewer"]));
     expect(screen.queryByRole("textbox")).toBeNull();

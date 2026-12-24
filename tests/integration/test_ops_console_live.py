@@ -251,3 +251,42 @@ def test_websocket_goes_through_the_geoip_gate(
     ):
         pass
     assert denied.value.status_code == 403
+
+
+@pytest.mark.parametrize("role", ["operator", "admin"])
+def test_action_history_is_never_pushed(live_app: tuple[TestClient, Settings], role: str) -> None:
+    """공용 채널은 계정으로 거르지 않으므로 WebSocket과 폴링 모두 동작 기록을 싣지 않는다."""
+    client, settings = live_app
+    headers = {"X-KTG-Actor": "someone", "X-KTG-Roles": role}
+    key = f"action-{uuid.uuid4().hex}"
+
+    async def emit(engine: Any) -> None:
+        async with engine.begin() as conn:
+            await emit_event(conn, "ops", topic="action", key=key, kind="action.done",
+                             data={"actor": "other"})
+
+    live_cursor = _db(settings, _cursor)
+    _db(settings, emit)
+    sub = {"sub_id": "a", "topic": "action", "since": live_cursor}
+
+    polled = _admin_http(client, "GET", "/v1/ops/live/events", headers=headers,
+                         params={"subs": json.dumps([sub])})
+    assert key not in polled.text and "other" not in polled.text
+
+    issued = _admin_http(client, "POST", "/v1/ops/live/ticket",
+                         headers={**headers, "Origin": ADMIN_ORIGIN})
+    assert issued.status_code == 200
+    with client.websocket_connect(
+        "/v1/ops/live",
+        subprotocols=["kt-ops-live.v1", issued.json()["data"]["ticket"]],
+        headers={"origin": ADMIN_ORIGIN},
+    ) as ws:
+        assert "action" not in _until(ws, "hello")["topics_allowed"]
+        ws.send_json({"type": "subscribe", "id": "s1", "subs": [sub]})
+        reply = ws.receive_json()
+        assert reply["type"] == "error" and key not in json.dumps(reply), (polled.text, reply)
+
+
+async def _cursor(engine: Any) -> str:
+    async with engine.connect() as conn:
+        return str(await read_live_cursor(conn, "ops"))

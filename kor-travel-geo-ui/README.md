@@ -12,21 +12,23 @@ npm run dev -- --port 12505
 
 기본 진입점은 `/debug/geocode`이며 공식 로컬 UI 포트는 `12505`이다. `KTG_API_INTERNAL_URL`은 서버 사이드 프록시가 사용할 백엔드 주소이고, 브라우저는 `NEXT_PUBLIC_API_BASE_URL` 기본값인 `/api/proxy`만 호출한다. 지오코딩/역지오코딩 디버그 화면은 `/v2/geocode`, `/v2/reverse` REST API를 사용하며, 관리·정규화·EXPLAIN 화면은 아직 `/v1/admin/*` 운영 API를 사용한다.
 
-Admin UI는 `/login` 단일 admin 로그인으로 보호된다. 실제 환경에서는 `KTG_UI_ADMIN_USERNAME`,
-`KTG_UI_ADMIN_PASSWORD_HASH`, `KTG_UI_SESSION_SECRET`을 `kor-travel-geo-ui/.env.local`에 두고,
-API와 UI 양쪽에 같은 `KTG_ADMIN_PROXY_SECRET`을 둔다. password 평문은 커밋하지 않고 PBKDF2-SHA256
-hash만 env에 저장한다. 세션 cookie는 `httpOnly`/`SameSite=Strict`와 HMAC 서명을 사용하고,
-로그아웃 시 현재 session id를 무효화한다. 로그인 시도·성공·실패·로그아웃은 backend
-`ops.audit_events`에 저장되며 `/admin/settings`에서 최근 기록을 확인할 수 있다.
+Admin UI는 `/login`으로 보호된다. 첫 계정은 `KTG_UI_ADMIN_USERNAME`과 `KTG_UI_ADMIN_PASSWORD_HASH`(PBKDF2-SHA256)로
+정하고, `KTG_UI_SESSION_SECRET`과 함께 `kor-travel-geo-ui/.env.local`에 둔다. API와 UI 양쪽에 같은 `KTG_ADMIN_PROXY_SECRET`을
+둔다. 세션 cookie는 `httpOnly`/`SameSite=Strict`와 HMAC 서명을 쓰고 로그아웃하면 그 세션을 폐기한다. 로그인과 로그아웃은
+`ops.audit_events`에 남고 관리자가 `/admin/audit`에서 본다. 로그인 실패는 계정별로 센다.
 
-### 세션 역할(`KTG_ADMIN_SESSION_ROLES`)
+### 관리자 계정
 
-BFF 프록시는 로그인 세션마다 API에 `X-KTG-Roles`를 싣는다. 이 역할 목록은 `KTG_ADMIN_SESSION_ROLES`(쉼표 구분)가
-정하고, 값이 없으면 `source_file_viewer,source_file_manager,rebuild_operator`다. `destructive_admin`(run 강제 종료·재실행,
-스케줄·센서 켜고 끄기, 복원·교체 등)은 운영자가 이 값에 명시해야만 붙는다. 값은 `source_file_viewer`·`source_file_manager`·
-`rebuild_operator`·`destructive_admin`만 쓸 수 있고 `scheduler`(Dagster 시스템 경로 전용)는 언제나 거부한다. 알 수 없는 역할이
-하나라도 있으면 권한을 추측하지 않고 모든 `/api/proxy/*` 요청을 500(`ADMIN_SESSION_ROLES_INVALID`)으로 막는다. 위험 동작 옆
-"필요 역할" 안내는 현재 세션에 그 역할이 없으면 이 환경변수를 함께 알린다. 권한 판정 정본은 API다.
+`KTG_UI_PASSWORD_DB`를 정하면 관리자가 `/admin/credentials`에서 계정을 더하고 권한을 바꾸고 멈출 수 있다(ADR-076). 계정은 이
+SQLite 파일에만 있고 API의 DB에는 없다. 새 계정은 한 번만 보이는 임시 비밀번호로 로그인한 뒤 `/password`에서 새 비밀번호를 정한다.
+
+| 권한 | 할 수 있는 일 |
+|---|---|
+| 관리자 | 모든 일. 계정, 설정, 키, 삭제, 복원, 백업 내려받기, 실행과 일정 제어, 작업 기록 |
+| 운영자 | 조회, 원천 파일 올리기, 적재, 검증, 정합성 판정, 백업 만들기, 실패 확인 |
+
+BFF는 요청마다 계정의 권한을 읽어 `X-KTG-Actor`와 `X-KTG-Roles`에 싣는다. 권한을 바꾸거나 계정을 멈추면 다음 요청부터 적용된다.
+화면은 할 수 없는 동작을 숨기고, 막는 것은 API다.
 
 ### 운영 콘솔(`/admin/ops/*`)
 

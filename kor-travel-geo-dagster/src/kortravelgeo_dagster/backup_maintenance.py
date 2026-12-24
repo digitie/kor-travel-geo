@@ -290,7 +290,7 @@ async def retention_janitor_op(context: OpExecutionContext) -> dict[str, object]
     return metadata
 
 
-async def _latest_backup_artifact_id(client: "AsyncAddressClient") -> str:
+async def _latest_backup_artifact_id(client: AsyncAddressClient) -> str:
     """The newest ``available`` db_backup's id (list_artifacts is newest-first)."""
     backups = await client.list_artifacts(
         artifact_type=BACKUP_ARTIFACT_TYPE, state="available", limit=1

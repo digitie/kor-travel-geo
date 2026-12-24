@@ -34,6 +34,7 @@ import {
   postJson,
   requestJson
 } from "@/lib/api";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import { httpUrlSchema, s3BucketSchema } from "@/lib/schemas";
 import { toast } from "@/lib/toast";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -59,6 +60,7 @@ export function SettingsPanel() {
   const [rustfsBusy, setRustfsBusy] = useState(false);
   const [rustfsLoadError, setRustfsLoadError] = useState<string | null>(null);
   const [rustfsNotice, setRustfsNotice] = useState<SettingsNotice | null>(null);
+  const isAdmin = useIsAdmin();
   const effectiveRustfsDraft = rustfsDraft ?? rustfsConfigToDraft(rustfsConfig);
 
   useEffect(() => {
@@ -169,7 +171,7 @@ export function SettingsPanel() {
           title="RustFS 저장소"
           description="원천 파일 업로드 저장소입니다. 비밀 키는 저장된 값을 보여 주지 않으며, 비워 두면 기존 값을 유지합니다."
           save={
-            effectiveRustfsDraft
+            effectiveRustfsDraft && isAdmin
               ? {
                   onSave: () => undefined,
                   formId: RUSTFS_FORM_ID,
@@ -187,6 +189,7 @@ export function SettingsPanel() {
               onCheck={checkRustfsConfig}
               onDraftChange={setRustfsDraft}
               onSubmit={saveRustfsConfig}
+              readOnly={!isAdmin}
             />
           ) : rustfsLoadError ? (
             <Alert role="alert" variant="destructive">
@@ -377,7 +380,8 @@ function RustfsConfigForm({
   draft,
   onCheck,
   onDraftChange,
-  onSubmit
+  onSubmit,
+  readOnly
 }: {
   busy: boolean;
   config: RustfsStorageConfig | null;
@@ -385,11 +389,13 @@ function RustfsConfigForm({
   onCheck: () => Promise<void>;
   onDraftChange: (draft: RustfsDraft) => void;
   onSubmit: () => Promise<void>;
+  /** 관리자가 아니면 보기만 한다. */
+  readOnly: boolean;
 }) {
   const [showErrors, setShowErrors] = useState(false);
   const errors = validateRustfsDraft(draft);
   const visibleErrors: RustfsDraftErrors = showErrors ? errors : {};
-  const fieldsDisabled = !draft.enabled;
+  const fieldsDisabled = readOnly || !draft.enabled;
   // 기존 설정 화면은 입력만 흐리게 표시하고 라벨의 대비는 유지한다.
   const fieldProps = {
     disabled: fieldsDisabled,
@@ -402,7 +408,7 @@ function RustfsConfigForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || readOnly) return;
     if (Object.keys(errors).length > 0) {
       setShowErrors(true);
       return;
@@ -416,6 +422,7 @@ function RustfsConfigForm({
       <Field orientation="horizontal">
         <Checkbox
           checked={draft.enabled}
+          disabled={readOnly}
           id="rustfs-enabled"
           onCheckedChange={(checked) => patch({ enabled: checked === true })}
         />

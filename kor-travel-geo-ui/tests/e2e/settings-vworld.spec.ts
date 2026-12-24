@@ -69,7 +69,7 @@ test.describe("VWorld 설정 UI", () => {
     await input.fill("browser-key");
     await settingsSection(page, "VWorld 인증키").getByRole("button", { exact: true, name: "저장" }).click();
 
-    await expect(page.getByText("지도 설정을 저장했습니다.")).toBeVisible();
+    await expect(page.getByText("지도 설정을 저장했습니다.", { exact: true })).toBeVisible();
     await expect(statusValue(page, "적용 출처")).toHaveText("현재 탭 입력값");
     await expect(input).toHaveValue("browser-key");
     // 현재 탭 전용 값이라 장기·세션 웹 저장소 어디에도 쓰지 않는다.
@@ -150,7 +150,7 @@ test.describe("VWorld 설정 UI", () => {
   });
 });
 
-// 저장하려면 세션에 `destructive_admin`이 있어야 한다. 서버를 `KTG_ADMIN_SESSION_ROLES=admin`으로 띄운다.
+// 저장은 관리자 계정만 한다. 시험 세션은 첫 계정(관리자)이다.
 test.describe("외부 주소 서비스 API 키", () => {
   const PATH = "**/api/proxy/v1/admin/settings";
   const VALUE = "example-vworld-value";

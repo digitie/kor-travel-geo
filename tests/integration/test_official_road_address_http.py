@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from kortravelgeo.api.app import create_app
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.infra.engine import make_async_engine
-from kortravelgeo.infra.scratch_db import ensure_scratch_database
+from kortravelgeo.infra.scratch_db import create_scratch_database
 from kortravelgeo.infra.search_repo import SearchRepository
 from kortravelgeo.infra.sql import MV_SQL, TEXT_SEARCH_MV_SQL, iter_sql_statements
 from kortravelgeo.loaders.text.juso_hangul_loader import load_juso_hangul
@@ -54,14 +54,14 @@ async def test_official_juso_rows_survive_loader_mv_and_v2_http(
     assert hashlib.sha256(excerpt).hexdigest() == data["source"]["excerpt_sha256"]
     source = tmp_path / data["source"]["member"]
     source.write_bytes(excerpt)
-    db_name = "geo_pinvi650_test_" + uuid4().hex
+    db_name = "kor_travel_geo_scratch_pinvi650_" + uuid4().hex[:16]
     maintenance = create_async_engine(
         make_url(dsn).set(database="postgres"),
         isolation_level="AUTOCOMMIT",
     )
     engine = None
     try:
-        scratch_dsn = await ensure_scratch_database(Settings(_env_file=None, pg_dsn=dsn), db_name)
+        scratch_dsn = await create_scratch_database(Settings(_env_file=None, pg_dsn=dsn), db_name)
         fixture_key = "official-650-local-regression"
         settings = Settings(
             _env_file=None,
@@ -159,7 +159,7 @@ async def test_official_juso_rows_survive_loader_mv_and_v2_http(
         if engine is not None:
             await engine.dispose()
         # UUID로 이 시험이 만든 이름만 정리한다. base DB/다른 cluster에는 쓰지 않는다.
-        assert re.fullmatch(r"geo_pinvi650_test_[0-9a-f]{32}", db_name)
+        assert re.fullmatch(r"kor_travel_geo_scratch_pinvi650_[0-9a-f]{16}", db_name)
         try:
             async with maintenance.connect() as conn:
                 await conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'))

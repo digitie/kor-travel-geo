@@ -26,6 +26,7 @@ import {
   summarizeRebuildPreflight
 } from "@/lib/rebuild-preflight";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useIsAdmin } from "@/lib/admin-runtime";
 import { getErrorMessage, type LoadJobStatus, postJson, requestJson } from "@/lib/api";
 import { terminalJobState } from "@/lib/backup-workflow";
 import { toast } from "@/lib/toast";
@@ -381,6 +382,7 @@ function RebuildDbForm({
   const requiredPhrase = rebuildPromoteConfirmation(matchSetId);
   const confirmationOk = !force || confirmation === requiredPhrase;
   const preflight = summarizeRebuildPreflight(detail);
+  const isAdmin = useIsAdmin();
   const forceId = useId();
   const reasonId = useId();
   const modeId = useId();
@@ -412,8 +414,8 @@ function RebuildDbForm({
         </Field>
       ) : null}
       <RoleRequirementNote
-        note={force ? "force_promotion(consistency ERROR 우회)은 destructive_admin 필요" : undefined}
-        roles={force ? ["rebuild_operator", "destructive_admin"] : ["rebuild_operator"]}
+        admin={force}
+        note={force ? "정합성 오류를 무시하는 승급" : undefined}
       />
       <div className="preflight">
         <strong className="flex items-center gap-1">
@@ -442,7 +444,7 @@ function RebuildDbForm({
           </p>
         ) : null}
       </div>
-      {!resume ? <div className="checkbox-row">
+      {isAdmin && !resume ? <div className="checkbox-row">
         <Checkbox
           checked={force}
           id={forceId}

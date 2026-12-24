@@ -30,23 +30,23 @@
 
 ### A1.3 보안 모델
 
-ADR-064에 명시 — Admin UI는 단일 admin 로그인으로 보호한다. password 평문은 저장하지 않고
-PBKDF2-SHA256 hash를 gitignored `.env.local` 또는 배포 env에만 둔다. 세션은 `httpOnly`
-`SameSite=Strict` cookie와 HMAC 서명 payload를 사용한다. payload는 session id, 발급/만료 시각,
-audience/version, user-agent fingerprint를 담고, logout 시 현재 session id를 process-local
-revocation map에 등록한다. 로그인 실패는 backend `ops.audit_events` 기반 durable rate limit을
-우선 적용하고, audit 조회가 불가능할 때 process-local rate limit로 제한한다.
+Admin UI는 로그인으로 보호하고 계정마다 권한을 둔다(ADR-064, ADR-076). 비밀번호는 PBKDF2-SHA256 hash로만 둔다. 첫 계정은
+배포 env에, 바꾼 비밀번호와 더한 계정은 `KTG_UI_PASSWORD_DB`의 SQLite에 있다. 세션은 `httpOnly` `SameSite=Strict` cookie와
+HMAC 서명 payload를 쓴다. payload는 session id, 발급/만료 시각, audience/version, user-agent fingerprint를 담고, logout 시 현재
+session id를 process-local revocation map에 등록한다. 비밀번호를 바꾸거나 계정을 멈추면 먼저 발급한 세션이 끝난다. 로그인 실패는
+계정별로 세며 process 메모리에 둔다.
 
 - 브라우저 → Next.js: 동일 origin. 로그인 middleware가 `/login`과 `/api/auth/*` 외 경로를 막는다.
 - Next.js → 백엔드: Route Handler가 서버 사이드에서 호출한다. `/api/proxy/*`는 로그인 세션을 다시
   확인하고 admin role header와 `KTG_ADMIN_PROXY_SECRET`을 주입한다.
 - 백엔드 `/v1/admin/*`: trusted proxy CIDR과 optional shared secret이 맞는 요청의
   `X-KTG-Actor`/`X-KTG-Roles`만 권한으로 인정한다.
-- 세션 역할(`X-KTG-Roles`)은 `KTG_ADMIN_SESSION_ROLES`(쉼표 구분)가 정한다. 기본값은
-  `source_file_viewer,source_file_manager,rebuild_operator`이고 `destructive_admin`은 운영자가 명시해야만 붙는다.
-  `scheduler`·알 수 없는 역할이 있으면 BFF가 모든 프록시 요청을 500(`ADMIN_SESSION_ROLES_INVALID`)으로 막는다(fail-closed).
-  공통 기준 역할 `viewer`·`operator`·`admin`도 쓸 수 있으며 대응하는 Geo 역할로 펼친다(`admin` = Geo 역할 네 개 전부).
-  공통 기준(값이 없으면 `admin`)과 달리 기본값은 위와 같이 유지한다(T-226 이후 호환, `operator` 상당).
+- 계정의 권한은 관리자(`admin`)와 운영자(`operator`)다. BFF는 요청마다 저장소에서 읽어 `X-KTG-Actor`에 계정 이름을,
+  `X-KTG-Roles`에 권한을 넣고 브라우저가 보낸 같은 헤더는 버린다. API가 Geo 역할로 펼쳐 판정하고, 화면은 같은 표
+  (`lib/roles.ts`의 `BASELINE_ROLE_GRANTS`)로 버튼을 가른다. 삭제, 설정, 키, 복원, 작업 기록 조회는 `destructive_admin`
+  (관리자)만 한다. 새 쓰기 API를 더하면 `tests/unit/test_admin_accounts.py`가 어느 권한인지 정하게 한다.
+- 계정 관리(`/admin/credentials`)와 첫 비밀번호 화면(`/password`)은 공용 `@kor-travel/ui/settings-accounts`를 쓴다. 계정 구역은 창에
+  돌아올 때 화면을 비우는 `GeoOpsSession` 밖에 둔다. 안에 두면 한 번만 보이는 임시 비밀번호가 사라진다.
 - 관리 셸(`AppShell`)은 공통 메뉴 순서(`buildAdminMenu`: 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 원천·적재 도구(앱 전용 그룹, `extensionsLabel`) →
   시스템[파일 관리·백업·설정, 끝에 조회·진단 점검 화면])와 브랜드 색 어두운 rail(`railTone="brand"`)을 쓴다. rail 하단
   `AdminIdentity`는 루트 레이아웃이 유효한 세션에서만 만든 사용자 이름과 역할 라벨(키 원문 없이 기준 역할로 묶음)을 보인다.
@@ -107,19 +107,16 @@ KTG_UI_ADMIN_USERNAME=admin
 KTG_UI_ADMIN_PASSWORD_HASH=pbkdf2_sha256$310000$<salt>$<hash>
 KTG_UI_SESSION_SECRET=<random-session-secret>
 KTG_ADMIN_PROXY_SECRET=<same-random-shared-secret-as-api>
-KTG_ADMIN_SESSION_ROLES=source_file_viewer,source_file_manager,rebuild_operator   # 선택. destructive_admin은 명시 opt-in
+KTG_UI_PASSWORD_DB=<SQLite 경로>                          # 선택. 비밀번호 변경과 여러 계정(없으면 첫 계정만)
 KTG_PUBLIC_API_URL=https://<geo-api-host>               # 선택. 운영 콘솔 실시간 WebSocket(없으면 polling)
 ```
 
 `KTG_API_INTERNAL_URL`과 admin secret 계열은 `NEXT_PUBLIC_` 접두사가 없어 서버 사이드에서만 접근
-가능하다. `KTG_ADMIN_SESSION_ROLES`·`KTG_PUBLIC_API_URL`은 `/admin/*` 레이아웃(서버)이 요청마다 읽어 화면에 내려 준다
+가능하다. 계정의 권한과 `KTG_PUBLIC_API_URL`은 `/admin/*` 레이아웃(서버)이 요청마다 읽어 화면에 내려 준다
 (빌드 시점에 굳지 않는다).
 
 #### 배포 노트(운영 콘솔 채택, T-329)
 
-- UI 컨테이너: `KTG_ADMIN_SESSION_ROLES`를 정한다. 운영자가 run 강제 종료·재실행, 스케줄·센서 켜고 끄기 같은 파괴적 동작을
-  이 UI에서 하려면 `destructive_admin`을 명시한다(예: `source_file_viewer,source_file_manager,rebuild_operator,destructive_admin`).
-  예전처럼 모든 역할을 자동으로 싣지 않는다.
 - UI 컨테이너: `KTG_PUBLIC_API_URL`에 브라우저가 닿는 API 공개 URL(TLS면 `https://`)을 준다. 브라우저는 그 origin의
   `/v1/ops/live`에 WebSocket으로 직접 붙는다. API 앞 프록시는 WebSocket upgrade와 60초 이상 idle timeout을 허용해야 한다.
 - API 컨테이너: `KT_OPS_LIVE_ALLOWED_ORIGINS`에 UI 공개 origin을 넣고 `KTG_OPS_SECRET`(32바이트 이상)을 준다. 허용 origin이 비면
@@ -373,7 +370,7 @@ T-049 구현으로 관리 UI에 `/admin/ops` 화면을 추가했다. `/admin/loa
 
 - `GeoUiAdminRolesIssue`는 `ktg_ui_admin_roles_issues_total`의 종류별 최근 1시간 증가량이 양수이면 바로 발생한다. 증가량은 문서·탭·고유 사용자 수가 아니다. 각 UI 서버 프로세스가 같은 세션·종류를 처음 집계한 뒤 1시간 동안 중복을 무시한다. 중복은 이 시간을 연장하지 않으며 재시작하면 중복 기록이 초기화된다. 마지막 카운터 증가가 조회 창에서 벗어나면 직전에 중복 보고를 받았어도 해제될 수 있다.
 - `ktg_ui_admin_roles_issue_reports_dropped_total`은 상한 초과나 미등록 항목 등으로 증가한다. 미등록 종류만 들어오면 역할 오류 카운터 증가 없이도 늘어난다. 단순 중복은 여기에 더하지 않는다.
-- 경보가 발생하면 UI 이미지의 `@kor-travel/ui` 버전과 배포 직후 옛 탭을 확인한다. `KTG_ADMIN_SESSION_ROLES`를 서버 `resolveAdminSessionRoles`가 거른 값과 클라이언트가 아는 역할(공용 기준 역할과 `lib/roles.ts`의 `KNOWN_ADMIN_ROLES`)을 대조한다. 형식 오류 종류와 UI 역할 경고, 위 두 카운터를 함께 확인한다.
+- 경보가 발생하면 UI 이미지의 `@kor-travel/ui` 버전과 배포 직후 옛 탭을 확인한다. 서버 `accountSessionRoles`가 펼친 역할과 클라이언트가 아는 역할(공용 기준 역할과 `lib/roles.ts`의 `KNOWN_ADMIN_ROLES`)을 대조한다. 형식 오류 종류와 UI 역할 경고, 위 두 카운터를 함께 확인한다.
 - `GeoUiScrapeDown`은 `up{job="kor-travel-geo-ui"} == 0`이 5분 이어지면 발생한다. 수집이 끊기면 역할 오류 경보만으로 정상 여부를 알 수 없다.
 
 적재 로그 패널은 성공 행의 민감값을 가리고 실패 시 상태별 고정 문구만 표시한다. 이 처리는 화면 노출 방어에 한정된다. 서버에서 원문을 전송하기 전 민감값을 제거해야 한다.

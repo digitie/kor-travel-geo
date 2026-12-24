@@ -1,6 +1,6 @@
 # ADR-064: Admin UI 로그인과 공개 API key 관리를 둔다
 
-- 상태: accepted
+- 상태: accepted (단일 관리자 로그인과 로그인 제한은 [ADR-076](076-admin-accounts.md)이 대신한다)
 - 날짜: 2026-06-23
 - 결정자: human
 

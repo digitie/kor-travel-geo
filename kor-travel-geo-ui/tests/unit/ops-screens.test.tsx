@@ -21,7 +21,7 @@ function wrapper(opsLiveUrl = "", role = "source_file_viewer", client = new Quer
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <AdminRuntimeProvider value={{ sessionRoles: [role], sessionRolesError: null, opsLiveUrl }}>
+        <AdminRuntimeProvider value={{ sessionRoles: [role], opsLiveUrl }}>
           {children}
         </AdminRuntimeProvider>
       </QueryClientProvider>
@@ -131,7 +131,7 @@ const RUN_DETAIL = {
 };
 
 describe("실행 상세 화면", () => {
-  it("백업 artifact 내려받기(BFF 경유)·Dagster 링크·geo CANCELED tone을 보인다", async () => {
+  it("백업 artifact 내려받기는 관리자에게만 보이고 Dagster 링크와 geo CANCELED tone을 보인다", async () => {
     routeFetch({
       "/api/proxy/v1/ops/dagster/runs/run-1/events": {
         data: { items: [], step_counts: {}, error_counts: {} },
@@ -140,8 +140,8 @@ describe("실행 상세 화면", () => {
       "/api/proxy/v1/ops/dagster/runs/run-1": { data: RUN_DETAIL, meta: META }
     });
     const { container } = render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper() });
-    const download = await screen.findByRole("link", { name: "내려받기" });
-    expect(download).toHaveAttribute("href", "/api/proxy/v1/admin/backups/art-1/download?token=t");
+    expect(await screen.findByText("내려받기는 관리자만 할 수 있습니다.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "내려받기" })).toBeNull();
     expect(screen.getByText("사용 가능")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Dagster에서 열기/ })).toHaveAttribute(
       "href",
@@ -172,7 +172,7 @@ describe("실행 상세 화면", () => {
       },
       [path]: { data: protectedDetail, meta: META }
     });
-    const { container } = render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "rebuild_operator", client) });
+    const { container } = render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "destructive_admin", client) });
     const step = await screen.findByRole("button", { name: /private_step/ });
     await screen.findByText("비공개 이벤트");
     await screen.findByText("보호된 예외 메시지");
@@ -185,15 +185,19 @@ describe("실행 상세 화면", () => {
     expect(container).not.toHaveTextContent("보호된 예외 메시지");
     expect(container).not.toHaveTextContent("private_step");
     expect(container).not.toHaveTextContent("비공개 이벤트");
-    expect(screen.getByRole("link", { name: "내려받기" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "내려받기" }))
+      .toHaveAttribute("href", "/api/proxy/v1/admin/backups/art-1/download?token=t");
     await waitFor(() => expect(JSON.stringify(client.getQueriesData({ queryKey: ["ops"] }))).not.toContain("비공개 이벤트"));
   });
 
   it("실행 상세 재조회 403이면 캐시된 다운로드 링크와 이벤트를 숨긴다", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const path = "/api/proxy/v1/ops/dagster/runs/run-1";
-    routeFetch({ [path]: { data: RUN_DETAIL, meta: META } });
-    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "source_file_viewer", client) });
+    routeFetch({
+      [path + "/events"]: { data: { items: [], step_counts: {}, error_counts: {} }, meta: { ...META, page: { page_size: 200, next_cursor: null } } },
+      [path]: { data: RUN_DETAIL, meta: META }
+    });
+    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "destructive_admin", client) });
     await screen.findByRole("link", { name: "내려받기" });
     routeFetch({ [path]: forbidden() });
     await refresh(client, "run");
@@ -214,7 +218,7 @@ describe("실행 상세 화면", () => {
       },
       "/api/proxy/v1/ops/dagster/runs/run-1": { data: RUN_DETAIL, meta: META }
     });
-    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "source_file_manager") });
+    render(<RunDetailScreen runId="run-1" />, { wrapper: wrapper("", "destructive_admin") });
     const group = await screen.findByRole("group", { name: "이벤트 step 필터" });
     const dump = within(group).getByRole("button", { name: /dump_db/ });
     expect(dump).toHaveTextContent("5건");
@@ -485,7 +489,7 @@ describe("Geo 로그와 Common 콘솔 연동", () => {
       }
     });
     const { container } = render(
-      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], sessionRolesError: null, opsLiveUrl: "" }}>
+      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_manager"], opsLiveUrl: "" }}>
         <OpsLogsScreen />
       </AdminRuntimeProvider>
     );

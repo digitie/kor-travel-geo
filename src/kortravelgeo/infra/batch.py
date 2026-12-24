@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from kortravelgeo.exceptions import InvalidInputError
+from kortravelgeo.infra.scratch_db import validate_scratch_database_name
 
 BATCH_SOURCE_KINDS: tuple[str, ...] = (
     "juso_text_load",
@@ -20,6 +21,48 @@ PATH_REQUIRED_KINDS: frozenset[str] = frozenset(
     (*BATCH_SOURCE_KINDS, "roadaddr_entrance_load", "sppn_makarea_load", "bulk_load")
 )
 PATH_KEYS: tuple[str, ...] = ("path", "source_path")
+
+#: ``POST /v1/admin/loads``가 받는 종류와 키. 매칭 세트, 정합성 재개, 강제 승격은 검사를 거치는
+#: ``rebuild-db``로만 한다. 새 키를 더할 때는 누가 써도 되는 값인지 먼저 본다.
+SUBMIT_SOURCE_KINDS: frozenset[str] = PATH_REQUIRED_KINDS | {
+    "daily_juso_delta",
+    "juso_parcel_link_delta",
+}
+SUBMIT_SOURCE_KEYS: frozenset[str] = frozenset(
+    (*PATH_KEYS, "source_yyyymm", "replace", "limit_per_file", "mode")
+)
+SUBMIT_BATCH_KEYS: frozenset[str] = frozenset(
+    {"children", "child_jobs", "payloads", "source_set", "source_yyyymm", "target_database"}
+)
+
+
+def validate_submitted_load(kind: str, payload: dict[str, Any]) -> None:
+    """요청 본문으로 받은 적재의 종류와 키를 확인한다. 모르는 것은 거절한다."""
+    if kind != "full_load_batch":
+        _refuse_unknown(kind, payload)
+        return
+    _refuse_keys(payload, SUBMIT_BATCH_KEYS, kind)
+    if "target_database" in payload:
+        validate_scratch_database_name(payload["target_database"])
+    # 기본 여섯 종류는 이름으로 고르므로 모르는 이름이 있으면 조용히 빠진다.
+    payloads = payload.get("payloads")
+    for child_kind in payloads if isinstance(payloads, dict) else ():
+        if child_kind not in BATCH_SOURCE_KINDS:
+            raise InvalidInputError(f"full_load_batch payloads: 받지 않는 적재 종류: {child_kind}")
+    for child_kind, child_payload in batch_children(payload):
+        _refuse_unknown(child_kind, child_payload)
+
+
+def _refuse_unknown(kind: str, payload: dict[str, Any]) -> None:
+    if kind not in SUBMIT_SOURCE_KINDS:
+        raise InvalidInputError(f"받지 않는 적재 종류: {kind}")
+    _refuse_keys(payload, SUBMIT_SOURCE_KEYS, kind)
+
+
+def _refuse_keys(payload: dict[str, Any], allowed: frozenset[str], kind: str) -> None:
+    unknown = sorted(payload.keys() - allowed)
+    if unknown:
+        raise InvalidInputError(f"{kind} payload에 받지 않는 키: {', '.join(unknown)}")
 
 
 def batch_children(payload: dict[str, Any]) -> Sequence[tuple[str, dict[str, Any]]]:

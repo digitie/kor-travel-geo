@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-ADMIN = {"X-KTG-Actor": "ops-admin", "X-KTG-Roles": "source_file_manager"}
+ADMIN = {"X-KTG-Actor": "ops-admin", "X-KTG-Roles": "admin,operator"}
 VIEWER = {"X-KTG-Actor": "ops-viewer", "X-KTG-Roles": "source_file_viewer"}
 PATH = "/v1/admin/public-api-keys"
 DEFAULT = "env-vworld-value"
@@ -297,3 +297,41 @@ async def test_downgrade_gives_up_on_a_busy_table_and_changes_nothing(
     assert result.returncode != 0
     assert "LockNotAvailable" in result.stderr
     assert await _schema(engine) == before
+
+
+async def test_explain_never_writes(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(OLD_INSERT, {"hash": "0" * 64, "value": OLD})
+        await conn.execute(text("CREATE SEQUENCE ktg_test_probe_seq"))
+        await conn.execute(
+            text(
+                "CREATE FUNCTION ktg_test_wipe_keys() RETURNS void LANGUAGE sql VOLATILE "
+                "AS 'DELETE FROM ops.public_api_keys'"
+            )
+        )
+    api = _Api(engine)
+    try:
+        await _explain_refuses_writes(api)
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP FUNCTION ktg_test_wipe_keys()"))
+            await conn.execute(text("DROP SEQUENCE ktg_test_probe_seq"))
+    async with engine.connect() as conn:
+        labels = await conn.scalars(text("SELECT label FROM ops.public_api_keys"))
+        assert labels.all() == ["예전 키"]
+
+
+async def _explain_refuses_writes(api: _Api) -> None:
+    for sql in (
+        "WITH gone AS (DELETE FROM ops.public_api_keys RETURNING 1) SELECT * FROM gone",
+        "WITH new AS (UPDATE ops.public_api_keys SET label = '' RETURNING 1) SELECT * FROM new",
+        # 함수 안에서 쓰는 것도 막는다.
+        "SELECT ktg_test_wipe_keys()",
+        "SELECT nextval('ktg_test_probe_seq')",
+        "SELECT set_config('transaction_read_only', 'off', true), ktg_test_wipe_keys()",
+    ):
+        body = {"sql": sql, "analyze": True}
+        answer = await api.admin("POST", "/v1/admin/explain", json=body)
+        assert answer.status_code >= 400, (sql, answer.text)
+    body = {"sql": "SELECT * FROM ops.public_api_keys", "analyze": True}
+    assert (await api.admin("POST", "/v1/admin/explain", json=body)).status_code == 200

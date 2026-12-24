@@ -1,40 +1,37 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   SESSION_TTL_SECONDS,
-  createSessionCookieValue,
-  durableLoginDecision,
+  createGeoSession,
   requestHasSameOrigin,
-  revokeSessionCookieValue,
-  sanitizeLocalPath,
-  verifySessionCookieValue
+  sanitizeLocalPath
 } from "@/lib/auth";
 
 const SESSION_SECRET = "0123456789abcdef0123456789abcdef";
+type Source = { get(name: string): string | null };
+
+const issue = (source: Source, env: Record<string, string>, now: number) => createGeoSession(env, () => now).issue("admin", source);
+const valid = async (cookie: string, env: Record<string, string>, now: number, source: Source) =>
+  (await createGeoSession(env, () => now).verify(cookie, source)).status === "valid";
 
 describe("admin auth", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
-
   it("세션 쿠키는 서명, 만료, user-agent fingerprint, 폐기를 검증한다", async () => {
     const env = makeEnv();
     const now = 1_800_000_000_000;
     const source = new Headers({ "user-agent": "unit-test-a" });
     const otherSource = new Headers({ "user-agent": "unit-test-b" });
-    const value = await createSessionCookieValue(source, env, now);
+    const value = await issue(source, env, now);
 
-    await expect(verifySessionCookieValue(value, env, now, source)).resolves.toBe(true);
-    await expect(verifySessionCookieValue(value, env, now, otherSource)).resolves.toBe(false);
+    await expect(valid(value, env, now, source)).resolves.toBe(true);
+    await expect(valid(value, env, now, otherSource)).resolves.toBe(false);
     await expect(
-      verifySessionCookieValue(value, env, now + (SESSION_TTL_SECONDS + 61) * 1000, source)
+      valid(value, env, now + (SESSION_TTL_SECONDS + 61) * 1000, source)
     ).resolves.toBe(false);
 
-    const revocable = await createSessionCookieValue(source, env, now);
-    await revokeSessionCookieValue(revocable, source, env, now);
-    await expect(verifySessionCookieValue(revocable, env, now, source)).resolves.toBe(false);
+    const revocable = await issue(source, env, now);
+    await createGeoSession(env, () => now).revoke(revocable, source);
+    await expect(valid(revocable, env, now, source)).resolves.toBe(false);
   });
 
   it("공용 1.9.0으로 발급한 쿠키가 그대로 유효하다", async () => {
@@ -43,7 +40,7 @@ describe("admin auth", () => {
       "WWEyLUprIiwiaWF0IjoxODAwMDAwMDAwLCJzaWQiOiJ1OFp3RWFSVm1VeG8yMmZYeFdlWWQzbkF4b2lkUURWNDhOcHlUeXdITFdrIiwic3ViIjoiYWRt" +
       "aW4iLCJ2IjoxfQ.uy6XLafIdxqU2k20iIWsRSg8R3H4FZu0DRge2eBEFpc";
     const source = new Headers({ "user-agent": "unit-test-a" });
-    await expect(verifySessionCookieValue(issued, makeEnv(), 1_800_000_060_000, source)).resolves.toBe(true);
+    await expect(valid(issued, makeEnv(), 1_800_000_060_000, source)).resolves.toBe(true);
   });
 
   it("Next 16 ReadonlyHeaders(자체 get + 내부 headers 속성)를 source로 줘도 fingerprint를 정상 계산한다", async () => {
@@ -61,45 +58,14 @@ describe("admin auth", () => {
     const bareOtherUa = new Headers({ "user-agent": "unit-test-b" });
 
     // Must not throw, and the fingerprint must match a bare Headers with the same user-agent.
-    const value = await createSessionCookieValue(readonlyHeadersLike, env, now);
-    await expect(verifySessionCookieValue(value, env, now, bareSameUa)).resolves.toBe(true);
-    await expect(verifySessionCookieValue(value, env, now, bareOtherUa)).resolves.toBe(false);
+    const value = await issue(readonlyHeadersLike, env, now);
+    await expect(valid(value, env, now, bareSameUa)).resolves.toBe(true);
+    await expect(valid(value, env, now, bareOtherUa)).resolves.toBe(false);
     // Symmetric: a bare-Headers cookie verifies against the ReadonlyHeaders-like source.
-    const value2 = await createSessionCookieValue(bareSameUa, env, now);
+    const value2 = await issue(bareSameUa, env, now);
     await expect(
-      verifySessionCookieValue(value2, env, now, readonlyHeadersLike)
+      valid(value2, env, now, readonlyHeadersLike)
     ).resolves.toBe(true);
-  });
-
-  it("audit 로그 기반 durable 로그인 제한을 적용한다", async () => {
-    const now = 1_800_000_000_000;
-    const clientIp = "203.0.113.42";
-    const clientIpHash = await sha256Hex(clientIp);
-    const rows = Array.from({ length: 5 }, (_, index) => ({
-      client_ip_hash: clientIpHash,
-      occurred_at: new Date(now - index * 1_000).toISOString(),
-      outcome: "denied",
-      payload_redacted: { reason: "invalid_credentials" }
-    }));
-    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => {
-      return new Response(JSON.stringify(rows), {
-        headers: { "content-type": "application/json" },
-        status: 200
-      });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const result = await durableLoginDecision(
-      clientIp,
-      { KTG_ADMIN_PROXY_SECRET: "proxy-secret", KTG_API_INTERNAL_URL: "http://backend.internal" },
-      now
-    );
-
-    expect(result?.allowed).toBe(false);
-    expect(fetchMock).toHaveBeenCalledOnce();
-    const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
-    expect(String(url)).toContain("/v1/admin/ops/audit-events");
-    expect((init?.headers as Headers).get("x-ktg-admin-proxy-secret")).toBe("proxy-secret");
   });
 
   it("공개 origin allowlist로 TLS 프록시 proto 누락 로그인 origin을 허용한다", () => {
@@ -143,11 +109,4 @@ function originRequest(origin: string | null): {
     url: "http://internal:12505/api/auth/login",
     nextUrl: { host: "internal:12505", protocol: "http:" }
   };
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 }

@@ -59,7 +59,7 @@ const warnAuditUnconfirmed = createRateLimitedLog({
 
 const recordAudit = createAuthAuditRecorder({
   send: sendToGeoApi,
-  // 로그인 실패 제한이 이 기록을 센다. 줄이지 않고 모두 남긴다.
+  // 막힌 시도까지 줄이지 않고 모두 남긴다.
   failureLimit: false,
   onFailure: (event, cause) => {
     const key = `${event.eventType}/${event.outcome} (${cause})`;

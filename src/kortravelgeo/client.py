@@ -18,6 +18,7 @@ from kortravelcommon.external_keys.api import (
     PublicApiKeyUsageItem,
 )
 from kortravelcommon.external_keys.runtime import PublicApiKeys
+from kortravelcommon.ops.context import actor_var
 from kortravelcommon.provider_keys import AsyncProviderKeys
 from kortravelcommon.provider_keys.api import (
     PROVIDER_KEY_ERRORS,
@@ -1347,6 +1348,9 @@ class AsyncAddressClient:
         job_id: str | None = None,
         error_code: str | None = None,
     ) -> AuditEvent:
+        # 이름을 주지 않은 호출에는 이 요청에서 인증한 관리 화면 계정을 남긴다.
+        if actor_id is None and (actor := actor_var.get()):
+            actor_type, actor_id = ("ui" if actor_type == "api" else actor_type), actor
         return await AdminRepository(self._engine()).record_audit_event(
             action=action,
             actor_type=actor_type,

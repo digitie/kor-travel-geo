@@ -503,7 +503,7 @@ async def test_admin_proxy_secret_required_for_admin_route_when_configured() -> 
 @pytest.mark.asyncio
 async def test_admin_proxy_secret_gates_public_key_bypass() -> None:
     # The trusted-proxy public-key bypass is gated by the same secret: correct secret bypasses
-    # the key requirement (200); a missing secret falls through to the normal key check (400).
+    # the key requirement (200). A missing secret is refused even with a valid key (403).
     app = FastAPI()
     register_exception_handlers(app)
     app.dependency_overrides[get_settings] = _proxy_secret_settings
@@ -518,9 +518,12 @@ async def test_admin_proxy_secret_gates_public_key_bypass() -> None:
             "/v1/address/geocode",
             headers={**_TRUSTED_HEADERS, "X-KTG-Admin-Proxy-Secret": "proxy-secret"},
         )
-        denied = await client.get("/v1/address/geocode", headers=_TRUSTED_HEADERS)
+        denied = await client.get(
+            "/v1/address/geocode",
+            headers={**_TRUSTED_HEADERS, PUBLIC_API_KEY_HEADER: "any-key"},
+        )
 
     assert bypassed.status_code == 200
     assert bypassed.json() == {"ok": True}
-    # No secret → no bypass → the normal public-key requirement applies (client error, not 200).
-    assert denied.status_code == 400
+    # 관리자 헤더를 보내고 인증하지 못한 요청은 공개 키가 있어도 받지 않는다.
+    assert denied.status_code == 403

@@ -7,14 +7,14 @@ Windows 재설치/새 PC에서 이 프로젝트를 이어서 작업하기 위한
 ## 1. WSL2 설치
 
 ```powershell
-wsl --install -d Ubuntu-24.04
+wsl --install -d Ubuntu-26.04
 ```
 
 ## 2. WSL 내 기본 도구 설치
 
 ```bash
 sudo apt-get update && sudo apt-get install -y \
-  git python3.12 python3.12-venv python3-pip \
+  git python3.14 python3.14-venv python3-pip \
   gdal-bin libgdal-dev \
   p7zip-full
 ```
@@ -45,7 +45,7 @@ cd ~
 git clone https://github.com/digitie/kor-travel-geo.git
 cd kor-travel-geo
 
-python3.12 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 pip install "gdal==$(gdal-config --version)"
 pip install -e ".[api,loaders,dev]"

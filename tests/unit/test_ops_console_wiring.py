@@ -215,10 +215,15 @@ def test_viewer_capabilities_and_ticket_exclude_audit(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.parametrize(
-    ("role", "audit"), [("source_file_viewer", False), ("rebuild_operator", True)]
+    ("role", "audit", "scope"),
+    [
+        ("source_file_viewer", False, None),
+        ("rebuild_operator", True, "reader"),
+        ("destructive_admin", True, None),
+    ],
 )
 def test_overview_audit_requires_logs(
-    monkeypatch: pytest.MonkeyPatch, role: str, audit: bool,
+    monkeypatch: pytest.MonkeyPatch, role: str, audit: bool, scope: str | None,
 ) -> None:
     from datetime import UTC, datetime
     from unittest.mock import AsyncMock, MagicMock
@@ -245,8 +250,9 @@ def test_overview_audit_requires_logs(
     data = response.json()["data"]
     assert ("recent_actions" in data["provided"]) is audit
     assert ("audit-actor" in response.text) is audit
-    statements = [str(call.args[0]) for call in conn.execute.await_args_list]
-    assert any("ops.ops_action" in sql for sql in statements) is audit
+    calls = [c.args for c in conn.execute.await_args_list if "ops.ops_action" in str(c.args[0])]
+    # 관리자가 아니면 자기 동작만 읽는다.
+    assert [params for _, params in calls] == ([{"a": scope}] if audit else [])
 
 
 def test_disabled_websocket_keeps_polling_behind_authentication(

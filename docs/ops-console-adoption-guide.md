@@ -26,7 +26,7 @@
 - UI(프론트 에이전트, 진행 중 중단): common main(`1f1326a`) **임시 vendored tarball**로 `@kor-travel/ui` 0.2.10·tokens 0.1.11·
   toast 0.1.10 교체, `/admin/ops/*` 공용 화면, 옛 geo 운영 이력 → `/admin/ops/x/history`, `/admin/dagster`·`/admin/logs`는 새
   화면으로 redirect, Dagster iframe → "Dagster에서 열기" 링크, BFF proxy가 `Idempotency-Key`·ticket 발급 때만 브라우저 `Origin`·
-  재생 헤더를 넘김, 세션 역할 `KTG_ADMIN_SESSION_ROLES`(기본 viewer·manager·rebuild_operator — **destructive_admin 없음**).
+  재생 헤더를 넘김, 세션 역할은 계정의 권한(ADR-076).
   로컬 컨테이너 검증: npm ci·lint·React Doctor·type-check·build·gen:types(diff 없음)·unit 332 통과. **미실행**: Playwright e2e
   (스펙 경로만 갱신), Python `tests/unit/test_api_app_contract.py`, journal·resume 갱신. `common-policy`/frontend guard는 릴리스
   catalog 재핀 전까지 실패가 예상된다(`common-artifacts.json` 그대로).
@@ -85,7 +85,7 @@
 | `KT_OPS_TELEGRAM_BOT_TOKEN`·`KT_OPS_TELEGRAM_CHAT_ID` | 공용 운영 Telegram — 둘 다 있어야 경보 |
 
 geo 자체 env: `KTG_OPS_SECRET`(32바이트 이상, **필수** — ticket·cursor 키 파생), `KTG_OPS_BRIDGE_ENABLED`(기본 true),
-`KTG_OPS_PG_*`(#676), UI `KTG_ADMIN_SESSION_ROLES`(PR⑥b). geo `KT_OPS_*`는 `KTG_` 접두 alias도 받는다.
+`KTG_OPS_PG_*`(#676), UI 세션 역할은 계정의 권한이다(ADR-076). geo `KT_OPS_*`는 `KTG_` 접두 alias도 받는다.
 
 ### 운영 콘솔 DB 역할 전환
 
@@ -109,8 +109,7 @@ geo 자체 env: `KTG_OPS_SECRET`(32바이트 이상, **필수** — ticket·curs
   옛 ack 기록은 없다**). Common dev10의 `0036_ops_action_requery`까지 관리 DSN으로 `alembic upgrade head`를 먼저 적용한다.
 - **PR⑥b는 API와 UI 이미지를 함께** 올린다(옛 `/v1/ops/legacy-dagster/*`가 사라지므로 옛 UI는 깨진다). 세 이미지를 한 번의 전환으로 교체하고 기존 탭은 새로고침한다. Dagster 코드 서버에서
   실패 sensor가 빠졌다(브리지가 대신).
-- env: `ktdctl ops-console env geo` 줄 + `KTG_OPS_SECRET` + UI `KTG_ADMIN_SESSION_ROLES`. 소유자가 백업·복원·강제 종료를 계속
-  하려면 `destructive_admin`을 넣어야 한다(기본값엔 없음 — 넣지 않으면 그 동작이 403).
+- env: `ktdctl ops-console env geo` 줄 + `KTG_OPS_SECRET`. 복원·강제 종료는 관리자 계정만 한다(ADR-076).
 - 롤백: #676은 이미지 교체만. PR⑥b는 API·UI·Dagster 이미지를 함께 이전으로 + `0034_ops_console_bridge`로 downgrade(이관된 미확인 알림을 옛 표로 돌려놓는다).
 
 ## 7. 반복된 리뷰 지적 (geo 6개 PR·다른 앱 채택에서) — 새 코드에서 먼저 확인할 것

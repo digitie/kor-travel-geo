@@ -6,7 +6,6 @@ import {
   AlertDialogContent,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
-import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
 
 /**
  * 파괴적/되돌리기 어려운 액션의 표준 확인 다이얼로그.
@@ -18,7 +17,6 @@ export function ConfirmActionDialog({
   trigger,
   title,
   description,
-  roles,
   confirmLabel = "실행",
   cancelLabel = "취소",
   destructive = true,
@@ -31,8 +29,6 @@ export function ConfirmActionDialog({
   trigger: React.ReactNode;
   title: string;
   description?: React.ReactNode;
-  /** 표시할 필요 역할 (백엔드 require_role 안내). */
-  roles?: string[];
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
@@ -61,7 +57,6 @@ export function ConfirmActionDialog({
         </>
       )}
     >
-      {roles?.length ? <RoleRequirementNote roles={roles} /> : null}
       {children}
     </TriggerConfirm>
   );

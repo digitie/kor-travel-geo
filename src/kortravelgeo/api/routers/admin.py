@@ -53,6 +53,7 @@ from kortravelgeo.api.security import (
     ROLE_SOURCE_FILE_MANAGER,
     ROLE_SOURCE_FILE_VIEWER,
     RequestContext,
+    get_request_context,
     require_role,
 )
 from kortravelgeo.client import AsyncAddressClient
@@ -189,6 +190,7 @@ from kortravelgeo.infra.backup import (
     validate_download_token,
 )
 from kortravelgeo.infra.backup_schedule import scheduled_backup_payload
+from kortravelgeo.infra.batch import validate_submitted_load
 from kortravelgeo.infra.concurrency import (
     AdvisoryLockKey,
     AdvisoryLockNamespace,
@@ -250,8 +252,15 @@ async def table_stats(
 @router.post("/explain", response_model=ExplainResponse)
 async def explain(
     req: ExplainRequest,
+    ctx: RequestContext = Depends(get_request_context),
     client: AsyncAddressClient = Depends(get_client),
 ) -> ExplainResponse:
+    # ANALYZE는 문장을 실제로 실행한다. 읽기 전용이어도 함수는 부를 수 있어 관리자만 한다.
+    if req.analyze and not ctx.has_any_role(frozenset({ROLE_DESTRUCTIVE_ADMIN})):
+        raise ForbiddenError(
+            "ANALYZE requires the destructive_admin role",
+            hint=f"requires role: {ROLE_DESTRUCTIVE_ADMIN}",
+        )
     return await client.explain(req.sql, analyze=req.analyze, buffers=req.buffers)
 
 
@@ -355,9 +364,9 @@ _SOURCE_VIEWER = Depends(require_role(ROLE_SOURCE_FILE_VIEWER, ROLE_SOURCE_FILE_
 _PUBLIC_API_KEY_VIEWER = Depends(
     require_role(ROLE_SOURCE_FILE_VIEWER, ROLE_SOURCE_FILE_MANAGER, ROLE_DESTRUCTIVE_ADMIN)
 )
-_PUBLIC_API_KEY_MANAGER = Depends(
-    require_role(ROLE_SOURCE_FILE_MANAGER, ROLE_DESTRUCTIVE_ADMIN)
-)
+# 삭제, 설정, 키, 작업 기록 조회, 복원은 관리자만 한다(ADR-076). 새 쓰기 API는 여기에 걸거나
+# `tests/unit/test_admin_accounts.py`의 운영자 목록에 적는다.
+_DESTRUCTIVE_ADMIN = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN))
 
 
 @router.post(
@@ -414,7 +423,7 @@ async def get_provider_key_settings(
 async def update_provider_key_settings(
     req: ProviderKeyUpdate,
     request: Request,
-    ctx: RequestContext = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN)),
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
     client: AsyncAddressClient = Depends(get_client),
 ) -> ProviderKeySettings:
     """외부 주소 서비스 API 키를 암호화해 저장하거나, 저장한 값을 지운다.
@@ -441,7 +450,7 @@ async def issue_public_api_key(
     req: PublicApiKeyIssue,
     request: Request,
     response: Response,
-    ctx: RequestContext = _PUBLIC_API_KEY_MANAGER,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
     client: AsyncAddressClient = Depends(get_client),
 ) -> PublicApiKeyIssued:
     """키를 발급한다. 원문은 이 응답에만 있다. 한도의 ``null``은 제한 없음이다."""
@@ -454,7 +463,7 @@ async def update_public_api_key(
     key_id: str,
     req: PublicApiKeyUpdate,
     request: Request,
-    ctx: RequestContext = _PUBLIC_API_KEY_MANAGER,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
     client: AsyncAddressClient = Depends(get_client),
 ) -> PublicApiKeyItem:
     """한도, 만료일, 허용 사이트 가운데 보낸 것만 바꾼다. 폐기했거나 만료된 키는 409다."""
@@ -467,7 +476,7 @@ async def update_public_api_key(
 async def revoke_public_api_key(
     key_id: str,
     request: Request,
-    ctx: RequestContext = _PUBLIC_API_KEY_MANAGER,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
     client: AsyncAddressClient = Depends(get_client),
 ) -> PublicApiKeyItem:
     return await client.revoke_public_api_key(
@@ -1120,7 +1129,7 @@ async def soft_delete_source_file_group(
     source_file_group_id: str,
     req: SourceGroupSoftDeleteRequest,
     request: Request,
-    ctx: RequestContext = _SOURCE_MANAGER,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
     client: AsyncAddressClient = Depends(get_client),
 ) -> SourceGroupSoftDeleteResponse:
     """Soft-delete a group + its children (doc line ~1441).
@@ -1226,7 +1235,7 @@ async def relink_restored_source_file_group(
     response_model_exclude_none=True,
 )
 async def run_source_upload_janitor(
-    ctx: RequestContext = _SOURCE_MANAGER,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
     client: AsyncAddressClient = Depends(get_client),
 ) -> SourceJanitorRunResponse:
     """Run one upload-session janitor pass on demand (doc lines ~519-525).
@@ -1242,11 +1251,14 @@ async def run_source_upload_janitor(
 # --- RustFS reconciliation (T-204) ----------------------------------------
 # DB/RustFS consistency scan + resolve (doc lines ~638-726, ~1449-1479). run +
 # non-destructive resolve = source_file_manager; reads = source_file_viewer;
-# destructive resolves (delete_object / retry_delete_object) additionally require
+# destructive resolves (see _DESTRUCTIVE_RESOLVE_ACTIONS) additionally require
 # destructive_admin (doc lines ~1446-1447, ~1154).
 
-_DESTRUCTIVE_ADMIN = Depends(require_role(ROLE_DESTRUCTIVE_ADMIN))
-_DESTRUCTIVE_RESOLVE_ACTIONS = frozenset({"delete_object", "retry_delete_object"})
+# 원천 파일을 삭제 상태로 바꾸는 해결도 그룹 삭제와 같은 권한이다(ADR-076).
+# core의 같은 이름은 저장된 객체를 지우는 해결만 가리킨다.
+_DESTRUCTIVE_RESOLVE_ACTIONS = frozenset(
+    {"delete_object", "retry_delete_object", "soft_delete_db_row"}
+)
 
 
 @router.post(
@@ -1852,8 +1864,24 @@ async def rustfs_storage_config() -> RustfsStorageConfig:
     response_model=RustfsStorageConfig,
     response_model_exclude_none=True,
 )
-async def patch_rustfs_storage_config(req: RustfsStorageConfigPatch) -> RustfsStorageConfig:
-    return save_rustfs_config(get_settings(), req)
+async def patch_rustfs_storage_config(
+    req: RustfsStorageConfigPatch,
+    request: Request,
+    ctx: RequestContext = _DESTRUCTIVE_ADMIN,
+    client: AsyncAddressClient = Depends(get_client),
+) -> RustfsStorageConfig:
+    result = save_rustfs_config(get_settings(), req)
+    # 바꾼 항목의 이름만 남긴다. 값에는 비밀 키가 있다.
+    await client.record_audit_event(
+        action="rustfs_config.update",
+        actor_type="ui",
+        actor_id=ctx.actor,
+        outcome="succeeded",
+        payload={"fields": sorted(req.model_fields_set)},
+        resource_type="rustfs_config",
+        **_audit_request(request),
+    )
+    return result
 
 
 @router.post(
@@ -1872,16 +1900,31 @@ async def check_rustfs_storage() -> RustfsConnectionCheck:
     response_model=UploadSetStatus,
     response_model_exclude_none=True,
 )
-async def import_rustfs_prefix(req: RustfsImportPrefixRequest) -> UploadSetStatus:
+async def import_rustfs_prefix(
+    req: RustfsImportPrefixRequest,
+    request: Request,
+    ctx: RequestContext = Depends(get_request_context),
+    client: AsyncAddressClient = Depends(get_client),
+) -> UploadSetStatus:
     settings = get_settings()
     config = require_enabled_rustfs(settings)
-    client = RustfsClient(config)
-    return await import_rustfs_prefix_as_upload_set(
+    result = await import_rustfs_prefix_as_upload_set(
         settings.loader_data_dir,
         req,
-        rustfs_client=client,
+        rustfs_client=RustfsClient(config),
         rustfs_config=config,
     )
+    await client.record_audit_event(
+        action="rustfs.import_prefix",
+        actor_type="ui",
+        actor_id=ctx.actor,
+        outcome="succeeded",
+        payload={"prefix": req.prefix},
+        resource_type="upload_set",
+        resource_id=result.upload_set_id,
+        **_audit_request(request),
+    )
+    return result
 
 
 @router.post(
@@ -1889,18 +1932,34 @@ async def import_rustfs_prefix(req: RustfsImportPrefixRequest) -> UploadSetStatu
     response_model=RustfsSyncLocalResult,
     response_model_exclude_none=True,
 )
-async def sync_local_to_rustfs_storage(req: RustfsSyncLocalRequest) -> RustfsSyncLocalResult:
+async def sync_local_to_rustfs_storage(
+    req: RustfsSyncLocalRequest,
+    request: Request,
+    ctx: RequestContext = Depends(get_request_context),
+    client: AsyncAddressClient = Depends(get_client),
+) -> RustfsSyncLocalResult:
     settings = get_settings()
     config = require_enabled_rustfs(settings)
-    client = RustfsClient(config)
-    await client.ensure_bucket()
-    return await sync_local_to_rustfs(
+    rustfs = RustfsClient(config)
+    await rustfs.ensure_bucket()
+    result = await sync_local_to_rustfs(
         settings.loader_data_dir,
         req,
-        rustfs_client=client,
+        rustfs_client=rustfs,
         rustfs_config=config,
         allowed_roots=settings.rustfs_local_import_roots,
     )
+    await client.record_audit_event(
+        action="rustfs.sync_local",
+        actor_type="ui",
+        actor_id=ctx.actor,
+        outcome="succeeded",
+        payload={"uploaded_files": result.uploaded_files, "skipped_files": result.skipped_files},
+        resource_type="upload_set",
+        resource_id=result.upload_set.upload_set_id,
+        **_audit_request(request),
+    )
+    return result
 
 
 # --- 통합 파일 인벤토리 (T-283 파일 관리) ----------------------------------
@@ -1977,6 +2036,7 @@ async def submit_load(
     request: Request,
     client: AsyncAddressClient = Depends(get_client),
 ) -> LoadJobStatus:
+    validate_submitted_load(req.kind, req.payload)
     settings = get_settings()
     engine = client._engine()
     # Unconditional Dagster routing (T-290k PR3): full_load_batch → its batch job, every
@@ -2112,7 +2172,11 @@ async def get_backup(
     return _backup_artifact_response(artifact, settings=get_settings())
 
 
-@router.get("/backups/{artifact_id}/download", response_model=None)
+@router.get(
+    "/backups/{artifact_id}/download",
+    response_model=None,
+    dependencies=[_DESTRUCTIVE_ADMIN],
+)
 async def download_backup(
     artifact_id: str,
     token: str = Query(min_length=64, max_length=64),
@@ -2139,6 +2203,7 @@ async def download_backup(
     "/backups/{artifact_id}/delete",
     response_model=BackupArtifact,
     response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
 )
 async def delete_backup(
     artifact_id: str,
@@ -2228,6 +2293,7 @@ async def verify_backup(
     "/backups/janitor/run",
     response_model=BackupRetentionResult,
     response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
 )
 async def run_backup_retention_janitor(
     req: BackupRetentionRunRequest,
@@ -2286,7 +2352,7 @@ async def scheduled_backup_status(
 async def run_due_scheduled_backup(
     request: Request,
     client: AsyncAddressClient = Depends(get_client),
-    _ctx: RequestContext = Depends(require_role(ROLE_SCHEDULER, ROLE_DESTRUCTIVE_ADMIN)),
+    ctx: RequestContext = Depends(require_role(ROLE_SCHEDULER, ROLE_DESTRUCTIVE_ADMIN)),
 ) -> ScheduledBackupRunResult:
     """Idempotent scheduled-backup trigger for an external cron (T-239).
 
@@ -2312,6 +2378,10 @@ async def run_due_scheduled_backup(
             job_id = await _launch_db_backup_dagster_run(client, get_settings(), payload)
             await client.record_audit_event(
                 action="db_backup.scheduled_run_due",
+                actor_type=(
+                    "ui" if ctx.has_any_role(frozenset({ROLE_DESTRUCTIVE_ADMIN})) else "scheduler"
+                ),
+                actor_id=ctx.actor,
                 outcome="started",
                 payload={"job_id": job_id, "reason": status.reason},
                 resource_type="load_job",
@@ -2329,6 +2399,7 @@ async def run_due_scheduled_backup(
     "/restores/dry-run",
     response_model=RestoreDryRunResult,
     response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
 )
 async def restore_dry_run(
     req: RestoreCreateRequest,
@@ -2378,7 +2449,12 @@ async def db_capabilities(
     return await client.db_lifecycle_capabilities()
 
 
-@router.post("/restores", response_model=LoadJobStatus, response_model_exclude_none=True)
+@router.post(
+    "/restores",
+    response_model=LoadJobStatus,
+    response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
+)
 async def submit_restore(
     req: RestoreCreateRequest,
     request: Request,
@@ -2443,6 +2519,7 @@ async def _launch_db_restore_dagster_run(
     "/restores/hot-swap-plan",
     response_model=RestoreHotSwapPlan,
     response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
 )
 async def restore_hot_swap_plan(
     req: RestoreHotSwapPlanRequest,
@@ -2823,13 +2900,15 @@ async def update_consistency_sample_decision(
     sample_id: str,
     req: ConsistencySampleDecisionRequest,
     request: Request,
+    ctx: RequestContext = Depends(get_request_context),
     client: AsyncAddressClient = Depends(get_client),
 ) -> ConsistencyCaseSample:
     return await client.update_consistency_sample_decision(
         report_id=report_id,
         case_code=case_code,
         sample_id=sample_id,
-        req=req,
+        # 본문의 이름은 믿지 않는다. 기록에는 로그인한 계정이 남는다.
+        req=req.model_copy(update={"reviewer": ctx.actor}),
         actor_type="ui",
         **_audit_request(request),
     )
@@ -2845,12 +2924,13 @@ async def bulk_update_consistency_sample_decisions(
     case_code: str,
     req: ConsistencyBulkDecisionRequest,
     request: Request,
+    ctx: RequestContext = Depends(get_request_context),
     client: AsyncAddressClient = Depends(get_client),
 ) -> ConsistencyBulkDecisionResponse:
     return await client.bulk_update_consistency_sample_decisions(
         report_id=report_id,
         case_code=case_code,
-        req=req,
+        req=req.model_copy(update={"reviewer": ctx.actor}),
         actor_type="ui",
         **_audit_request(request),
     )
@@ -2890,6 +2970,7 @@ async def consistency_report(
     "/ops/audit-events",
     response_model=list[AuditEvent],
     response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
 )
 async def list_ops_audit_events(
     limit: int = Query(default=50, ge=1, le=500),
@@ -2930,6 +3011,7 @@ async def list_ops_releases(
     "/ops/releases/{serving_release_id}/rollback-plan",
     response_model=RollbackPlan,
     response_model_exclude_none=True,
+    dependencies=[_DESTRUCTIVE_ADMIN],
 )
 async def rollback_plan(
     serving_release_id: str,
@@ -3045,9 +3127,12 @@ async def list_ops_maintenance_windows(
 )
 async def create_ops_maintenance_window(
     req: MaintenanceWindowCreate,
+    ctx: RequestContext = Depends(get_request_context),
     client: AsyncAddressClient = Depends(get_client),
 ) -> MaintenanceWindow:
-    return await client.create_maintenance_window(req)
+    return await client.create_maintenance_window(
+        req.model_copy(update={"requested_by": ctx.actor})
+    )
 
 
 @router.post(

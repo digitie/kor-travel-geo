@@ -33,7 +33,7 @@ describe("수집 일정 화면", () => {
       return json({ code: "DAGSTER_UNAVAILABLE", status: 503, title: "x", request_id: "r" }, 503);
     });
     render(
-      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], sessionRolesError: null, opsLiveUrl: "" }}>
+      <AdminRuntimeProvider value={{ sessionRoles: ["source_file_viewer"], opsLiveUrl: "" }}>
         <CollectionsScreen view={{ name: "list" }} />
       </AdminRuntimeProvider>
     );

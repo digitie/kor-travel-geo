@@ -1,11 +1,14 @@
 "use client";
 
 import { AdminPasswordSection, ApiCheckSection, SettingsBoundary, SettingsSection, SettingsWorkspace, useSettingsQuery } from "@kor-travel/ui/settings";
+import { AdminAccountsSection } from "@kor-travel/ui/settings-accounts";
+import type { ReactNode } from "react";
 import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
 import { LoginHistorySection } from "@/components/admin/SettingsPanel";
 import { useAdminRuntime } from "@/lib/admin-runtime";
 import { requestJson, type AuditEvent } from "@/lib/api";
-import { canReadLogsAndMetrics } from "@/lib/roles";
+import { ACCOUNT_ROLES, isAdminSession } from "@/lib/roles";
+import { useGeoSettingsSession } from "@/lib/settings-session";
 
 function Actions({ sessionKey }: { sessionKey: string }) {
   const query = useSettingsQuery({
@@ -23,6 +26,7 @@ function Actions({ sessionKey }: { sessionKey: string }) {
         <div className="flex flex-wrap items-center gap-3 border-b py-3 text-sm" key={row.audit_event_id}>
           <time dateTime={row.occurred_at}>{new Date(row.occurred_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</time>
           <strong className="min-w-0 flex-1 break-all">{row.action}</strong>
+          {row.actor_id ? <span className="break-all">{row.actor_id}</span> : null}
           <span>{({ started: "시작", succeeded: "성공", failed: "실패", cancelled: "취소", denied: "거부" })[row.outcome]}</span>
         </div>
       ))}
@@ -31,7 +35,25 @@ function Actions({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+/** 관리자에게는 계정 목록까지, 운영자에게는 자기 비밀번호만 보인다. */
+function Credentials() {
+  const session = useGeoSettingsSession();
+  const { account, retry, state } = session;
+  let body: ReactNode;
+  if (account?.isAdmin) body = <AdminAccountsSection session={session} roles={ACCOUNT_ROLES} />;
+  else if (account) {
+    body = <AdminPasswordSection key={account.username} sessionKey={account.username} title="내 비밀번호"
+      description="바꾸면 다른 기기에서는 로그아웃됩니다." />;
+  } else {
+    body = <SettingsBoundary sessionKey={null} state={state} onRetry={retry} retryLabel="다시 확인"
+      loadingMessage="계정을 확인하는 중입니다." errorMessage="계정을 확인하지 못했습니다." />;
+  }
+  return <SettingsWorkspace sections={{ credentials: body }} />;
+}
+
 export function SecurityPanel({ section }: { section: "apiCheck" | "audit" | "credentials" }) {
+  // 창에 돌아올 때 화면을 비우는 `GeoOpsSession` 안에 두면 한 번만 보이는 임시 비밀번호 창이 사라진다.
+  if (section === "credentials") return <Credentials />;
   return (
     <GeoOpsSession clearOnFocus access={section === "audit" ? "logs" : "read"}>
       <SecurityContent section={section} />
@@ -39,17 +61,15 @@ export function SecurityPanel({ section }: { section: "apiCheck" | "audit" | "cr
   );
 }
 
-function SecurityContent({ section }: { section: "apiCheck" | "audit" | "credentials" }) {
+function SecurityContent({ section }: { section: "apiCheck" | "audit" }) {
   const { sessionRoles } = useAdminRuntime();
   if (!sessionRoles?.length) return <p role="status">관리 권한을 확인해 주세요.</p>;
   const sessionKey = JSON.stringify(sessionRoles);
-  if (section === "audit" && !canReadLogsAndMetrics(sessionRoles)) {
-    return <p role="status">감사 기록 조회 권한이 필요합니다.</p>;
+  if (section === "audit" && !isAdminSession(sessionRoles)) {
+    return <p role="status">작업 기록은 관리자만 볼 수 있습니다.</p>;
   }
   return (
     <SettingsWorkspace key={sessionKey} sections={{
-      credentials: section === "credentials" && <AdminPasswordSection sessionKey={sessionKey}
-        description="현재 비밀번호와 다른 12자 이상의 새 비밀번호를 입력하세요. 현재 로그인 세션은 유지됩니다." />,
       audit: section === "audit" && (
         <>
           <LoginHistorySection sessionKey={sessionKey} />

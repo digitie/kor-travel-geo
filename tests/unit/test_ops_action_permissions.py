@@ -1,6 +1,5 @@
 """현재 역할로 동작 표시·제출·원장 조회·복구를 매번 확인한다."""
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock, Mock, call
@@ -18,6 +17,8 @@ from kortravelgeo.api.ops_console import GEO_ACTIONS
 from kortravelgeo.api.ops_rest import GeoActionStore, _replacement_run
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastapi import FastAPI
 
 _ACTIONS = "/v1/ops/actions"

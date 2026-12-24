@@ -1,6 +1,6 @@
 # kor-travel-geo
 
-![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)
+![Python 3.14+](https://img.shields.io/badge/python-3.14+-blue.svg)
 ![GPL-3.0-only 라이선스](https://img.shields.io/badge/License-GPL--3.0-blue.svg)
 ![Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)
 ![PostgreSQL + PostGIS](https://img.shields.io/badge/database-PostgreSQL%20%2B%20PostGIS-336791.svg)

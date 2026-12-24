@@ -1,10 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  createSessionCookieValue,
-  revokeSessionCookieValue,
-  verifySessionCookieValueNow
-} from "@/lib/auth";
+import { createGeoSession } from "@/lib/auth";
 
 /**
  * Issue #513 regression guard.
@@ -31,38 +27,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const issue = (source: Headers, env: Record<string, string>) => createGeoSession(env).issue("admin", source);
+const revoke = (cookie: string, source: Headers, env: Record<string, string>) => createGeoSession(env).revoke(cookie, source);
+const valid = async (cookie: string, env: Record<string, string>, source: Headers) =>
+  (await createGeoSession(env).verify(cookie, source)).status === "valid";
+
 describe("세션 폐기(revocation) — Node 재검증 (#513)", () => {
   it("로그아웃한 쿠키는 Node 재검증에서 거부된다", async () => {
     const env = makeEnv();
     const source = new Headers({ "user-agent": "revocation-test" });
-    const cookie = await createSessionCookieValue(source, env);
+    const cookie = await issue(source, env);
 
     // Before logout the very same cookie is accepted…
-    await expect(verifySessionCookieValueNow(cookie, env, source)).resolves.toBe(true);
+    await expect(valid(cookie, env, source)).resolves.toBe(true);
 
-    await revokeSessionCookieValue(cookie, source, env);
+    await revoke(cookie, source, env);
 
     // …and after logout it must be rejected even though the signature/expiry are still valid.
     // This is exactly the copied-cookie replay from #513.
-    await expect(verifySessionCookieValueNow(cookie, env, source)).resolves.toBe(false);
+    await expect(valid(cookie, env, source)).resolves.toBe(false);
   });
 
   it("한 세션을 폐기해도 다른 세션은 살아있다", async () => {
     const env = makeEnv();
     const source = new Headers({ "user-agent": "revocation-test" });
-    const first = await createSessionCookieValue(source, env);
-    const second = await createSessionCookieValue(source, env);
+    const first = await issue(source, env);
+    const second = await issue(source, env);
 
-    await revokeSessionCookieValue(first, source, env);
+    await revoke(first, source, env);
 
-    await expect(verifySessionCookieValueNow(first, env, source)).resolves.toBe(false);
-    await expect(verifySessionCookieValueNow(second, env, source)).resolves.toBe(true);
+    await expect(valid(first, env, source)).resolves.toBe(false);
+    await expect(valid(second, env, source)).resolves.toBe(true);
   });
 });
 
 describe("/api/runtime-config 는 세션을 직접 검증한다 (#513)", () => {
   it("세션이 무효하면 401을 주고 VWorld 키를 노출하지 않는다", async () => {
-    vi.doMock("@/lib/session-guard", () => ({ sessionIsValidInNode: async () => false }));
+    vi.doMock("@/lib/session-guard", () => ({ adminInNode: async () => ({ status: "invalid" }) }));
     vi.doMock("@/lib/runtime-config", () => ({
       resolveVWorldApiKey: () => "SECRET-VWORLD-KEY"
     }));
@@ -78,7 +79,7 @@ describe("/api/runtime-config 는 세션을 직접 검증한다 (#513)", () => {
   });
 
   it("세션이 유효하면 런타임 설정을 반환한다", async () => {
-    vi.doMock("@/lib/session-guard", () => ({ sessionIsValidInNode: async () => true }));
+    vi.doMock("@/lib/session-guard", () => ({ adminInNode: async () => ({ status: "valid", actor: "admin", roles: ["operator"] }) }));
     vi.doMock("@/lib/runtime-config", () => ({
       resolveVWorldApiKey: () => "SECRET-VWORLD-KEY"
     }));

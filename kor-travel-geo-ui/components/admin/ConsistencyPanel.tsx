@@ -37,7 +37,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Panel } from "@/components/ui/Panel";
@@ -80,7 +80,6 @@ type DecisionForm = {
   target: DecisionTarget;
   state: ActionState;
   reasonCode: string;
-  reviewer: string;
   note: string;
 };
 
@@ -118,7 +117,6 @@ const { CursorPager: SamplePager } = createPaginationBar({
 });
 
 const SIG_CD_DEBOUNCE_MS = 300;
-const REVIEWER_STORAGE_KEY = "kortravelgeo.consistencyReviewer";
 
 // Stable empty reference so `samples` doesn't get a brand-new array on every render
 // while the samples query is loading. Passing a fresh `[]` into useReactTable on each
@@ -129,24 +127,6 @@ const EMPTY_SAMPLES: ConsistencyCaseSample[] = [];
 const EMPTY_CASES: ConsistencyReport["cases"] = [];
 const EMPTY_REPORTS: ConsistencyReportSummary[] = [];
 const EMPTY_DEFINITIONS: ConsistencyCaseDefinition[] = [];
-
-function loadStoredReviewer(): string {
-  if (typeof window === "undefined") return "ui";
-  try {
-    return window.localStorage.getItem(REVIEWER_STORAGE_KEY)?.trim() || "ui";
-  } catch {
-    return "ui";
-  }
-}
-
-function storeReviewer(reviewer: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(REVIEWER_STORAGE_KEY, reviewer);
-  } catch {
-    // 저장 실패는 무시 — 다음 판정에서 기본값 "ui"로 돌아간다.
-  }
-}
 
 export function ConsistencyPanel({ initialReportId = null }: { initialReportId?: string | null }) {
   const controller = useConsistencyPanelController(initialReportId);
@@ -230,8 +210,7 @@ function useConsistencyPanelController(initialReportId: string | null) {
         sampleId: effectiveSelectedSampleId,
         sampleIds: effectiveSelectedSampleIds
       }),
-    onSuccess: (_data, form) => {
-      storeReviewer(form.reviewer.trim() || "ui");
+    onSuccess: () => {
       setDecisionForm(null);
       clearSelection();
       toast.success("판정을 저장했습니다.");
@@ -999,17 +978,6 @@ function DecisionModal({
             </NativeSelect>
           </Field>
           <Field>
-            <FieldLabel htmlFor="consistency-decision-reviewer">검토자</FieldLabel>
-            <Input
-              id="consistency-decision-reviewer"
-              onChange={(event) => onChange({ ...form, reviewer: event.target.value })}
-              value={form.reviewer}
-            />
-            <FieldDescription>
-              마지막 입력값을 기억합니다. 비우면 &quot;ui&quot;로 기록됩니다.
-            </FieldDescription>
-          </Field>
-          <Field>
             <FieldLabel htmlFor="consistency-decision-note">메모 (선택)</FieldLabel>
             <textarea
               aria-label="메모 (선택)"
@@ -1054,7 +1022,6 @@ function openDecisionForm(target: DecisionTarget, state: ActionState): DecisionF
     target,
     state,
     reasonCode: decisionReasons[state][0],
-    reviewer: loadStoredReviewer(),
     note: ""
   };
 }
@@ -1074,8 +1041,7 @@ async function submitDecision(
   const payload: ConsistencySampleDecisionRequest = {
     decision_state: form.state,
     reason_code: form.reasonCode,
-    note: form.note || null,
-    reviewer: form.reviewer || "ui"
+    note: form.note || null
   };
   if (form.target === "bulk") {
     const bulkPayload: ConsistencyBulkDecisionRequest = {

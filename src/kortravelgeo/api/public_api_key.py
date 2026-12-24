@@ -12,7 +12,7 @@ from kortravelcommon.external_keys.runtime import ApiKeyRejected, PublicApiKeys
 from kortravelcommon.ops.request_log import route_template
 from kortravelcommon.web.callers import note_caller
 
-from kortravelgeo.api.security import resolve_request_context
+from kortravelgeo.api.security import presents_admin_identity, resolve_request_context
 from kortravelgeo.exceptions import (
     ApiKeyError,
     DatabaseError,
@@ -69,8 +69,11 @@ async def require_public_api_key(
     )
     if api_key is not None and source is not None:
         _validate_public_api_key_shape(api_key, source=source)
-    if _trusted_public_client(request, settings):
+    if resolve_request_context(request, settings) is not None:
         return
+    # 관리자 헤더를 보냈는데 인증하지 못했으면 공개 키로 넘어가지 않는다.
+    if presents_admin_identity(request):
+        raise ForbiddenError("관리자 인증을 확인하지 못했습니다.")
     if api_key is None:
         _validate_public_api_key_shape(None, source="query")
     assert api_key is not None
@@ -89,10 +92,6 @@ async def require_public_api_key(
         )
         raise error(message, retry_after=rejected.retry_after) from None
     note_caller(request, caller)
-
-
-def _trusted_public_client(request: Request, settings: Settings) -> bool:
-    return resolve_request_context(request, settings) is not None
 
 
 def _resolve_public_api_key(

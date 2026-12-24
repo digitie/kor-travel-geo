@@ -15,10 +15,10 @@ const at = "2026-12-13T17:02:03.123Z";
 const fetchMock = vi.fn();
 const consoleMock = vi.mocked(OpsLogWorkspace);
 
-async function renderPage(id?: string | string[], roles: string[] | null = ["rebuild_operator"]) {
+async function renderPage(id?: string | string[], roles: string[] = ["rebuild_operator"]) {
   const page = await OpsLogsPage({ searchParams: Promise.resolve({ request_id: id }) });
   render(
-    <AdminRuntimeProvider value={{ sessionRoles: roles, sessionRolesError: null, opsLiveUrl: "" }}>
+    <AdminRuntimeProvider value={{ sessionRoles: roles, opsLiveUrl: "" }}>
       {page}
     </AdminRuntimeProvider>
   );
@@ -35,8 +35,8 @@ afterEach(() => {
 });
 
 describe("Geo 로그·요청 타임라인", () => {
-  it.each([["source_file_viewer"], [null]])("직접 이동해도 권한이 없으면 콘솔을 열지 않는다 (%s)", async role => {
-    await renderPage(requestId, role ? [role] : null);
+  it("직접 이동해도 권한이 없으면 콘솔을 열지 않는다", async () => {
+    await renderPage(requestId, ["source_file_viewer"]);
     expect(screen.getByRole("alert")).toHaveTextContent("ops:logs");
     expect(consoleMock).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();

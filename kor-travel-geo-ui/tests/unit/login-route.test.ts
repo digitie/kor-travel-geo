@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as logout } from "@/app/api/auth/logout/route";
 import { POST as login } from "@/app/api/auth/login/route";
-import { SESSION_COOKIE_NAME, verifySessionCookieValueNow } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, createGeoSession } from "@/lib/auth";
 
 const PASSWORD = "unit-test-admin-password";
 // UI 1.9.0으로 옮기기 전 이 앱이 만들던 해시 형식(310,000회). 이미 저장한 값이 그대로 통해야 한다.
@@ -12,7 +12,6 @@ const STORED_HASH = "pbkdf2_sha256$310000$AQEBAQEBAQEBAQEBAQEBAQ$J-CcOiAbjCiisbx
 type AuditBody = { outcome: string; reason: string; attempted_username: string | null; client_ip: string | null };
 
 let recorded: AuditBody[] = [];
-let auditRows: object[] | null = null;
 let address = 0;
 
 function post(path: string, body: string, headers: Record<string, string> = {}) {
@@ -29,13 +28,11 @@ const attempt = (username: string, password: string, headers?: Record<string, st
 beforeEach(() => {
   address += 1;
   recorded = [];
-  auditRows = null;
   vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef0123456789abcdef");
   vi.stubEnv("KTG_UI_ADMIN_PASSWORD_HASH", STORED_HASH);
   vi.stubEnv("KTG_UI_TRUSTED_PROXY_HOPS", "1");
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
-    if (init?.method !== "POST") return auditRows ? Response.json(auditRows) : new Response(null, { status: 503 });
-    recorded.push(JSON.parse(String(init.body)));
+    recorded.push(JSON.parse(String(init?.body)));
     return Response.json({});
   }));
 });
@@ -57,22 +54,18 @@ describe("로그인", () => {
     })]);
     const value = cookie.slice(SESSION_COOKIE_NAME.length + 1, cookie.indexOf(";"));
     const source = new Headers({ "user-agent": "unit-test" });
-    expect(await verifySessionCookieValueNow(value, process.env, source)).toBe(true);
+    expect((await createGeoSession().verify(value, source)).status).toBe("valid");
     const out = await logout(post("/api/auth/logout", "", { cookie: `${SESSION_COOKIE_NAME}=${value}` }));
     expect(out.status).toBe(200);
-    expect(await verifySessionCookieValueNow(value, process.env, source)).toBe(false);
+    expect((await createGeoSession().verify(value, source)).status).toBe("invalid");
     expect(recorded.at(-1)).toMatchObject({ outcome: "succeeded", reason: "user_logout" });
   });
 
   it("틀린 비밀번호와 아이디를 같은 응답으로 거절하고, 입력한 다른 아이디는 남기지 않는다", async () => {
-    const deriveBits = vi.spyOn(crypto.subtle, "deriveBits");
     for (const [username, password] of [["admin", "wrong"], ["typed-secret", PASSWORD]] as const) {
-      deriveBits.mockClear();
       const response = await attempt(username, password);
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "INVALID_CREDENTIALS" });
-      // 아이디가 틀려도 해시를 계산해 응답 시간으로 아이디가 드러나지 않게 한다.
-      expect(deriveBits).toHaveBeenCalled();
     }
     expect(JSON.stringify(recorded)).not.toContain("typed-secret");
   });
@@ -125,23 +118,18 @@ describe("로그인 실패 제한", () => {
     expect((await attempt("admin", PASSWORD, { "x-forwarded-for": "192.0.2.7" })).status).toBe(200);
   });
 
-  // 감사 행에는 주소 전체의 해시만 있다. IPv6도 묶음이 아니라 주소 전체로 물어야 맞는다.
-  it.each(["203.0.113.42", "2001:db8::42"])("재시작해 메모리가 비어도 감사 기록으로 막는다(%s)", async (ip) => {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
-    auditRows = Array.from({ length: 5 }, (_, index) => ({
-      client_ip_hash: Buffer.from(digest).toString("hex"),
-      occurred_at: new Date(Date.now() - index * 1_000).toISOString(),
-      outcome: "denied",
-      payload_redacted: { reason: "invalid_credentials" }
-    }));
-    expect((await attempt("admin", PASSWORD, { "x-forwarded-for": ip })).status).toBe(429);
+  it("실패를 계정별로 센다", async () => {
+    for (let index = 0; index < 5; index += 1) expect((await attempt("someone", "wrong")).status).toBe(401);
+    expect((await attempt("someone", "wrong")).status).toBe(429);
     expect((await attempt("admin", PASSWORD)).status).toBe(200);
+    // 한 계정으로 로그인해도 다른 계정의 실패는 남는다.
+    expect((await attempt("someone", "wrong")).status).toBe(429);
   });
 
   // 이 묶음은 다른 시험과 함께 쓰므로 마지막에 둔다.
   it("앞단 프록시가 없으면 전달 헤더를 믿지 않고 모두 한 묶음으로 센다", async () => {
     vi.stubEnv("KTG_UI_TRUSTED_PROXY_HOPS", "true");
-    for (let index = 0; index < 5; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       expect((await attempt("admin", "wrong", { "x-forwarded-for": `203.0.113.${index}` })).status).toBe(401);
     }
     expect((await attempt("admin", PASSWORD, { "x-forwarded-for": "203.0.113.99" })).status).toBe(429);

@@ -37,7 +37,7 @@ import {
   ADMIN_NAV_GROUPS,
   ADMIN_PAGES,
   ADMIN_SYSTEM_KEYS,
-  isViewerPage,
+  canOpenPage,
   DEBUG_PAGES,
   GEO_ADMIN_AREA,
   pageMetaForPath,
@@ -148,9 +148,11 @@ function GeoMenuLink({ children, className, ...props }: AppMenuLinkProps) {
   );
 }
 
-const VIEWER_MENU = COMMON_MENU_GROUPS.map(group => ({
-  ...group, items: group.items.filter(item => !item.href || isViewerPage(item.href))
-})).filter(group => group.items.length > 0);
+function menuFor(roles: readonly string[] | null): AppMenuGroup[] {
+  return COMMON_MENU_GROUPS.map(group => ({
+    ...group, items: group.items.filter(item => !item.href || canOpenPage(item.href, roles))
+  })).filter(group => group.items.length > 0);
+}
 
 /** rail 하단 계정·권한 표시(AC-6). 서버 레이아웃이 세션 사용자 이름과 역할 라벨을 넘긴다. */
 export interface AppShellIdentity {
@@ -162,11 +164,12 @@ export interface AppShellIdentity {
 
 export function AppShell({
   children,
-  logsAndMetrics,
+  sessionRoles,
   identity
 }: {
   children: ReactNode;
-  logsAndMetrics: boolean;
+  /** 로그인한 계정의 역할. 볼 수 있는 메뉴를 고른다. */
+  sessionRoles: readonly string[] | null;
   identity?: AppShellIdentity;
 }) {
   const pathname = usePathname() ?? "/";
@@ -179,7 +182,7 @@ export function AppShell({
   const pageMeta = pageMetaForPath(pathname);
 
   // 로그인 화면과 인증 처리에는 셸을 추가하지 않는다.
-  if (pathname === "/login") return <>{children}</>;
+  if (pathname === "/login" || pathname === "/password") return <>{children}</>;
 
   return (
     <AdminShell
@@ -209,7 +212,7 @@ export function AppShell({
       menu={
         <AppMenu
           selection="solid"
-          groups={logsAndMetrics ? COMMON_MENU_GROUPS : VIEWER_MENU}
+          groups={menuFor(sessionRoles)}
           activeItemId={activeHref ?? null}
           pathname={pathname}
           label="주요 메뉴"
