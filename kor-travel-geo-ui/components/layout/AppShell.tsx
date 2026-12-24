@@ -3,125 +3,17 @@
 "use client";
 // rail·모바일 drawer·상단 바는 Common AdminShell을 사용한다. Geo 경로·문서 이동·인증은 유지한다.
 
-import {
-  Activity,
-  Archive,
-  ArrowRightLeft,
-  BarChart3,
-  BellRing,
-  Braces,
-  CalendarClock,
-  Database,
-  Files,
-  FolderUp,
-  Hourglass,
-  Cpu,
-  LayoutDashboard,
-  ListChecks,
-  Logs,
-  MapPinned,
-  ScrollText,
-  Search,
-  Settings,
-  TerminalSquare,
-  Workflow
-} from "lucide-react";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdminIdentity, type AdminIdentityRole, type AdminRolesStatus } from "@kor-travel/ui/admin-identity";
-import { buildAdminMenu, type AdminSystemMenuItem } from "@kor-travel/ui/admin-menu";
-import { AppMenu, type AppMenuGroup, type AppMenuLinkItem, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
+import { AppMenu, type AppMenuGroup, type AppMenuLinkProps } from "@kor-travel/ui/app-menu";
 import { AdminBrandLink, AdminLogoutButton, AdminShell } from "@kor-travel/ui/admin-shell";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
-import {
-  ADMIN_NAV_GROUPS,
-  ADMIN_PAGES,
-  ADMIN_SYSTEM_KEYS,
-  canOpenPage,
-  DEBUG_PAGES,
-  GEO_ADMIN_AREA,
-  pageMetaForPath,
-  type AdminPageKey
-} from "@/lib/admin-pages";
+import { ADMIN_MENU_GROUPS } from "@/components/layout/admin-menu";
+import { ADMIN_PAGES, canOpenPage, GEO_ADMIN_AREA, GEO_RAIL_SERVICE, pageMetaForPath } from "@/lib/admin-pages";
 import { notifyGeoLogout } from "@/lib/ops/session-events";
 
-const adminIcons: Record<AdminPageKey, typeof Search> = {
-  home: LayoutDashboard,
-  sourceFiles: FolderUp,
-  files: Files,
-  consistency: ListChecks,
-  backups: Archive,
-  opsOverview: Activity,
-  opsDagster: Workflow,
-  opsFailures: BellRing,
-  opsSchedules: CalendarClock,
-  opsCollections: CalendarClock,
-  opsDatasets: Hourglass,
-  opsResources: Cpu,
-  opsCalls: ArrowRightLeft,
-  opsLogs: Logs,
-  opsHistory: ScrollText,
-  opsLoadLogs: ScrollText,
-  tables: Database,
-  cache: BarChart3,
-  settings: Settings,
-  apiCheck: Activity,
-  audit: ScrollText,
-  credentials: Settings,
-  load: FolderUp
-};
-
-const debugIcons: Record<keyof typeof DEBUG_PAGES, typeof Search> = {
-  geocode: Search,
-  reverse: MapPinned,
-  normalize: Braces,
-  explain: TerminalSquare
-};
-
-function menuItem(href: string, label: string, Icon: typeof Search): AppMenuLinkItem {
-  return { id: href, href, label, exact: href === ADMIN_PAGES.home.path, icon: <Icon aria-hidden="true" className="size-4" /> };
-}
-
-function pageItem(key: AdminPageKey): AppMenuLinkItem {
-  const page = ADMIN_PAGES[key];
-  return menuItem(page.path, page.navLabel ?? page.title, adminIcons[key]);
-}
-
-/** 시스템 표준 항목은 라벨을 `buildAdminMenu`가 채운다(AC-3). */
-function systemItem(key: AdminPageKey): AdminSystemMenuItem {
-  const { id, href, exact, icon } = pageItem(key);
-  return { id, href, exact, icon };
-}
-
-/**
- * 메뉴 그룹의 단일 정본. 공통 순서(kor-travel-common AC-1)는 `buildAdminMenu`가 강제한다:
- * 홈 → 데이터 관리 → 수집 파이프라인 → 모니터링 → 원천·적재 도구 → 시스템(파일 관리·백업·설정, 끝에 조회·진단).
- */
-const COMMON_MENU_GROUPS: AppMenuGroup[] = buildAdminMenu({
-  home: [pageItem("home")],
-  domains: ADMIN_NAV_GROUPS.filter((group) => group.id !== "system" && group.id !== "admin-security" && !group.id.startsWith("ops-")).map((group) => ({
-    id: group.id,
-    label: group.title,
-    items: group.keys.map(pageItem)
-  })),
-  ops: ADMIN_NAV_GROUPS.filter((group) => group.id.startsWith("ops-")).map((group) => ({
-    id: group.id,
-    label: group.title,
-    items: group.keys.map(pageItem)
-  })),
-  security: { audit: systemItem("audit"), credentials: systemItem("credentials") },
-  system: {
-    files: systemItem(ADMIN_SYSTEM_KEYS.files),
-    backup: systemItem(ADMIN_SYSTEM_KEYS.backup),
-    settings: systemItem(ADMIN_SYSTEM_KEYS.settings),
-    apiCheck: systemItem(ADMIN_SYSTEM_KEYS.apiCheck),
-    extra: (Object.keys(DEBUG_PAGES) as Array<keyof typeof DEBUG_PAGES>).map((key) =>
-      menuItem(DEBUG_PAGES[key].path, DEBUG_PAGES[key].navLabel, debugIcons[key])
-    )
-  }
-});
-
-const navHrefs = COMMON_MENU_GROUPS.flatMap((group) =>
+const navHrefs = ADMIN_MENU_GROUPS.flatMap((group) =>
   group.items.flatMap((item) => (item.href ? [item.href] : []))
 );
 
@@ -149,7 +41,7 @@ function GeoMenuLink({ children, className, ...props }: AppMenuLinkProps) {
 }
 
 function menuFor(roles: readonly string[] | null): AppMenuGroup[] {
-  return COMMON_MENU_GROUPS.map(group => ({
+  return ADMIN_MENU_GROUPS.map(group => ({
     ...group, items: group.items.filter(item => !item.href || canOpenPage(item.href, roles))
   })).filter(group => group.items.length > 0);
 }
@@ -205,7 +97,7 @@ export function AppShell({
           brand={GEO_ADMIN_AREA}
           compact="GA"
           collapsed={collapsed}
-          ariaLabel={`${collapsed ? "GA — " : ""}${GEO_ADMIN_AREA} 관리 홈`}
+          ariaLabel={`${collapsed ? "GA — " : ""}${GEO_ADMIN_AREA} ${ADMIN_PAGES.home.title}`}
           title={GEO_ADMIN_AREA}
         />
       )}
@@ -221,7 +113,7 @@ export function AppShell({
         />
       }
       railTone="brand"
-      railService="geo"
+      railService={GEO_RAIL_SERVICE}
       railFooter={({ collapsed }) => (
         <>
           <AdminIdentity

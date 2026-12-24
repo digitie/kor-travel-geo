@@ -378,6 +378,13 @@ body {
   width: 16px;
 }
 
+/* 표의 한 칸에 놓는 아이콘 단추. 칸이 좁으면 줄을 바꿔 모두 보이게 한다. */
+.icon-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .toolbar-inline {
   align-items: center;
   display: inline-flex;
@@ -2530,5 +2537,22 @@ body {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* 손가락으로 쓰는 화면. 위의 앱 규칙이 레이어 밖이라 공용 부품의 44px보다 앞서므로 여기서 맞춘다. */
+@media (pointer: coarse) {
+  .field :is(input, select),
+  .field :is(input, select)[data-size="sm"],
+  .filter-bar :is(input, select),
+  .vtable-search,
+  .report-row,
+  .case-tab-list > [role="tab"] {
+    min-height: 2.75rem;
+  }
+
+  /* 단추가 커서 줄을 바꾸면 세로로 길게 쌓인다. 한 줄로 두고 표를 옆으로 민다. */
+  .icon-actions {
+    flex-wrap: nowrap;
   }
 }

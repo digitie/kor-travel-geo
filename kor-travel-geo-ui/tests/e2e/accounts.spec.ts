@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { GEO_ADMIN_AREA, GEO_RAIL_SERVICE } from "../../lib/admin-pages";
+
 // 실제 비밀번호 저장소로 계정을 더하고 멈춘다. 저장소가 없는 서버에서는 건너뛴다(`scripts/ci_admin_shell.sh`가 만든다).
 const password = process.env.KTG_LIVE_E2E_ADMIN_PASSWORD ?? "";
 test.skip(!process.env.KTG_UI_PASSWORD_DB || !password, "비밀번호 저장소가 있는 시험 서버가 필요하다");
@@ -16,7 +18,17 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ animations: "disabled", path: join(shots, `accounts-${page.viewportSize()?.width}-${name}.png`) });
 }
 
-for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
+/** 로그인과 첫 비밀번호 화면의 메뉴 자리가 관리 화면의 메뉴와 같은 색이고, 단추도 그 색인지 본다. */
+async function expectRailTone(page: Page, rail: string, submit: string) {
+  const area = page.locator("[data-slot=admin-login-rail]");
+  await expect(area.locator("[data-slot=login-brand]")).toHaveText(GEO_ADMIN_AREA);
+  await expect(area).toHaveCSS("background-color", rail);
+  await expect(page.locator(submit)).toHaveAttribute("data-kt-service", GEO_RAIL_SERVICE);
+  await expect(page.locator(submit)).toHaveCSS("background-color", rail);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+}
+
+for (const [width, height] of [[1440, 1000], [1100, 900], [390, 844]] as const) {
   test(`계정을 더하고 임시 비밀번호로 로그인해 새 비밀번호를 정한다(${width}px)`, async ({ page, browser }, info) => {
     const username = `reviewer-${info.project.name}-${width}`;
     await page.setViewportSize({ width, height });
@@ -24,6 +36,7 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
     const accounts = page.locator("[data-slot=admin-accounts]");
     await expect(accounts.getByRole("list", { name: "관리자 계정 목록" })).toContainText("admin");
     await shoot(page, "1-list");
+    const rail = await page.locator("[data-slot=admin-shell-rail]").evaluate((node) => getComputedStyle(node).backgroundColor);
 
     await accounts.getByRole("button", { name: "계정 추가" }).click();
     const create = page.getByRole("dialog", { name: "계정 추가" });
@@ -50,10 +63,13 @@ for (const [width, height] of [[1440, 1000], [390, 844]] as const) {
       const second = await other.newPage();
       const next = randomBytes(12).toString("hex");
       await second.goto("/login?next=/admin/backups");
+      await expectRailTone(second, rail, "[data-slot=login-submit]");
+      await shoot(second, "0-login");
       await second.locator("[data-slot=login-username]").fill(username);
       await second.locator("[data-slot=login-password]").fill(temporary);
       await second.getByRole("button", { name: "로그인", exact: true }).click();
       await expect(second.getByRole("heading", { name: "새 비밀번호를 정하세요" })).toBeVisible();
+      await expectRailTone(second, rail, "[data-slot=admin-first-password] button[type=submit]");
       await shoot(second, "4-first-password");
       // 새 비밀번호를 정하기 전에는 화면도 API도 쓰지 못한다.
       await second.goto("/admin/backups");

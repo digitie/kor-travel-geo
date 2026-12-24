@@ -3,13 +3,13 @@
 "use client";
 
 import { AdminLoginPage } from "@kor-travel/ui/login-form";
-import { GEO_ADMIN_AREA } from "@/lib/admin-pages";
+import { GEO_ADMIN_AREA, GEO_RAIL_SERVICE } from "@/lib/admin-pages";
 
 export function LoginForm({ nextPath }: { nextPath: string }) {
   return (
     <AdminLoginPage
       brand={GEO_ADMIN_AREA}
-      surfaceClassName="geo-common-surface"
+      railService={GEO_RAIL_SERVICE}
       defaultUsername="admin"
       nextPath={nextPath}
       timeoutMs={25_000}

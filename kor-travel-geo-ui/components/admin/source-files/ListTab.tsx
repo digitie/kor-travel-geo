@@ -134,7 +134,7 @@ export function ListTab() {
         key: "actions",
         header: "작업",
         cell: (row) => (
-          <div className="button-row">
+          <div className="icon-actions">
             <ConfirmActionDialog
               trigger={
                 <Button

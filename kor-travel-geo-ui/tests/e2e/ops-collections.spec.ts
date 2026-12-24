@@ -25,7 +25,7 @@ const items = [
   row("statistics_daily", "표 통계", { often: { text: null, runs: 20, needed: 10 } })
 ];
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 1100, 390]) {
   test(`수집 일정 목록이 ${width}px에서 넘치지 않고 겹침의 빈도를 보인다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.route("**/api/proxy/v1/ops/collections**", async (route) => {

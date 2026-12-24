@@ -1,11 +1,12 @@
+import { ADMIN_HOME_MENU_LABEL } from "@kor-travel/ui/admin-menu";
 import { OPS_COLLECTIONS_LABEL, opsMenuGroups, opsNavLabel } from "@kor-travel/ui/ops";
 import { OPS_COLLECTION_LINKS, OPS_PATHS } from "@/lib/ops/links";
 import { canReadLogsAndMetrics, isAdminSession } from "@/lib/roles";
 
 /**
  * Admin 페이지 계약 상수 — 경로/제목(h1·네비 라벨)/짧은 설명의 단일 소스.
- * AppShell 네비, 각 page.tsx, 관리 홈 대시보드, Playwright spec이 함께 소비한다.
- * (아이콘은 React 의존을 피하기 위해 여기 두지 않는다 — AppShell에서 매핑)
+ * AppShell 네비, 각 page.tsx, 홈 화면, Playwright spec이 함께 소비한다.
+ * (앱이 정한 아이콘은 여기 두지 않는다 — components/layout/admin-menu.tsx)
  */
 
 export type AdminPageKey =
@@ -38,7 +39,7 @@ export interface AdminPageMeta {
   path: string;
   /** h1이자 사이드바 라벨. */
   title: string;
-  /** 사이드바·관리 홈 라벨이 제목과 다를 때(예: 운영 묶음의 "캐시 지표"). */
+  /** 사이드바·홈 라벨이 제목과 다를 때(예: 운영 묶음의 "캐시 지표"). */
   navLabel?: string;
   /** PageHeader 부제 (간결한 한 줄, 없으면 미표시). */
   description?: string;
@@ -48,7 +49,7 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
   home: {
     key: "home",
     path: "/admin",
-    title: "관리 홈",
+    title: ADMIN_HOME_MENU_LABEL,
     description: "운영 상태 요약과 관리 기능 안내"
   },
   sourceFiles: {
@@ -187,7 +188,8 @@ const extensions: AdminPageKey[] = ["sourceFiles", "opsHistory", "opsLoadLogs", 
 const byPath = new Map(Object.values(ADMIN_PAGES).map(page => [page.path, page.key]));
 // 앱 전용 링크 그룹(id `ops-extensions`) 이름. 원천 파일·운영 이력·적재 로그·캐시를 모은다(ui 1.6.1 `extensionsLabel`).
 export const GEO_EXTENSIONS_LABEL = "원천·적재 도구";
-const opsGroups = opsMenuGroups({
+/** 공용 운영 메뉴. 표준 항목의 아이콘도 여기서 온다. */
+export const OPS_MENU_GROUPS = opsMenuGroups({
   extensionsLabel: GEO_EXTENSIONS_LABEL,
   capabilities: ["overview", "dagster", "failures", "datasets", "resources", "calls", "logs"],
   routes: OPS_PATHS,
@@ -198,7 +200,7 @@ const opsGroups = opsMenuGroups({
   })
 });
 
-/** 시스템 그룹의 표준 항목(AC-3: 파일 관리 → 백업 → 설정). 조회·진단 화면은 AppShell이 맨 끝에 붙인다. */
+/** 시스템 그룹의 표준 항목(AC-3: 파일 관리 → 백업 → 설정). 조회·진단 화면은 components/layout/admin-menu.tsx가 맨 끝에 붙인다. */
 export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: "settings", apiCheck: "apiCheck" } as const satisfies Record<
   string,
   AdminPageKey
@@ -206,11 +208,11 @@ export const ADMIN_SYSTEM_KEYS = { files: "files", backup: "backups", settings: 
 
 /**
  * 공통 메뉴 순서(kor-travel-common AC-1): 홈 → 앱 도메인 → 수집 파이프라인 → 모니터링 → 앱 전용 그룹(원천·적재 도구) → 시스템.
- * 관리 홈·레일·서랍이 함께 사용한다. 홈과 조회·진단(시스템 끝)은 AppShell이 더한다.
+ * 홈 화면·레일·서랍이 함께 사용한다. 홈과 조회·진단(시스템 끝)은 메뉴(components/layout/admin-menu.tsx)가 더한다.
  */
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   { id: "data", title: "데이터 관리", keys: ["consistency"] },
-  ...opsGroups.map(group => {
+  ...OPS_MENU_GROUPS.map(group => {
     const keys = group.items.map(item => byPath.get(item.href!)!);
     if (group.id === "ops-monitoring") keys.push("tables");
     return { id: group.id, title: group.label!, keys };
@@ -221,7 +223,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
 
 const LOG_PAGES = new Set<string>([OPS_PATHS.resources, OPS_PATHS.calls, OPS_PATHS.logs]);
 
-/** 이 권한으로 쓸 수 있는 화면인가. 메뉴와 관리 홈이 함께 쓴다. */
+/** 이 권한으로 쓸 수 있는 화면인가. 메뉴와 홈 화면이 함께 쓴다. */
 export function canOpenPage(href: string, roles: readonly string[] | null): boolean {
   if (href === ADMIN_PAGES.audit.path) return isAdminSession(roles);
   return !LOG_PAGES.has(href) || canReadLogsAndMetrics(roles);
@@ -229,6 +231,9 @@ export function canOpenPage(href: string, roles: readonly string[] | null): bool
 
 /** 관리자 셸 상단 바의 영역 이름. 제목은 "Geocoder Admin UI - 페이지" 한 줄이다(@kor-travel/ui AdminShell). */
 export const GEO_ADMIN_AREA = "Geocoder Admin UI";
+
+/** 메뉴·로그인·첫 비밀번호 화면이 함께 쓰는 서비스 색. */
+export const GEO_RAIL_SERVICE = "geo";
 
 /**
  * 상단 바 h1과 document.title의 문자열. `@kor-travel/ui`의 `formatAdminTitle(GEO_ADMIN_AREA, title)`과
