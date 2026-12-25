@@ -683,6 +683,7 @@ extension이 사는 admin 소유 schema를 조회한다(`infra/restore_toc.py`).
    `GRANT`가 실패하지 않고, 모든 객체가 복원 role 소유가 된다.
 3. 건너뛴 entry는 복원 로그 manifest `preprovisioned_toc_skipped`에 남는다.
 
+대상 DB의 소유자는 앱 역할로 만든다. 아니면 앱 역할이 `public`에 만들 권한이 없어 옛 백업을 올리다가 실패한다.
 superuser 복원(`target_dsn`에 cluster admin 자격증명)은 필터가 비고 옵션도 붙지 않아 기존과 같다 — dump의
 `SCHEMA - x_extension`·`ACL - SCHEMA x_extension`으로 schema와 app role `USAGE`를 다시 만든다. 로컬 재현(공용
 instance와 같은 role/schema 구성의 PG16 컨테이너)에서 필터 없이 app role로 복원하면 `must be owner of extension`/
