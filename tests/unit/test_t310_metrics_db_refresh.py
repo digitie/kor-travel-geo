@@ -149,6 +149,7 @@ class _NoDbClient:
 
 
 _SCRAPE_TOKEN = "scrape-" + "x" * 32
+_SCRAPE_HEADERS = {"Authorization": f"Bearer {_SCRAPE_TOKEN}"}
 
 
 class _FakePool:
@@ -178,7 +179,7 @@ async def test_metrics_scrape_serves_without_any_db_call(monkeypatch) -> None:
     app.state.client = _NoDbClient(_FakeEngine())
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/metrics", headers={"Authorization": f"Bearer {_SCRAPE_TOKEN}"})
+        response = await client.get("/metrics", headers=_SCRAPE_HEADERS)
 
     assert response.status_code == 200
     body = response.text
@@ -200,7 +201,7 @@ async def test_metrics_scrape_serves_before_client_exists(monkeypatch) -> None:
     app = create_app()  # lifespan not run: no app.state.client yet
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/metrics", headers={"Authorization": f"Bearer {_SCRAPE_TOKEN}"})
+        response = await client.get("/metrics", headers=_SCRAPE_HEADERS)
 
     assert response.status_code == 200
 
