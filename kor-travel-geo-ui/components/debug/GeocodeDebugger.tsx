@@ -14,6 +14,7 @@ import { extractCandidates } from "@/lib/candidate-addresses";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
+import { TypedInput } from "@/components/ui/TypedInput";
 import { apiErrorResult, postPublicJson, resultErrorMessage } from "@/lib/api";
 import { geocodeFormSchema } from "@/lib/schemas";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -126,7 +127,7 @@ export function GeocodeDebugger() {
           <form aria-busy={loading} className="form-grid" onSubmit={submit}>
             <div className="field">
               <label htmlFor="address">address</label>
-              <input
+              <TypedInput
                 id="address"
                 disabled={loading}
                 value={address}

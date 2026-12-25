@@ -71,12 +71,11 @@ class RecordingGeocodeRepo:
         self,
         parts: AddrParts,
         *,
-        limit: int = 5,
         region_hint: RegionHint | None = None,
     ) -> list[AddressLookup]:
         self.last_fuzzy_parts = parts
         self.last_region_hint = region_hint
-        return self.fuzzy_result[:limit]
+        return self.fuzzy_result
 
     async def lookup_sppn_area(self, point_5179: Point) -> SppnAreaLookup | None:
         _ = point_5179
@@ -739,3 +738,23 @@ def test_road_number_and_basement_detail_are_separate(query, road, number, under
     parts = parse_address(query)
     assert parts.is_road
     assert (parts.road, parts.mnnm, parts.under, parts.detail) == (road, number, under, detail)
+
+
+@pytest.mark.asyncio
+async def test_only_dongs_named_like_roads_add_a_lot_lookup() -> None:
+    """T-345: 다른 도로명 주소의 조회 수는 바뀌지 않는다."""
+    for address in (
+        "서울 동대문구 왕산로 189", "세종로 1", "부산 중구 남성로 1", "중구 남성로 지하 1",
+    ):
+        repo = RecordingGeocodeRepo(road_result=_lookup(), jibun_result=_lookup())
+        await geocode(repo, GeocodeInput(address=address))
+        assert repo.last_jibun_parts is None, address
+    for address in ("대구광역시 중구 남성로 1-2", "중구 남성로 1-2", "대구 남성로 1-2"):
+        repo = RecordingGeocodeRepo(jibun_result=_lookup())
+        await geocode(repo, GeocodeInput(address=address))
+        lot = repo.last_jibun_parts
+        assert lot is not None
+        assert (lot.si, lot.sgg, lot.emd, lot.mnnm, lot.slno, lot.is_road) == (
+            "대구광역시", "중구", "남성로", 1, 2, False,
+        )
+        assert repo.last_fuzzy_parts is None

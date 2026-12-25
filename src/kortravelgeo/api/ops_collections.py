@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
     from kortravelgeo.api.ops_rest import OpsRest
 
-__all__ = ["collection_router"]
+__all__ = ["collection_console", "collection_router"]
 
 _HOST = "odroid"
 # 같은 서버의 공용 Dagster를 쓰는 앱. 겹치는 일정을 앱 이름으로 보인다.
@@ -47,8 +47,8 @@ class _Resources:
         return await self._rest.resource_reader().read()
 
 
-def collection_router(rest: OpsRest, authenticate: Callable[..., Any]) -> APIRouter:
-    console = CollectionConsole(
+def collection_console(rest: OpsRest) -> CollectionConsole:
+    return CollectionConsole(
         CATALOG,
         location=rest.location,
         graphql=rest.raw_gql,
@@ -59,6 +59,9 @@ def collection_router(rest: OpsRest, authenticate: Callable[..., Any]) -> APIRou
         host=_HOST,
         app_labels={rest.location: "주소", **_APP_LABELS},
     )
+
+
+def collection_router(console: CollectionConsole, authenticate: Callable[..., Any]) -> APIRouter:
     readers = console.readers()
 
     async def live(query: OpsReadQuery) -> OpsReadResult:

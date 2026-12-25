@@ -144,6 +144,23 @@ async def test_disable_settings_keep_the_existing_lookup_path(cached_client, ena
 
 
 @pytest.mark.asyncio
+async def test_road_address_field_states_a_road_and_has_its_own_key(cached_client, monkeypatch):
+    """T-345: 도로명이라고 밝힌 입력과 자유 입력은 저장한 답을 나눠 쓰지 않는다."""
+    client, _state = cached_client
+    asked = []
+
+    async def geocode(repo, inp, **kwargs):
+        asked.append(kwargs["prefer_road"])
+        return _geocode_response(inp)
+
+    monkeypatch.setattr(client_module, "core_geocode", geocode)
+    await client.geocode(_ADDRESS, limit=1)
+    await client.geocode(road_address=_ADDRESS, limit=1)
+    assert asked == [False, True]
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_concurrent_v2_calls_share_the_complete_query_path(cached_client, monkeypatch):
     client, state = cached_client
     started = asyncio.Event()

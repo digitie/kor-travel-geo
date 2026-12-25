@@ -561,7 +561,7 @@ async def _assert_road(repository, address, expected) -> None:
         return
     others = [other.bd_mgt_sn for other in extension.alternatives or ()]
     assert (extension.bd_mgt_sn, extension.region_match, others) == expected
-    assert extension.confidence == (0.5 if extension.region_match else 1.0)
+    assert extension.confidence == (0.5 if extension.region_match == "ambiguous" else 1.0)
 
 
 @pytest.mark.asyncio
@@ -665,3 +665,104 @@ async def test_v2_marks_ambiguous_answer_and_lists_every_candidate(repository) -
         repository, GeocodeInput(address="충청북도 충주시 노은면 용전리 100", type="parcel")
     )
     assert geocode_v2_from_v1(GeocodeV2Input(query=address), exact).ambiguous is False
+
+
+@pytest.mark.asyncio
+async def test_dong_named_like_a_road_is_found_by_lot(repository) -> None:
+    """남성로·시장북로·세종로는 법정동이다. 지번이 도로명 주소로 읽혀도 찾는다."""
+    async with repository.engine.begin() as conn:
+        for table, columns, rows in (
+            ("tl_scco_ctprvn", "ctprvn_cd, ctp_kor_nm", [("11", "서울특별시")]),
+            ("tl_scco_sig", "sig_cd, sig_kor_nm", [("27110", "중구"), ("11110", "종로구")]),
+            ("tl_scco_emd", "emd_cd, emd_kor_nm",
+             [("27110108", "남성로"), ("27110109", "시장북로"), ("11110119", "세종로")]),
+        ):
+            await conn.execute(
+                text(f"INSERT INTO {table} ({columns}) VALUES (:code, :name)"),
+                [{"code": code, "name": name} for code, name in rows],
+            )
+        daegu, seoul = ("대구광역시", "중구"), ("서울특별시", "종로구")
+        await conn.execute(
+            text("""
+INSERT INTO mv_geocode_target
+ (bd_mgt_sn, si_nm, sgg_nm, emd_nm, bjd_cd, mntn_yn, lnbr_mnnm, lnbr_slno, rn, rn_nrm,
+  buld_mnnm, buld_slno, buld_se_cd, pt_source)
+VALUES (:key, :si, :sgg, :emd, :bjd, '0', :lot, 0, :rn, :rn, :main, 0, '0', 'entrance')
+"""),
+            [
+                dict(zip(("key", "si", "sgg", "emd", "bjd", "lot", "rn", "main"), row, strict=True))
+                for row in (
+                    ("l01", *daegu, "시장북로", "2711010900", 31, "달구벌대로", 900),
+                    # 남성로는 도로이기도 하다. 108번지와 도로명 108번은 다른 건물이다.
+                    ("l02", *daegu, "남성로", "2711010800", 108, "종로", 7),
+                    ("l03", *daegu, "남성로", "2711010800", 55, "남성로", 108),
+                    # 도로명 주소와 지번의 번호가 같은 건물.
+                    ("l04", *daegu, "남성로", "2711010800", 60, "남성로", 60),
+                    ("l05", *seoul, "세종로", "1111011900", 1, "사직로", 161),
+                )
+            ],
+        )
+    for address, expected in (
+        ("대구광역시 중구 시장북로 31", ("l01", "exact", [])),
+        ("중구 시장북로 31", ("l01", "exact", [])),
+        ("대구 시장북로 31번지", ("l01", "exact", [])),
+        ("서울 종로구 세종로 1", ("l05", "exact", [])),
+        ("대구광역시 중구 남성로 108", ("l03", "ambiguous", ["l02"])),
+        ("중구 남성로 108", ("l03", "ambiguous", ["l02"])),
+        ("대구광역시 중구 남성로 55", ("l03", "exact", [])),
+        ("대구광역시 중구 남성로 60", ("l04", None, [])),
+        ("대구광역시 중구 남성로 9", (None, None, [])),
+        # 그 법정동이 없는 곳이나 이름만 적은 주소는 도로명 주소다.
+        ("부산광역시 중구 시장북로 31", (None, None, [])),
+        ("시장북로 31", (None, None, [])),
+    ):
+        await _assert_road(repository, address, expected)
+    # 지번이라고 밝힌 입력은 도로명 주소와 섞지 않는다.
+    assert await _find(repository, "대구 중구 남성로 108") == ("l02", "exact", [], 1.0)
+
+    lot = await geocode(repository, GeocodeInput(address="중구 시장북로 31", type="road"))
+    candidates = geocode_v2_from_v1(GeocodeV2Input(query="중구 시장북로 31"), lot).candidates
+    assert [(c.match_kind, c.address.full) for c in candidates if c.address] == [
+        ("parcel", "대구광역시 중구 시장북로 31")
+    ]
+    both = await geocode(repository, GeocodeInput(address="중구 남성로 108", type="road"))
+    # 도로명이라고 밝힌 입력은 도로명 주소가 있으면 그것을 쓰고, 없으면 지번을 찾는다.
+    for address, key in (("중구 남성로 108", "l03"), ("중구 시장북로 31", "l01")):
+        stated = await geocode(repository, GeocodeInput(address=address), prefer_road=True)
+        assert stated.x_extension is not None
+        assert (stated.x_extension.bd_mgt_sn, stated.x_extension.confidence) == (key, 1.0)
+    v2 = geocode_v2_from_v1(GeocodeV2Input(query="중구 남성로 108"), both)
+    assert v2.ambiguous is True
+    assert [
+        (c.match_kind, c.confidence, c.address.road_address, c.address.parcel_address)
+        for c in v2.candidates
+        if c.address
+    ] == [
+        ("road", 0.5, "대구광역시 중구 남성로 108", None),
+        ("parcel", 0.5, None, "대구광역시 중구 남성로 108"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        # 가장 비슷한 "희망로"가 대구 남구와 포항시 남구에 모두 있다.
+        ("희망로길 5", ("s01", "ambiguous", ["s02"])),
+        ("대구광역시 희망로길 5", ("s01", None, [])),
+        ("희망로길 6", ("s03", None, [])),
+        ("희망로길 9", (None, None, [])),
+    ],
+)
+async def test_similar_road_in_many_sgg_is_ambiguous(repository, address, expected) -> None:
+    response = await geocode(repository, GeocodeInput(address=address, type="road"))
+    extension = response.x_extension
+    if extension is None:
+        assert expected == (None, None, [])
+        return
+    others = [other.bd_mgt_sn for other in extension.alternatives or ()]
+    assert (extension.bd_mgt_sn, extension.region_match, others) == expected
+    v2 = geocode_v2_from_v1(GeocodeV2Input(query=address), response)
+    assert v2.ambiguous is (expected[1] == "ambiguous")
+    assert [c.metadata["bd_mgt_sn"] for c in v2.candidates] == [expected[0], *expected[2]]
+    assert not v2.ambiguous or all(c.confidence <= 0.5 for c in v2.candidates)

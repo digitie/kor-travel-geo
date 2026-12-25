@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { FormEvent, useState } from "react";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
+import { TypedInput } from "@/components/ui/TypedInput";
 import { postJson } from "@/lib/api";
 import { normalizeFormSchema } from "@/lib/schemas";
 
@@ -32,7 +33,7 @@ export function NormalizeDebugger() {
         <form className="form-grid" onSubmit={submit}>
           <div className="field">
             <label htmlFor="normalize-address">address</label>
-            <input
+            <TypedInput
               id="normalize-address"
               value={address}
               onChange={(e) => setAddress(e.target.value)}

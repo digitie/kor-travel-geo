@@ -9,6 +9,7 @@ import { extractCandidates } from "@/lib/candidate-addresses";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
+import { TypedInput } from "@/components/ui/TypedInput";
 import { apiErrorResult, postPublicJson, resultErrorMessage } from "@/lib/api";
 import { reverseFormSchema } from "@/lib/schemas";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -57,16 +58,16 @@ export function ReverseDebugger() {
             <div className="form-field-grid two">
               <div className="field">
                 <label htmlFor="x">lon</label>
-                <input id="x" value={x} onChange={(e) => setX(e.target.value)} />
+                <TypedInput id="x" value={x} onChange={(e) => setX(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="y">lat</label>
-                <input id="y" value={y} onChange={(e) => setY(e.target.value)} />
+                <TypedInput id="y" value={y} onChange={(e) => setY(e.target.value)} />
               </div>
             </div>
             <div className="field">
               <label htmlFor="radius">radius_m</label>
-              <input id="radius" value={radius} onChange={(e) => setRadius(e.target.value)} />
+              <TypedInput id="radius" value={radius} onChange={(e) => setRadius(e.target.value)} />
             </div>
             <Button size="lg" type="submit">
               <MousePointer2 aria-hidden="true" />

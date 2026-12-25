@@ -337,8 +337,8 @@ _ANY_NAME: dict[str, Any] = {"emd": None, "li": None, "only_sgg": None, "exclude
 
 _FUZZY_ROADS = text(
     """
-WITH candidates AS MATERIALIZED (
-  SELECT ts.bd_mgt_sn,
+WITH matched AS MATERIALIZED (
+  SELECT ts.bd_mgt_sn, ts.si_nm, ts.sgg_nm, ts.pt_source,
          similarity(ts.rn_nrm, :road_nrm) AS confidence
    FROM mv_geocode_text_search ts
    WHERE (CAST(:si AS text) IS NULL OR ts.si_nm = CAST(:si AS text))
@@ -351,10 +351,13 @@ WITH candidates AS MATERIALIZED (
      AND ts.buld_mnnm = :mnnm
      AND ts.buld_slno = :slno
      AND ts.buld_se_cd = :buld_se_cd
-   ORDER BY confidence DESC,
-            CASE WHEN ts.pt_source = 'entrance' THEN 0 ELSE 1 END,
-            ts.bd_mgt_sn
-   LIMIT :limit
+), candidates AS MATERIALIZED (
+  SELECT DISTINCT ON (m.si_nm, m.sgg_nm) m.bd_mgt_sn, m.confidence
+    FROM matched m
+   WHERE m.confidence = (SELECT max(confidence) FROM matched)
+   ORDER BY m.si_nm, m.sgg_nm,
+            CASE WHEN m.pt_source = 'entrance' THEN 0 ELSE 1 END,
+            m.bd_mgt_sn
 )
 SELECT t.bd_mgt_sn, t.rncode_full, t.rn AS road_nm, t.buld_mnnm, t.buld_slno, t.buld_se_cd,
        t.buld_nm, t.bjd_cd, t.adm_cd, t.adm_kor_nm, t.mntn_yn, t.lnbr_mnnm, t.lnbr_slno,
@@ -726,9 +729,12 @@ class GeocodeRepository:
         self,
         parts: AddrParts,
         *,
-        limit: int = 5,
         region_hint: RegionHint | None = None,
     ) -> list[AddressLookup]:
+        """이름이 가장 비슷한 도로의 같은 번호를 시군구마다 한 건씩 준다.
+
+        비슷한 정도가 같은 곳이 여러 시군구에 있으면 모두 준다. 덜 비슷한 도로는 넣지 않는다.
+        """
         if parts.road_nrm is None or parts.mnnm is None:
             return []
         async with self.engine.begin() as conn:
@@ -750,7 +756,7 @@ class GeocodeRepository:
                         "slno": parts.slno,
                         "buld_se_cd": parts.buld_se_cd,
                         **_former_sido_params(parts),
-                        "limit": limit,
+                        "limit": _CANDIDATE_LIMIT,
                     },
                 )
             ).mappings().all()

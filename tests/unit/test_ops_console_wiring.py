@@ -271,6 +271,29 @@ def test_disabled_websocket_keeps_polling_behind_authentication(
     assert client.get("/v1/ops/live/events").status_code == 422
     assert client.post("/v1/ops/live/ticket").status_code == 404
 
+
+def test_collections_are_read_in_the_background_from_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """수집 화면이 처음 열릴 때 기다리지 않게 API가 뜰 때 읽고, 꺼질 때 멈춘다."""
+    from kortravelcommon.ops.collection_console import CollectionConsole
+
+    seen: list[str] = []
+
+    async def warm(_self: CollectionConsole) -> None:
+        seen.append("시작")
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            seen.append("멈춤")
+            raise
+
+    monkeypatch.setattr(CollectionConsole, "warm", warm)
+    with TestClient(create_app()):
+        assert seen == ["시작"]  # 다 읽기 전에도 요청을 받는다.
+    assert seen == ["시작", "멈춤"]
+
+
 def test_ops_console_db_pools_stay_inside_the_budget() -> None:
     # 연결 예산(architecture.md "DB 연결 예산"): REST·실시간 채널은 조회 엔진 하나를 나눠 쓰고,
     # 기록·브리지는 telemetry의 작은 엔진(2+1), 브리지 leader 전용 세션 1.

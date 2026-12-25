@@ -4,7 +4,12 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as logout } from "@/app/api/auth/logout/route";
 import { POST as login } from "@/app/api/auth/login/route";
-import { SESSION_COOKIE_NAME, createGeoSession } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, adminAccounts, createGeoSession } from "@/lib/auth";
+
+vi.mock("@/lib/auth", async (original) => {
+  const auth = await original<typeof import("@/lib/auth")>();
+  return { ...auth, adminAccounts: vi.fn(auth.adminAccounts) };
+});
 
 const PASSWORD = "unit-test-admin-password";
 // UI 1.9.0으로 옮기기 전 이 앱이 만들던 해시 형식(310,000회). 이미 저장한 값이 그대로 통해야 한다.
@@ -108,6 +113,16 @@ describe("로그인", () => {
 });
 
 describe("로그인 실패 제한", () => {
+  // 비밀번호 계산은 한 번에 60만 회라 수십 번 부르면 붐비는 PC에서 시간을 넘긴다. 계산은 위 묶음에서 보고 여기서는 횟수만 센다.
+  const real = vi.mocked(adminAccounts).getMockImplementation()!;
+  beforeEach(() => {
+    vi.mocked(adminAccounts).mockImplementation((env) => {
+      const accounts = real(env);
+      return { ...accounts, login: { ...accounts.login, verifyPassword: async (password) => password === PASSWORD } };
+    });
+  });
+  afterEach(() => { vi.mocked(adminAccounts).mockImplementation(real); });
+
   it("한 주소가 다섯 번 틀리면 그 주소만 막고, 성공하면 다시 센다", async () => {
     for (let index = 0; index < 4; index += 1) expect((await attempt("admin", "wrong")).status).toBe(401);
     expect((await attempt("admin", PASSWORD)).status).toBe(200);

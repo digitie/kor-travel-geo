@@ -41,11 +41,13 @@ from kortravelcommon.dagster_diagnostics import (
     ACTIVE_RUN_STATUSES,
     TERMINAL_RUN_STATUSES,
     TICK_STATUSES,
+    UNFINISHED_RUN_STATUSES,
     step_status,
 )
 from kortravelcommon.dagster_ops import RunControlError
 from kortravelcommon.dagster_run_scope import matches_run, matches_run_events
 from kortravelcommon.http import bounded_request
+from kortravelcommon.ops.action_handler import shown_effect
 from kortravelcommon.ops.action_store import (
     ACTION_VISIBLE_SQL,
     REPLAY_HEADERS,
@@ -108,7 +110,7 @@ from kortravelgeo.api.ops_bridge import (
     run_trigger,
 )
 from kortravelgeo.api.ops_calls import InboundQuery, read_inbound, read_outbound
-from kortravelgeo.api.ops_collections import collection_router
+from kortravelgeo.api.ops_collections import collection_console, collection_router
 from kortravelgeo.api.ops_console import (
     GEO_ACTIONS,
     LEDGER,
@@ -292,7 +294,7 @@ _STALL_SECONDS = 600
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 _ACTION_DEADLINE_SECONDS = 40.0
 _ACTION_TOTAL_SECONDS = 50.0
-_RUN_STATUSES = _ACTIVE | _TERMINAL
+_RUN_STATUSES = UNFINISHED_RUN_STATUSES | _TERMINAL
 _MEMO_LIMIT = 500
 #: common `execute_run_action`이 대체 run에 다는 원본 run tag(원본 run당 재실행 1회 고정 키).
 _SOURCE_RUN_TAG = "kortravel/operator-source-run"
@@ -587,13 +589,8 @@ def _run_list_item(node: Mapping[str, Any], location: str, signature: str | None
 
 
 def _status(value: Any) -> Any:
-    """계약 run 상태 8종 밖(`MANAGED` 등)은 `NOT_STARTED`로 — 한 행이 목록 전체를 깨지 않게.
-
-    `SUSPENDED`(Dagster 1.13.35)는 시작한 뒤 끝나지 않은 run이라 `STARTED`로 보인다.
-    """
+    """계약에 없는 run 상태(`MANAGED` 등)는 `NOT_STARTED`로 — 한 행이 목록 전체를 깨지 않게."""
     text_value = str(value or "")
-    if text_value == "SUSPENDED":
-        return "STARTED"
     return text_value if text_value in _RUN_STATUSES else "NOT_STARTED"
 
 
@@ -921,7 +918,7 @@ def _outcome(record: ActionRecord) -> dict[str, Any]:
         action=record.action,
         target=OpsActionTarget(kind=record.target_kind, id=record.target_id),
         result=cast("Any", record.result),
-        effect=record.effect,
+        effect=shown_effect(record),
         reason_code=record.reason_code,
     ).model_dump()
 
@@ -1133,8 +1130,10 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                     action=r[1], target=OpsActionTarget(kind=r[2], id=r[3]),
                     result=cast("Any", r[4]), actor=r[5], at=r[6])
                 for r in await conn.execute(text(
-                    "SELECT action_id, action, target_kind, target_id, result, actor, created_at "
-                    "FROM ops.ops_action WHERE state = 'done' "
+                    "SELECT action_id, action, target_kind, target_id, "
+                    "coalesce(result, 'unknown'), actor, created_at "
+                    # 처리할 시간이 지나도록 결과를 적지 못한 동작은 결과를 모르는 것이다.
+                    "FROM ops.ops_action WHERE (state = 'done' OR lease_until < now()) "
                     f"AND {ACTION_VISIBLE_SQL} ORDER BY created_at DESC LIMIT 10"),
                     {"audit_actor": caller.audit_actor})
             ] if caller.logs else None
@@ -1755,7 +1754,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return await _submit(request, started, caller, key, req, origin=record)
 
     app.include_router(router, prefix=OPS_PREFIX)
-    app.include_router(collection_router(rest, caller_dep), prefix=OPS_PREFIX)
+    app.state.ops_collections = console = collection_console(rest)
+    app.include_router(collection_router(console, caller_dep), prefix=OPS_PREFIX)
     return rest
 
 

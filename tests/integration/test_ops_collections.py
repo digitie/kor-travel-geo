@@ -97,7 +97,8 @@ async def _dagster(_rest: OpsRest, query: str, _variables: Any) -> dict[str, Any
             ],
         }}
     elif "OpsRunSeconds" in query or "OpsLastRuns" in query:
-        run = {"runId": RUN, "status": "SUCCESS", "startTime": 0.0, "endTime": 60.0}
+        run = {"runId": RUN, "status": "SUCCESS", "creationTime": 0.0,
+               "startTime": 0.0, "endTime": 60.0, "allPools": []}
         data = {f"r{i}": {"results": [run]} for i in range(20)}
     else:
         data = {}

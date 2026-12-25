@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from kortravelgeo.dto.address import AddressStructure, RefinedAddress
 from kortravelgeo.dto.common import Point
 from kortravelgeo.dto.geocode import (
@@ -15,7 +17,7 @@ from kortravelgeo.dto.geocode import (
 from kortravelgeo.dto.region import RegionHint
 
 from .confidence import geocode_lookup_confidence, sppn_geocode_confidence
-from .normalize import parse_address
+from .normalize import lot_in_road_like_dong, parse_address
 from .protocols import AddressLookup, GeocodeRepo, SppnAreaLookup
 from .responses import refined_from_lookup, service_meta
 from .sppn import NationalPointNumber, parse_national_point_number
@@ -29,6 +31,7 @@ def _lookup_confidence(row: AddressLookup) -> float:
 
 def _alternative(row: AddressLookup) -> GeocodeAlternative:
     return GeocodeAlternative(
+        type="ROAD" if row.address_type == "road" else "PARCEL",
         refined=refined_from_lookup(row),
         point=row.point,
         confidence=_lookup_confidence(row),
@@ -100,12 +103,31 @@ def _response_from_sppn(
     )
 
 
+def _ambiguous(rows: list[AddressLookup]) -> AddressLookup:
+    """어느 하나로 정할 수 없는 후보들을 첫 후보와 나머지로 묶는다."""
+    first, *others = (replace(row, region_match="ambiguous", alternatives=()) for row in rows)
+    return replace(first, alternatives=tuple(others))
+
+
+def _road_or_lot(road: AddressLookup, lot: AddressLookup) -> AddressLookup:
+    """이름이 같은 도로와 법정동에서 모두 찾은 답을 합친다. 같은 건물이면 고를 것이 없다."""
+    roads = [road, *road.alternatives]
+    found = {row.bd_mgt_sn for row in roads}
+    lots = [row for row in (lot, *lot.alternatives) if row.bd_mgt_sn not in found]
+    return _ambiguous(roads + lots) if lots else road
+
+
 async def geocode(
     repo: GeocodeRepo,
     inp: GeocodeInput,
     *,
     region_hint: RegionHint | None = None,
+    prefer_road: bool = False,
 ) -> GeocodeResponse:
+    """주소를 찾는다. ``prefer_road``는 묻는 쪽이 도로명 주소라고 밝힌 입력이다.
+
+    그런 입력은 도로명 주소가 있으면 이름이 같은 법정동의 지번을 섞지 않는다.
+    """
     sppn = parse_national_point_number(inp.address)
     if sppn is not None:
         area = await repo.lookup_sppn_area(sppn.point_5179)
@@ -118,13 +140,20 @@ async def geocode(
 
     parts = parse_address(inp.address)
     row: AddressLookup | None
+    lot_parts = lot_in_road_like_dong(parts)
     if inp.type == "road":
         row = await repo.lookup_by_road(parts, region_hint=region_hint)
+        if lot_parts is not None and not (prefer_road and row is not None):
+            lot = await repo.lookup_by_jibun(lot_parts, region_hint=region_hint)
+            if lot is not None and row is None:
+                return _response_from_row(inp.model_copy(update={"type": "parcel"}), lot)
+            if lot is not None and row is not None:
+                row = _road_or_lot(row, lot)
         if row is None and inp.fallback != "off":
-            fuzzy = await repo.fuzzy_roads(parts, limit=5, region_hint=region_hint)
-            row = fuzzy[0] if fuzzy else None
+            fuzzy = await repo.fuzzy_roads(parts, region_hint=region_hint)
+            row = _ambiguous(fuzzy) if len(fuzzy) > 1 else next(iter(fuzzy), None)
     else:
-        row = await repo.lookup_by_jibun(parts, region_hint=region_hint)
+        row = await repo.lookup_by_jibun(lot_parts or parts, region_hint=region_hint)
 
     if row is None:
         return GeocodeResponse(service=service_meta("geocode"), status="NOT_FOUND", input=inp)

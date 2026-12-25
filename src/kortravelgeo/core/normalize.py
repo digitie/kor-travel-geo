@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from kortravelgeo.exceptions import InvalidAddressError
 
@@ -120,6 +120,12 @@ _SPLIT_WARDS = {
     ("경상남도", "회원구"): "마산회원구",
 }
 _DONG_SUFFIXES = ("읍", "면", "동", "가", "리")
+# 이름이 "로"로 끝나는 법정동과 그 시도·시군구. 지번을 적어도 도로명 주소로 읽힌다(T-345).
+_ROAD_LIKE_DONGS = {
+    "남성로": ("대구광역시", "중구"),
+    "시장북로": ("대구광역시", "중구"),
+    "세종로": ("서울특별시", "종로구"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,6 +401,23 @@ def parse_address(raw: str) -> AddrParts:
         bracket_note=bracket_note,
         is_road=False,
         former_sido=former_sido,
+    )
+
+
+def lot_in_road_like_dong(parts: AddrParts) -> AddrParts | None:
+    """이름이 "로"로 끝나는 법정동의 지번일 수 있는 도로명 주소를 지번으로 다시 읽는다.
+
+    그 법정동이 있는 시도나 시군구를 적었을 때만이다. 이름만 적은 "세종로 1"은 다른 도시의 도로일 수
+    있고, 동 이름만 적은 다른 지번도 지번으로 찾지 않는다.
+    """
+    area = _ROAD_LIKE_DONGS.get(parts.road_nrm or "")
+    if area is None or parts.under or parts.emd or parts.li:
+        return None
+    si, sgg = area
+    if (parts.si, parts.sgg) not in {(si, sgg), (None, sgg), (si, None)}:
+        return None
+    return replace(
+        parts, si=si, sgg=sgg, emd=parts.road, road=None, road_nrm=None, is_road=False
     )
 
 

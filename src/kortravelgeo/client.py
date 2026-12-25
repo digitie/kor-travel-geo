@@ -202,7 +202,8 @@ _LOGGER = logging.getLogger(__name__)
 # 주소 해석·조회 규칙의 버전. 같은 데이터에서 답이 달라지는 규칙 변경이면 올려서 전에 저장한
 # geocode 결과 cache를 쓰지 않게 한다. 2: 지번의 읍면 비교, 옛 시도 이름 해석. 4: 옛 법정동 표.
 # 5: 시도나 시군구를 빼거나 시·구 한쪽만 적은 주소.
-_GEOCODE_CACHE_RULES = 5
+# 6: 이름이 "로"로 끝나는 법정동, 비슷한 도로명이 여러 시군구에 있을 때.
+_GEOCODE_CACHE_RULES = 6
 
 
 def _external_answer(
@@ -499,6 +500,7 @@ class AsyncAddressClient:
                 sig_cd=sig_cd,
                 bjd_cd=bjd_cd,
                 dataset=dataset,
+                prefer_road=bool(inp.road_address),
             )
 
         external: FormerSidoAnswer | None = None
@@ -631,7 +633,7 @@ class AsyncAddressClient:
             return False
         # 보조 후보는 입력 문자열로 찾는 도로 geometry다. 지번 lookup 입력은 도로명과 맞을 수
         # 없으므로 느린 도로 geometry 조회를 건너뛴다.
-        if lookup_type == "parcel":
+        if lookup_type == "parcel" or response.input.type == "parcel":
             return False
         if response.x_extension and response.x_extension.national_point_number:
             return False
@@ -771,6 +773,7 @@ class AsyncAddressClient:
         sig_cd: str | None = None,
         bjd_cd: str | None = None,
         dataset: DatasetRef | _Unset | None = _UNSET,
+        prefer_road: bool = False,
     ) -> GeocodeResponse:
         inp = GeocodeInput(
             address=address,
@@ -783,7 +786,9 @@ class AsyncAddressClient:
         region_hint = self._region_hint(sig_cd, bjd_cd)
         if isinstance(dataset, _Unset):
             dataset = await self.dataset_ref()
-        cache_key = self._geocode_cache_key(inp, sig_cd=sig_cd, bjd_cd=bjd_cd, dataset=dataset)
+        cache_key = self._geocode_cache_key(
+            inp, sig_cd=sig_cd, bjd_cd=bjd_cd, dataset=dataset, prefer_road=prefer_road
+        )
         # No release stamp (no active release, or the ledger read failed): the answer cannot be
         # keyed to a release, so the result cache is skipped both ways (ADR-069 구현 기록 10).
         use_cache = self._use_result_cache(fallback=fallback) and dataset is not None
@@ -795,6 +800,7 @@ class AsyncAddressClient:
                     return _cached_geocode_response(GeocodeResponse.model_validate(cached))
             response = await core_geocode(
                 GeocodeRepository(self._engine()), inp, region_hint=region_hint,
+                prefer_road=prefer_road,
             )
             if use_cache:
                 await self._store_geocode_cache(cache_key, response)
@@ -903,6 +909,7 @@ class AsyncAddressClient:
         sig_cd: str | None,
         bjd_cd: str | None,
         dataset: DatasetRef | None = None,
+        prefer_road: bool = False,
     ) -> str:
         return make_cache_key(
             "geocode",
@@ -917,6 +924,7 @@ class AsyncAddressClient:
                 "bjd_cd": bjd_cd,
                 "release": _cache_release_key(dataset),
                 "rules": _GEOCODE_CACHE_RULES,
+                "prefer_road": prefer_road,
             },
         )
 

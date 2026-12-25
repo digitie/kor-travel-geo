@@ -249,6 +249,7 @@ async def _verify_ops_runtime_swap(
     try:
         async with runtime.connect() as conn:
             await conn.execute(text("SELECT max(seq) FROM ops.ops_event"))
+            # ops-action: 읽을 권한만 본다. 행은 받지 않는다.
             await conn.execute(text("SELECT resolved_by FROM ops.ops_action LIMIT 0"))
     except SQLAlchemyError:
         raise InvalidInputError(

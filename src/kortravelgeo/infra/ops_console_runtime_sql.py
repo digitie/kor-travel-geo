@@ -16,7 +16,8 @@ RUNTIME_GRANTS = (
     "ON TABLE ops.ops_call_log",
     "SELECT, DELETE ON TABLE ops.ops_action",
     "INSERT (actor, action_id, action, target_kind, target_id, tier, reason, params, dry_run, "
-    "request_fingerprint, request_id, state, lease_until, attempt_token) ON TABLE ops.ops_action",
+    "request_fingerprint, request_id, state, lease_until, attempt_token, effect) "
+    "ON TABLE ops.ops_action",
     "UPDATE (state, result, http_status, effect, reason_code, lease_until, attempt, attempt_token, "
     "recovered_request_id, resolved_by, resolved_request_id, updated_at) ON TABLE ops.ops_action",
     "SELECT ON TABLE ops.ops_run_summary, ops.ops_failure_signature, ops.ops_failure_occurrence, "
