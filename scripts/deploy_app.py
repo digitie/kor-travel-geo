@@ -6,6 +6,7 @@ import argparse
 import json
 import shlex
 import subprocess
+import sys
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -444,7 +445,10 @@ def _default_platform_for_label(label: str) -> str:
 
 def _clean_commit() -> str | None:
     """커밋하지 않은 변경이 있으면 이미지의 내용이 HEAD와 다르므로 커밋을 적지 않는다."""
-    return _git_sha() if _git("status", "--porcelain") == "" else None
+    commit = _git_sha() if _git("status", "--porcelain") == "" else None
+    if commit is None:
+        print("경고: 깨끗한 checkout이 아니어서 커밋을 적지 않는다", file=sys.stderr)
+    return commit
 
 
 def _git_sha(*options: str) -> str | None:
