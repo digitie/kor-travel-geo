@@ -200,7 +200,7 @@ export function UploadTab() {
               category: variables.category as SourceFileCategoryInfo["category"],
               userYyyymm: variables.userYyyymm,
               existing: conflictSessionFromError(error),
-              message: error.message
+              message: getErrorMessage(error)
             }
           }
         });
@@ -731,7 +731,7 @@ function DuplicateSessionDialog({
             ]}
           />
         ) : (
-          <pre className="json-box compact-json">{conflict.message}</pre>
+          <p className="form-note warn"><ErrorText>{conflict.message}</ErrorText></p>
         )}
         <DialogFooter>
           <Button onClick={onClose} type="button" variant="outline">

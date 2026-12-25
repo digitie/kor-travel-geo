@@ -24,7 +24,7 @@ import {
   FieldSet
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { postPublicJson } from "@/lib/api";
+import { apiErrorResult, postPublicJson } from "@/lib/api";
 import { regionsWithinRadiusFormSchema } from "@/lib/schemas";
 import {
   type RegionWithinRadiusLevel,
@@ -82,7 +82,7 @@ export function RegionsWithinRadiusDebugger() {
       void queryClient.invalidateQueries({ queryKey: ["regions-within-radius"] });
     },
     onError: (error) => {
-      setResult({ error: error.message });
+      setResult(apiErrorResult(error));
     }
   });
 

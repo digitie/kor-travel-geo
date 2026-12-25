@@ -1,5 +1,7 @@
 "use client";
 
+import { withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { FileSearch, Play, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DatasetVersionDetailDialog } from "@/components/admin/ops/DatasetVersionDetailDialog";
@@ -21,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import {
+  ApiError,
   AuditEvent,
   DatasetSnapshot,
   MaintenanceWindow,
@@ -249,8 +252,11 @@ export function OpsPanel() {
         ]);
 
       const failed: string[] = [];
+      const notes: string[] = [];
       const note = (label: string, result: PromiseSettledResult<unknown>) => {
-        if (result.status === "rejected") failed.push(label);
+        if (result.status !== "rejected") return;
+        failed.push(label);
+        notes.push(withRequestId(label, result.reason instanceof ApiError ? result.reason.requestId : null));
       };
       note("audit-events", audit);
       note("snapshots", snapshots);
@@ -273,7 +279,7 @@ export function OpsPanel() {
           ? { error: `일부 ops 데이터 로드 실패 (${failed.join(", ")})`, partial_failure: failed }
           : current.lastResult
       }));
-      setLoadFailures(failed);
+      setLoadFailures(notes);
     } finally {
       setRefreshing(false);
       setInitialLoading(false);
@@ -346,7 +352,9 @@ export function OpsPanel() {
       {loadFailures.length ? (
         <Alert role="alert" variant="destructive">
           <AlertTitle>일부 ops 데이터 로드 실패</AlertTitle>
-          <AlertDescription>{loadFailures.join(", ")}</AlertDescription>
+          <AlertDescription>
+            {loadFailures.map((failure) => <ErrorText className="block" key={failure}>{failure}</ErrorText>)}
+          </AlertDescription>
         </Alert>
       ) : null}
       {recentFingerprintsMissing(releases) ? (

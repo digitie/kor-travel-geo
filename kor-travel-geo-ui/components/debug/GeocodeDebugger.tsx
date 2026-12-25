@@ -16,7 +16,7 @@ import { extractCandidates } from "@/lib/candidate-addresses";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
-import { TypedInput } from "@/components/ui/TypedInput";
+import { TypedInput, TypedSelect } from "@/components/ui/TypedInput";
 import { apiErrorResult, postPublicJson, resultErrorMessage } from "@/lib/api";
 import { geocodeFormSchema } from "@/lib/schemas";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -139,7 +139,7 @@ export function GeocodeDebugger() {
             <div className="form-field-grid two">
               <div className="field">
                 <label htmlFor="type">type</label>
-                <select
+                <TypedSelect
                   id="type"
                   disabled={loading}
                   value={type}
@@ -147,11 +147,11 @@ export function GeocodeDebugger() {
                 >
                   <option value="road">road</option>
                   <option value="parcel">parcel</option>
-                </select>
+                </TypedSelect>
               </div>
               <div className="field">
                 <label htmlFor="fallback">fallback</label>
-                <select
+                <TypedSelect
                   id="fallback"
                   disabled={loading}
                   value={fallback}
@@ -160,11 +160,11 @@ export function GeocodeDebugger() {
                   <option value="none">none</option>
                   <option value="auto">auto</option>
                   <option value="api">api</option>
-                </select>
+                </TypedSelect>
               </div>
             </div>
             <label className="checkbox-row" htmlFor="include-geometry">
-              <input
+              <TypedInput
                 checked={includeGeometry}
                 disabled={loading}
                 id="include-geometry"

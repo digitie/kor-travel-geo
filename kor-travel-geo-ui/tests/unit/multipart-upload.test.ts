@@ -63,4 +63,16 @@ describe("실제 전송 크기를 보존하는 multipart 업로드", () => {
     })).rejects.toThrow("수신 크기");
     expect(transport.completed()).toBe(false);
   });
+
+  it("파트 전송이 실패하면 응답 원문 대신 정리한 문구와 요청 번호를 알린다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ detail: "저장소에 쓰지 못했습니다" }, { status: 502, headers: { "x-request-id": "req-1" } })));
+    const onProgress = vi.fn();
+    await expect(uploadSlotFile({
+      sessionId: "session", slotId: "archive", file: new File(["x"], "source.zip"), partSizeBytes: MIB, onProgress
+    })).rejects.toMatchObject({ status: 502, requestId: "req-1" });
+    expect(onProgress).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: "error", error: "저장소에 쓰지 못했습니다 (요청 번호 req-1)" })
+    );
+  });
 });

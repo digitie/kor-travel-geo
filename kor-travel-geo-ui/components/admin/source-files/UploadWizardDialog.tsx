@@ -496,7 +496,6 @@ function UploadProgressBar({ progress }: { progress: SlotUploadProgress }) {
         </span>
       </div>
       <Progress value={progress.state === "done" ? 100 : pct} />
-      {progress.error ? <p className="form-note warn"><ErrorText>{progress.error}</ErrorText></p> : null}
     </div>
   );
 }

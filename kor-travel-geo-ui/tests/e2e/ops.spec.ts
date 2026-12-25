@@ -182,6 +182,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
       await route.fulfill({
         status: 503,
         contentType: "application/json",
+        headers: { "x-request-id": "req-pg-stat" },
         body: JSON.stringify({ detail: "pg_stat_statements unavailable" })
       });
     });
@@ -204,7 +205,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     ).toBeVisible();
     await expect(
       page.getByRole("alert").filter({ hasText: "일부 ops 데이터 로드 실패" })
-    ).toBeVisible();
+    ).toContainText("req-pg-stat");
   });
 
   test("유지보수 윈도우 등록은 사유 입력과 CONFIRM 확인 문구로 게이트된다", async ({ page }) => {

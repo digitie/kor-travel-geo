@@ -4,7 +4,7 @@ import { SecurityPanel } from "@/components/admin/SecurityPanel";
 import { LoginHistorySection, SettingsPanel } from "@/components/admin/SettingsPanel";
 import { AdminRuntimeProvider } from "@/lib/admin-runtime";
 import type { ExternalKey } from "@kor-travel/ui/public-api-keys";
-import type { AuditEvent } from "@/lib/api";
+import { ApiError, type AuditEvent } from "@/lib/api";
 import { renderAs } from "./helpers/render-as";
 
 const api = vi.hoisted(() => ({
@@ -186,6 +186,18 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(within(section).getByRole("button", { name: "연결 테스트" })).toBeInTheDocument();
     await waitFor(() => expect(within(section).getByText("RustFS 설정을 저장했습니다.")).toBeInTheDocument());
   });
+});
+
+it("로그인 기록을 읽지 못하면 서버 원문 없이 요청 번호를 보인다", async () => {
+  api.requestJson.mockRejectedValue(new ApiError(503, JSON.stringify({ detail: "database internal" }), "req-1"));
+  render(<LoginHistorySection sessionKey="first" />);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("로그인 기록을 불러오지 못했습니다.");
+  expect(within(alert).getByRole("button", { name: "요청 번호 복사" })).toBeInTheDocument();
+  expect(alert).not.toHaveTextContent("database internal");
+  routeRequests();
+  fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
+  expect(await screen.findByText("로그인 기록이 없습니다.")).toBeInTheDocument();
 });
 
 it("조회 세대가 바뀌면 이전 요청 두 건을 취소하고 이전 계정의 행을 남기지 않는다", async () => {

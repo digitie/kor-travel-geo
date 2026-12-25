@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingsLoadError } from "@/components/admin/shared/SettingsLoadError";
 import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { createFormFields } from "@kor-travel/ui/shared-fields";
 import {
@@ -104,7 +105,7 @@ export function SettingsPanel() {
       setRustfsNotice({ tone: "success", message: "RustFS 설정을 저장했습니다." });
     } catch (error) {
       const message = getErrorMessage(error);
-      setRustfsNotice({ tone: "error", message });
+      setRustfsNotice({ tone: "error", message: <ErrorText>{message}</ErrorText> });
       toast.error("RustFS 설정 저장 실패", message);
     } finally {
       setRustfsBusy(null);
@@ -121,7 +122,7 @@ export function SettingsPanel() {
         message: result.ok ? result.message ?? "연결되었습니다." : result.message ?? "연결 실패"
       });
     } catch (error) {
-      setRustfsNotice({ tone: "error", message: getErrorMessage(error) });
+      setRustfsNotice({ tone: "error", message: <ErrorText>{getErrorMessage(error)}</ErrorText> });
     } finally {
       setRustfsBusy(null);
     }
@@ -259,7 +260,8 @@ export function LoginHistorySection({ sessionKey }: { sessionKey: string }) {
   });
   return (
     <SettingsBoundary sessionKey={sessionKey} state={history.state} onRetry={history.retry}
-      loadingMessage="로그인 기록을 불러오는 중입니다." errorMessage="로그인 기록을 불러오지 못했습니다.">
+      loadingMessage="로그인 기록을 불러오는 중입니다."
+      errorFallback={<SettingsLoadError error={history.error} message="로그인 기록을 불러오지 못했습니다." onRetry={history.retry} retryLabel="다시 시도" />}>
       <AuthEventSection
         sessionKey={sessionKey}
         rowsSessionKey={history.data?.sessionKey ?? null}
