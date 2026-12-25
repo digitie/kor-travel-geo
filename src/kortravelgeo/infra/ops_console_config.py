@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Origin: kor-travel-geo@e563ed19fbfa src/kortravelgeo/infra/ops_console.py
 """운영 원장 스키마 설정. 현재 DDL 고정본을 불러오지 않고도 생성할 수 있어야 한다."""
 

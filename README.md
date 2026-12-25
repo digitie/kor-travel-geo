@@ -1,7 +1,7 @@
 # kor-travel-geo
 
 ![Python 3.14+](https://img.shields.io/badge/python-3.14+-blue.svg)
-![GPL-3.0-only 라이선스](https://img.shields.io/badge/License-GPL--3.0-blue.svg)
+![GPL-3.0-or-later 라이선스](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)
 ![Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)
 ![PostgreSQL + PostGIS](https://img.shields.io/badge/database-PostgreSQL%20%2B%20PostGIS-336791.svg)
 
@@ -204,4 +204,4 @@ Playwright e2e와 실제 브라우저 검증은 n150 Linux 환경에서 먼저 �
 
 ## 법적 고지
 
-GPL-3.0-only 라이선스는 저장소에 포함된 소스 코드와 문서에 적용됩니다. 자세한 조건은 [`LICENSE`](LICENSE)를 확인하십시오. 도로명주소 전자지도, juso, epost, vworld 등 외부 원천 데이터와 API 응답은 각 제공 기관의 이용약관, 저작권, 재배포 조건을 따릅니다. 본 패키지는 주소 정규화와 지오코딩을 돕는 기술 도구이며, 토지·건축물·행정구역 경계의 법적 효력이나 공적 증명을 보장하지 않습니다.
+GPL-3.0-or-later 라이선스는 저장소에 포함된 소스 코드와 문서에 적용됩니다. 자세한 조건은 [`LICENSE`](LICENSE)를 확인하십시오. 도로명주소 전자지도, juso, epost, vworld 등 외부 원천 데이터와 API 응답은 각 제공 기관의 이용약관, 저작권, 재배포 조건을 따릅니다. 본 패키지는 주소 정규화와 지오코딩을 돕는 기술 도구이며, 토지·건축물·행정구역 경계의 법적 효력이나 공적 증명을 보장하지 않습니다.

@@ -7,13 +7,13 @@ name = "kortravelgeo-dagster"
 version = "0.1.0"
 description = "Dagster code location for kor-travel-geo backup/restore and ETL orchestration."
 requires-python = ">=3.14"
-license = { text = "GPL-3.0-only" }
+license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "digitie" }]
 keywords = ["kor-travel-geo", "dagster", "etl", "postgis", "geocoding"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+  "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.14",
   "Typing :: Typed",

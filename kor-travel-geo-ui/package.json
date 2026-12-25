@@ -2,6 +2,7 @@
   "name": "kor-travel-geo-ui",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "packageManager": "npm@12.2.3",
   "engines": {
     "node": "26.15.1",

@@ -1,3 +1,7 @@
+## 2026-12-25 — 라이선스 표기
+
+라이선스를 `GPL-3.0-or-later`로 적는다. `LICENSE` 본문은 그대로다.
+
 ## 2026-12-25 — 운영 경로와 API 문서
 
 `/health`, `/readyz`, `/version`을 더했다. `/v1/healthz`와 `/v1/readyz`는 그대로 쓸 수 있다. API 문서(OpenAPI)에 경로마다 필요한 인증을 적었다. 새 이미지보다 `.env.prod.example`에 더한 값을 먼저 넣는다.

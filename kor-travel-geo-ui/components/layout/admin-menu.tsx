@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 // 관리자 메뉴의 단일 정본. 레일·서랍(AppShell)과 홈 화면의 바로가기가 함께 쓴다.
 

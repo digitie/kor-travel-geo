@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import { createOpsReaders } from "@kor-travel/ui/ops";
 import { opsGet } from "@/lib/ops/api";
