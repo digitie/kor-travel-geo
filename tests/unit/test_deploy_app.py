@@ -54,10 +54,21 @@ def test_buildx_commands_include_push_platforms_and_tags() -> None:
     assert api_command[4] == "linux/amd64,linux/arm64"
     assert "-f" in api_command
     assert "docker/api.Dockerfile" in api_command
-    assert any(value.startswith("GIT_COMMIT=") for value in api_command)
     assert "ghcr.io/digitie/kor-travel-geo-api:abc123" in api_command
     assert "ghcr.io/digitie/kor-travel-geo-api:latest" in api_command
     assert "--push" in api_command
+
+
+@pytest.mark.parametrize(("changes", "expected"), [("", "a" * 40), (" M src/x.py", "")])
+def test_api_image_gets_the_commit_only_from_a_clean_tree(
+    monkeypatch: pytest.MonkeyPatch, changes: str, expected: str
+) -> None:
+    monkeypatch.setattr(
+        "scripts.deploy_app._git", lambda *args: changes if args[0] == "status" else "a" * 40
+    )
+    args = build_parser().parse_args(["plan", "--tag", "abc123"])
+    api_command = buildx_commands(build_plan(args).options)[0].command
+    assert api_command[api_command.index("--build-arg") + 1] == f"GIT_COMMIT={expected}"
 
 
 def test_remote_script_uses_env_file_without_expanding_secret_values() -> None:

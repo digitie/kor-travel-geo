@@ -220,7 +220,7 @@ def buildx_commands(options: DeployOptions) -> tuple[CommandPlan, ...]:
                 else None,
                 platforms=options.platforms,
                 push=options.push,
-                build_args=(f"GIT_COMMIT={_git_sha() or ''}",),
+                build_args=(f"GIT_COMMIT={_clean_commit() or ''}",),
             ),
         ),
         CommandPlan(
@@ -442,10 +442,19 @@ def _default_platform_for_label(label: str) -> str:
     return "linux/amd64"
 
 
+def _clean_commit() -> str | None:
+    """커밋하지 않은 변경이 있으면 이미지의 내용이 HEAD와 다르므로 커밋을 적지 않는다."""
+    return _git_sha() if _git("status", "--porcelain") == "" else None
+
+
 def _git_sha(*options: str) -> str | None:
+    return _git("rev-parse", *options, "HEAD") or None
+
+
+def _git(*args: str) -> str | None:
     try:
         result = subprocess.run(
-            ("git", "rev-parse", *options, "HEAD"),
+            ("git", *args),
             capture_output=True,
             check=False,
             text=True,
@@ -455,7 +464,7 @@ def _git_sha(*options: str) -> str | None:
         return None
     if result.returncode != 0:
         return None
-    return result.stdout.strip() or None
+    return result.stdout.strip()
 
 
 def _plan_to_dict(plan: DeploymentPlan) -> dict[str, object]:

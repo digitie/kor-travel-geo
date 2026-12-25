@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from kortravelgeo.api.app import create_app
 from kortravelgeo.version import __version__
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 TOKEN = "metrics-" + "x" * 32
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -27,7 +30,11 @@ def _client() -> TestClient:
     return TestClient(create_app(), raise_server_exceptions=False)
 
 
-def test_operational_routes_and_their_aliases_answer_alike() -> None:
+def test_operational_routes_and_their_aliases_answer_alike(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 커밋을 적은 이미지 안에서 돌려도 같은 답이 나오게 한다.
+    monkeypatch.setattr("kortravelgeo.version._COMMIT_FILE", tmp_path / "none")
     client = _client()
 
     assert client.get("/health").json() == client.get("/v1/healthz").json() == {"status": "ok"}
