@@ -572,6 +572,7 @@ function UploadCategoryStep({ controller }: { controller: UploadWizardController
           session: null,
           preview: null,
           file: null,
+          progress: null,
           error: null
         })
       }
@@ -589,7 +590,7 @@ function UploadMonthStep({ controller }: { controller: UploadWizardController })
         <YyyymmField
           id="upload-wizard-yyyymm"
           onChange={(value) =>
-            dispatch({ userYyyymm: value, session: null, preview: null, file: null, error: null })
+            dispatch({ userYyyymm: value, session: null, preview: null, file: null, progress: null, error: null })
           }
           value={userYyyymm}
           help={
