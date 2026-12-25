@@ -22,6 +22,7 @@ import {
   AlertDialogTitle
 } from "@/components/ui/alert-dialog";
 import { AdminButton } from "@kor-travel/ui/admin-feedback";
+import { pendingProps, useSingleRun } from "@kor-travel/ui/pending";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -230,6 +231,11 @@ export function ReconcileTab() {
     }
   });
 
+  // 되돌릴 수 없는 일이라 화면이 다시 그려지기 전에 온 두 번째 누르기도 막는다. 실패는 onError가 알린다.
+  const [hardDelete, hardDeleting] = useSingleRun((body: SourceBulkHardDeleteRequest) =>
+    bulkHardDelete.mutateAsync(body).catch(() => undefined)
+  );
+
   const toggleKey = useCallback((objectKey: string): void => {
     dispatchView({ type: "toggle-key", objectKey });
   }, []);
@@ -273,7 +279,7 @@ export function ReconcileTab() {
       />
 
       <ReconcileItemsPanel
-        bulkPending={bulkHardDelete.isPending}
+        bulkPending={hardDeleting}
         cleanupTargets={cleanupTargets}
         items={items}
         onOpenHardDelete={openHardDelete}
@@ -309,9 +315,9 @@ export function ReconcileTab() {
       <BulkHardDeleteDialog
         objectKeys={selectedTargets.map((item) => item.object_key as string)}
         onClose={() => dispatchView({ type: "close-hard-delete" })}
-        onConfirm={(body) => bulkHardDelete.mutate(body)}
+        onConfirm={(body) => void hardDelete(body)}
         open={hardDeleteOpen}
-        pending={bulkHardDelete.isPending}
+        pending={hardDeleting}
       />
     </div>
   );
@@ -688,7 +694,7 @@ function BulkHardDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>취소</AlertDialogCancel>
           <AlertDialogAction
-            disabled={!confirmationOk || !manifestAck || objectKeys.length === 0 || pending}
+            disabled={!confirmationOk || !manifestAck || objectKeys.length === 0}
             onClick={() =>
               onConfirm({
                 object_keys: objectKeys,
@@ -698,6 +704,7 @@ function BulkHardDeleteDialog({
               })
             }
             variant="destructive"
+            {...pendingProps(pending)}
           >
             <Trash2 aria-hidden="true" />
             영구 삭제 실행

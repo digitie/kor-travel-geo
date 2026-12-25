@@ -68,7 +68,7 @@ function hotSwapReducer(state: HotSwapState, patch: Partial<HotSwapState>): HotS
 export function HotSwapTab({
   lifecycle
 }: {
-  /** T-312: 공용 DB instance처럼 ALTER DATABASE RENAME을 못 하면 plan/실행/rollback을 막는다. */
+  /** T-312: 공용 DB instance처럼 ALTER DATABASE RENAME을 못 하면 계획·실행·되돌리기를 막는다. */
   lifecycle?: DbLifecycleCapabilities | null;
 }) {
   const [state, dispatchState] = useReducer(hotSwapReducer, INITIAL_HOTSWAP_STATE);
@@ -132,7 +132,7 @@ export function HotSwapTab({
   }, []);
 
   const buildPlan = () =>
-    run("plan 생성", async () => {
+    run("계획 만들기", async () => {
       const next = await postJson<RestoreHotSwapPlan>("/restores/hot-swap-plan", {
         restore_database: restoreDatabase,
         previous_alias: previousAlias || undefined
@@ -141,7 +141,7 @@ export function HotSwapTab({
     });
 
   const openWindow = () =>
-    run("maintenance window 열기", async () => {
+    run("유지보수 윈도우 열기", async () => {
       if (!plan) return;
       const win = await postJson<MaintenanceWindow>("/ops/maintenance-windows", {
         kind: "restore",
@@ -166,7 +166,7 @@ export function HotSwapTab({
     });
 
   const verifySource = () =>
-    run("source 재검증", async () => {
+    run("원천 재검증", async () => {
       const next = await postJson<RestoreSourceVerificationResult>(
         "/restores/hot-swap-source-verify",
         {}
@@ -175,7 +175,7 @@ export function HotSwapTab({
     });
 
   const rollback = () =>
-    run("rollback 실행", async () => {
+    run("되돌리기 실행", async () => {
       if (!plan) return;
       const next = await postJson<RestoreHotSwapRollbackResult>("/restores/hot-swap-rollback", {
         previous_alias: plan.previous_alias,
@@ -184,9 +184,9 @@ export function HotSwapTab({
       });
       dispatchState({ rollbackResult: next });
       if (next.rolled_back) {
-        toast.success("rollback 완료");
+        toast.success("되돌리기 완료");
       } else {
-        toast.error("rollback 실패");
+        toast.error("되돌리기 실패");
       }
     });
 
@@ -255,10 +255,10 @@ function HotSwapPlanPanel(props: HotSwapLayoutProps) {
       title="1 · DB 교체 계획"
       description={
         <>
-          운영 serving DB를 즉시 교체하는 위험 작업입니다.
+          지금 서비스하는 DB를 바로 교체하는 위험한 작업입니다.
           <HelpTip label="DB 교체 도움말">
-            DB 교체(hot-swap)는 <code>ALTER DATABASE RENAME</code>으로 운영 serving DB를 교체합니다. plan →
-            maintenance window → typed confirmation 순서로만 실행됩니다.
+            <code>ALTER DATABASE RENAME</code>으로 지금 서비스하는 DB의 이름을 바꿔 교체합니다. 계획 만들기,
+            유지보수 윈도우 열기, 확인 문구 입력을 차례로 마쳐야 실행할 수 있습니다.
           </HelpTip>
         </>
       }
@@ -310,11 +310,11 @@ function HotSwapPlanPanel(props: HotSwapLayoutProps) {
         <div className="button-row">
           <AdminButton
             disabled={blocked || !restoreDatabase || busy !== null}
-            loading={busy === "plan 생성"}
+            loading={busy === "계획 만들기"}
             onClick={onBuildPlan}
             type="button"
           >
-            plan 생성
+            계획 만들기
           </AdminButton>
         </div>
       </div>
@@ -356,14 +356,14 @@ function HotSwapMaintenancePanel(props: HotSwapLayoutProps) {
   const { blocked, onOpenWindow, onStateChange } = props;
   const { reason, plan, windowOpened, busy } = props.state;
   return (
-    <Panel title="2 · Maintenance window">
+    <Panel title="2 · 유지보수 윈도우">
       {plan ? (
         <div className="form-grid">
           <Field>
             <span className="flex items-center gap-1">
               <FieldLabel htmlFor="hs-reason">사유</FieldLabel>
               <HelpTip label="사유 도움말">
-                API 필드 <code>reason</code> — maintenance window 감사 기록에 남습니다.
+                API 필드 <code>reason</code> — 유지보수 윈도우의 감사 기록에 남습니다.
               </HelpTip>
             </span>
             <Input
@@ -374,24 +374,29 @@ function HotSwapMaintenancePanel(props: HotSwapLayoutProps) {
           </Field>
           <AdminButton
             disabled={blocked || !plan.can_execute || busy !== null}
-            loading={busy === "maintenance window 열기"}
+            loading={busy === "유지보수 윈도우 열기"}
             onClick={onOpenWindow}
             type="button"
           >
-            maintenance window 열기 (kind=restore)
+            유지보수 윈도우 열기
           </AdminButton>
           {windowOpened ? (
             <p className="wizard-hint">
-              <CheckCircle2 size={14} /> window {windowOpened.maintenance_window_id} ·{" "}
+              <CheckCircle2 size={14} /> 윈도우 {windowOpened.maintenance_window_id} ·{" "}
               <StatusBadge value={windowOpened.state} />
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="wizard-hint">먼저 plan을 생성하세요.</p>
+        <p className="wizard-hint">먼저 계획을 만드세요.</p>
       )}
     </Panel>
   );
+}
+
+function smokeLabel(ok: boolean | null | undefined): string {
+  if (ok == null) return "하지 않음";
+  return ok ? "정상" : "실패";
 }
 
 function HotSwapExecutePanel(props: HotSwapLayoutProps) {
@@ -418,26 +423,26 @@ function HotSwapExecutePanel(props: HotSwapLayoutProps) {
             <AlertTriangle aria-hidden="true" size={15} /> DB 교체 실행
           </AdminButton>
           {!windowOpened ? (
-            <small className="wizard-hint">active maintenance window가 필요합니다.</small>
+            <small className="wizard-hint">먼저 유지보수 윈도우를 여세요.</small>
           ) : null}
           {result ? (
             <div className="wizard-done">
               <p>
                 {result.swapped ? (
-                  <StatusBadge tone="ok" value="swap 완료" />
+                  <StatusBadge tone="ok" value="교체 완료" />
                 ) : result.rolled_back ? (
-                  <StatusBadge tone="warn" value="자동 rollback" />
+                  <StatusBadge tone="warn" value="자동으로 되돌림" />
                 ) : (
                   <StatusBadge tone="error" value="실패" />
                 )}{" "}
-                smoke: {String(result.smoke_ok)}
+                교체 뒤 동작 확인: {smokeLabel(result.smoke_ok)}
               </p>
               <JsonDetails value={result} />
             </div>
           ) : null}
         </div>
       ) : (
-        <p className="wizard-hint">먼저 plan과 maintenance window를 준비하세요.</p>
+        <p className="wizard-hint">먼저 계획을 만들고 유지보수 윈도우를 여세요.</p>
       )}
     </Panel>
   );
@@ -447,16 +452,16 @@ function HotSwapRecoveryPanel(props: HotSwapLayoutProps) {
   const { onRollback, onStateChange, onVerifySource, rollbackReady } = props;
   const { plan, rollbackConfirmation, sourceVerify, rollbackResult, busy } = props.state;
   return (
-    <Panel title="4 · source 재검증 / rollback">
+    <Panel title="4 · 원천 재검증과 되돌리기">
       <div className="form-grid">
         <AdminButton
           disabled={busy !== null}
-          loading={busy === "source 재검증"}
+          loading={busy === "원천 재검증"}
           onClick={onVerifySource}
           type="button"
           variant="outline"
         >
-          source 재검증
+          원천 재검증
         </AdminButton>
         {sourceVerify ? (
           <p className="wizard-hint">
@@ -465,26 +470,26 @@ function HotSwapRecoveryPanel(props: HotSwapLayoutProps) {
             ) : (
               <StatusBadge tone="ok" value="검증됨" />
             )}{" "}
-            mismatch {sourceVerify.mismatch_count}
+            불일치 {sourceVerify.mismatch_count}건
           </p>
         ) : null}
         {plan ? (
           <>
             <TypedConfirmField
-              heading="rollback 확인"
-              label="rollback 확인 문구"
+              heading="되돌리기 확인"
+              label="되돌리기 확인 문구"
               onChange={(value) => onStateChange({ rollbackConfirmation: value })}
               phrase={plan.rollback_confirmation}
               value={rollbackConfirmation}
             />
             <AdminButton
               disabled={!rollbackReady || busy !== null}
-              loading={busy === "rollback 실행"}
+              loading={busy === "되돌리기 실행"}
               onClick={onRollback}
               type="button"
               variant="outline"
             >
-              <RotateCcw aria-hidden="true" size={15} /> rollback 실행
+              <RotateCcw aria-hidden="true" size={15} /> 되돌리기 실행
             </AdminButton>
             {rollbackResult ? <JsonDetails value={rollbackResult} /> : null}
           </>
