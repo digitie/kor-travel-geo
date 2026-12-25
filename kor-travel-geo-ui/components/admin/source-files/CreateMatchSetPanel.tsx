@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -56,7 +57,7 @@ export function CreateMatchSetPanel({ onCreated }: { onCreated: (detail: SourceM
   return (
     <Panel title="매칭 세트 생성" actions={<Button aria-expanded={open} onClick={() => setOpen(!open)} type="button">새 매칭 세트 만들기</Button>}>
       {open ? (
-        <form onSubmit={(event) => { event.preventDefault(); create.mutate(); }} className="source-stack">
+        <form onSubmit={(event) => { event.preventDefault(); if (!create.isPending) create.mutate(); }} className="source-stack">
           <p>등록한 원천 그룹을 카테고리마다 선택합니다. 생성한 초안은 검증한 뒤 DB 재구축에 사용합니다.</p>
           <Field><FieldLabel htmlFor={`${id}-name`}>매칭 세트 이름</FieldLabel><Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} disabled={create.isPending} /></Field>
           <Field><FieldLabel htmlFor={`${id}-profile`}>구성 프로파일</FieldLabel><select aria-label="구성 프로파일" id={`${id}-profile`} value={profile} disabled={create.isPending} onChange={(event) => setProfile(event.target.value as CreateRequest["profile"])}>
@@ -69,7 +70,7 @@ export function CreateMatchSetPanel({ onCreated }: { onCreated: (detail: SourceM
           </div>
           {months.length > 1 ? <label><input type="checkbox" checked={mixedAcknowledged} disabled={create.isPending} onChange={(event) => setMixedAcknowledged(event.target.checked)} />자료별 기준월이 다른 구성을 확인했습니다 ({months.join(", ")})</label> : null}
           {error ? <p role="alert">{getErrorMessage(error)}</p> : null}
-          <Button type="submit" disabled={!name.trim() || !chosen.length || missing || !catalog.data || !!catalog.error || !!sessions.error || (months.length > 1 && !mixedAcknowledged) || create.isPending}>초안 생성</Button>
+          <AdminButton type="submit" loading={create.isPending} disabled={!name.trim() || !chosen.length || missing || !catalog.data || !!catalog.error || !!sessions.error || (months.length > 1 && !mixedAcknowledged)}>초안 생성</AdminButton>
         </form>
       ) : <p>원천 그룹을 선택해 새 매칭 세트를 만들 수 있습니다.</p>}
     </Panel>

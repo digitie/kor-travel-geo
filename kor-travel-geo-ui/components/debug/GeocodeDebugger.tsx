@@ -1,6 +1,7 @@
 "use client";
 
 import { LocateFixed } from "lucide-react";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { FormEvent, useEffect, useReducer, useRef } from "react";
 import { LazyCoordinateMap as CoordinateMap } from "@/components/vworld/LazyCoordinateMap";
@@ -171,10 +172,10 @@ export function GeocodeDebugger() {
               />
               <span>include_geometry</span>
             </label>
-            <Button disabled={loading} size="lg" type="submit">
+            <AdminButton loading={loading} size="lg" type="submit">
               <LocateFixed aria-hidden="true" />
               실행
-            </Button>
+            </AdminButton>
             {loading ? <Button onClick={cancel} size="lg" type="button" variant="outline">취소</Button> : null}
           </form>
         </Panel>

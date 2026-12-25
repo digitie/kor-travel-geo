@@ -17,7 +17,7 @@ export function ConfirmActionDialog({
   trigger,
   title,
   description,
-  confirmLabel = "실행",
+  confirmLabel,
   cancelLabel = "취소",
   destructive = true,
   confirmDisabled = false,
@@ -27,9 +27,11 @@ export function ConfirmActionDialog({
 }: {
   /** 트리거 버튼 (asChild로 감싼다). */
   trigger: React.ReactNode;
+  /** "…할까요?"처럼 묻는 제목. */
   title: string;
   description?: React.ReactNode;
-  confirmLabel?: string;
+  /** 무엇을 하는지 적은 동사. 기본값을 두지 않는다. */
+  confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
   confirmDisabled?: boolean;

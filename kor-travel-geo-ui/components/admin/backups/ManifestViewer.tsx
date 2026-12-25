@@ -72,14 +72,14 @@ export function ManifestViewer({
 
         {inventory ? (
           <section className="manifest-section">
-            <strong>source_inventory_verification</strong>
+            <strong>원천 목록 확인</strong>
             <JsonBlock value={inventory} />
           </section>
         ) : null}
 
         {sourceMatchSet ? (
           <section className="manifest-section">
-            <strong>source_match_set</strong>
+            <strong>원천 매칭 세트</strong>
             <JsonBlock value={sourceMatchSet} />
           </section>
         ) : null}
@@ -106,16 +106,16 @@ function ManifestMetadata({ artifact }: { artifact: BackupArtifact }) {
     <KeyValueGrid
       items={[
         {
-          label: "retention",
+          label: "보존 등급",
           value: artifact.retention_class ?? "default",
           help: (
             <>
               API 필드 <code>retention_class</code> — 백업본 보존 정책 분류.
             </>
           ),
-          helpLabel: "retention 도움말"
+          helpLabel: "보존 등급 도움말"
         },
-        { label: "expires", value: formatDate(artifact.expires_at) },
+        { label: "만료 시각", value: formatDate(artifact.expires_at) },
         {
           label: "source 인벤토리",
           value: <StatusBadge tone={inv.tone} value={inv.label} />,

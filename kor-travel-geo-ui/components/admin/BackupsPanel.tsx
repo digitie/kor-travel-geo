@@ -1,7 +1,7 @@
 "use client";
 
 import { Archive, AlertTriangle, ChevronDown, Download, FileText, Trash2, XCircle } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HotSwapTab } from "@/components/admin/backups/HotSwapTab";
 import { JobProgress } from "@/components/admin/backups/JobProgress";
 import { nestedRecord } from "@/components/admin/backups/manifest-utils";
@@ -23,6 +23,7 @@ import {
 import type { BackupHistoryRow } from "@kor-travel/ui/backup-restore-model";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -59,6 +60,7 @@ import { selectLiveStreamIds } from "@/lib/live-stream-budget";
 import { httpUrlSchema } from "@/lib/schemas";
 import { shortHash } from "@/lib/source-files";
 import { toast } from "@/lib/toast";
+import { kindLabel, statusLabel } from "@/lib/status-labels";
 
 const profiles = ["serving-ready", "lean-serving", "forensic"] as const;
 
@@ -111,7 +113,7 @@ const BACKUPS_TABS: { id: BackupsTabId; label: string; adminOnly?: boolean }[] =
   { id: "overview", label: "개요" },
   { id: "backup", label: "백업" },
   { id: "restore", label: "복원", adminOnly: true },
-  { id: "hotswap", label: "Hot-swap", adminOnly: true },
+  { id: "hotswap", label: "DB 교체", adminOnly: true },
   { id: "jobs", label: "작업" }
 ];
 const BACKUP_WORKFLOW_STEPS: BackupWorkflowStep[] = [
@@ -132,8 +134,8 @@ const BACKUP_WORKFLOW_STEPS: BackupWorkflowStep[] = [
     needsDbLifecycle: true
   },
   {
-    title: "4. 복원 / Hot-swap",
-    hint: "[복원] 탭에서 새 DB로 복원하고, 운영 교체는 [Hot-swap] 탭에서 진행합니다.",
+    title: "4. 복원 / DB 교체",
+    hint: "[복원] 탭에서 새 DB로 복원하고, 운영 교체는 [DB 교체] 탭에서 진행합니다.",
     tab: "restore",
     needsDbLifecycle: true
   }
@@ -159,6 +161,7 @@ export function BackupsPanel({ initialTab = "overview" }: { initialTab?: Backups
     recordResult,
     submitBackup,
     cancelJob,
+    submitting,
     updateBackupForm
   } = controller;
 
@@ -197,6 +200,7 @@ export function BackupsPanel({ initialTab = "overview" }: { initialTab?: Backups
             onChange={updateBackupForm}
             onRefresh={loadAll}
             onSubmit={submitBackup}
+            submitting={submitting}
           />
           <BackupArtifactsPanel artifacts={artifacts} onDeleteArtifact={deleteArtifact} />
         </div>
@@ -341,12 +345,19 @@ function useBackupsPanelController() {
     setPanelState((current) => ({ ...current, lastResult: value }));
   }, []);
 
+  // 상태가 다시 그려지기 전에 온 두 번째 제출도 막는다.
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+
   async function submitBackup(event: FormEvent) {
     event.preventDefault();
     if (backupForm.jobs == null || backupForm.compressionLevel == null) return;
     if (backupForm.callbackUrl && !httpUrlSchema.safeParse(backupForm.callbackUrl).success) {
       return;
     }
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const result = await postJson<LoadJobStatus>("/admin/backups", {
         callback_url: backupForm.callbackUrl || undefined,
@@ -362,6 +373,9 @@ function useBackupsPanelController() {
       const message = getErrorMessage(error);
       setPanelState((current) => ({ ...current, lastResult: { error: message } }));
       toast.error("백업 시작 실패", message);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -382,7 +396,6 @@ function useBackupsPanelController() {
     try {
       const result = await postJson<BackupArtifact>(`/admin/backups/${artifactId}/delete`, {});
       setPanelState((current) => ({ ...current, lastResult: result }));
-      toast.success("백업본을 삭제했습니다");
       await loadAll();
     } catch (error) {
       const message = getErrorMessage(error);
@@ -457,6 +470,7 @@ function useBackupsPanelController() {
     loadAll,
     recordResult,
     submitBackup,
+    submitting,
     updateBackupForm
   };
 }
@@ -467,7 +481,8 @@ function BackupFormPanel({
   form,
   onChange,
   onRefresh,
-  onSubmit
+  onSubmit,
+  submitting
 }: {
   allowedDirs: string[];
   allowedDirsError: boolean;
@@ -475,13 +490,14 @@ function BackupFormPanel({
   onChange: (patch: Partial<BackupFormState>) => void;
   onRefresh: () => void;
   onSubmit: (event: FormEvent) => void;
+  submitting: boolean;
 }) {
   const callbackInvalid =
     form.callbackUrl.length > 0 && !httpUrlSchema.safeParse(form.callbackUrl).success;
   const formValid = form.jobs != null && form.compressionLevel != null && !callbackInvalid;
 
   return (
-    <Panel actions={<RefreshButton onClick={onRefresh} />} title="DB Backup">
+    <Panel actions={<RefreshButton onClick={onRefresh} />} title="DB 백업">
       <form className="form-grid" noValidate onSubmit={onSubmit}>
         <Field>
           <span className="flex items-center gap-1">
@@ -590,10 +606,10 @@ function BackupFormPanel({
             <FieldError>http:// 또는 https:// URL 형식이어야 합니다</FieldError>
           ) : null}
         </Field>
-        <Button disabled={!formValid} type="submit">
+        <AdminButton disabled={!formValid} loading={submitting} type="submit">
           <Archive aria-hidden="true" size={16} />
           백업 시작
-        </Button>
+        </AdminButton>
       </form>
     </Panel>
   );
@@ -622,48 +638,48 @@ function BackupJobsPanel({
   const columns: VirtualColumn<LoadJobStatus>[] = [
     {
       key: "job",
-      header: "job",
+      header: "작업",
       sortValue: (job) => job.job_id,
       cell: (job) => job.job_id
     },
     {
       key: "kind",
-      header: "kind",
+      header: "종류",
       sortValue: (job) => job.kind,
-      cell: (job) => job.kind
+      cell: (job) => <span title={job.kind}>{kindLabel(job.kind)}</span>
     },
     {
       key: "state",
-      header: "state",
+      header: "상태",
       sortValue: (job) => job.state,
       cell: (job) => <StatusBadge value={job.state} />
     },
     {
       key: "progress",
-      header: "progress",
+      header: "진행률",
       align: "right",
       sortValue: (job) => job.progress,
       cell: (job) => `${Math.round(job.progress * 100)}%`
     },
     {
       key: "stage",
-      header: "stage",
+      header: "단계",
       cell: (job) => stagePhase(job.current_stage)
     },
     {
       key: "action",
-      header: "action",
+      header: "동작",
       cell: (job) =>
         !terminalJobState(job.state) ? (
           <ConfirmActionDialog
             confirmLabel="작업 취소"
             description={
               <>
-                진행 중인 <code>{job.kind}</code> 작업을 취소합니다.
+                진행 중인 {kindLabel(job.kind)} 작업을 멈춥니다. 필요하면 작업을 새로 시작해야 합니다.
               </>
             }
             onConfirm={() => onCancelJob(job.job_id)}
-            title="작업 취소"
+            title="작업을 취소할까요?"
             trigger={
               <Button
                 aria-label="취소"
@@ -680,7 +696,7 @@ function BackupJobsPanel({
     }
   ];
   return (
-    <Panel title="Backup / Restore Jobs">
+    <Panel title="백업·복원 작업">
       {activeJobs.length > 0 ? (
         <div className="job-progress-list">
           {activeJobs
@@ -714,23 +730,23 @@ type GeoBackupRow = BackupHistoryRow & { raw: BackupArtifact };
 /** 표시 순서(consumers.md §13 Geo 행). 동작 열은 `renderActions`가 늘 마지막에 둔다. */
 const BACKUP_COLUMNS = ["name", "state", "token", "profile", "size", "retention", "expires_at", "inventory"] as const;
 const BACKUP_HEADER_LABELS: BackupHeaderLabels = {
-  name: "file",
-  state: "state",
-  profile: "profile",
-  size: "size",
-  retention: "retention",
-  expires_at: "expires",
-  actions: "action"
+  name: "파일",
+  state: "상태",
+  profile: "구성",
+  size: "크기",
+  retention: "보관",
+  expires_at: "만료",
+  actions: "동작"
 };
-// 지금처럼 상태·보존 등급 값을 영어 그대로 보인다(tone은 StatusBadge severityClass와 같다 — failed만 error).
+// tone은 StatusBadge severityClass와 같다 — failed만 error.
 const BACKUP_STATE_LABELS_GEO: Readonly<Record<OpsArtifact["state"], BackupStateLabel>> = {
-  creating: { label: "creating", tone: "ok" },
-  available: { label: "available", tone: "ok" },
-  failed: { label: "failed", tone: "error" },
-  deleted: { label: "deleted", tone: "ok" },
-  expired: { label: "expired", tone: "ok" }
+  creating: { label: statusLabel("creating"), tone: "ok" },
+  available: { label: statusLabel("available"), tone: "ok" },
+  failed: { label: statusLabel("failed"), tone: "error" },
+  deleted: { label: statusLabel("deleted"), tone: "ok" },
+  expired: { label: statusLabel("expired"), tone: "ok" }
 };
-const BACKUP_RETENTION_LABELS_GEO = { default: "default", scheduled: "scheduled", pinned: "pinned" };
+const BACKUP_RETENTION_LABELS_GEO = { default: "기본", scheduled: "정기", pinned: "고정" };
 const BACKUP_EXTRA_COLUMNS: readonly BackupExtraColumn<GeoBackupRow>[] = [
   {
     id: "token",
@@ -782,7 +798,7 @@ function BackupArtifactsPanel({
     return needle ? rows.filter((row) => (row.display_name || row.backup_id).toLowerCase().includes(needle)) : rows;
   }, [rows, query]);
   return (
-    <Panel title="Backup Artifacts">
+    <Panel title="백업본">
       <div className="vtable-toolbar">
         <Input
           aria-label="목록 검색"
@@ -864,7 +880,7 @@ function BackupArtifactActions({
             </>
           }
           onConfirm={() => onDeleteArtifact(a.artifact_id)}
-          title="백업본 삭제"
+          title="백업본을 삭제할까요?"
           trigger={
             <Button aria-label="삭제" size="icon-sm" title="삭제" type="button" variant="outline">
               <Trash2 aria-hidden="true" size={16} />

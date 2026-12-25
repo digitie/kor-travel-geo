@@ -16,7 +16,7 @@ afterEach(cleanup);
 it("실제 ops 표는 지문 열과 이전 릴리스 데이터 동일 배지를 표시한다", async () => {
   rows([active, old]);renderAs("admin", <OpsPanel />);
   const table = await screen.findByRole("table", { name: "서빙 릴리스 목록" });
-  await within(table).findByText("데이터 동일");expect(within(table).getByText("data_token")).toBeTruthy();
+  await within(table).findByText("데이터 동일");expect(within(table).getByText("데이터 지문")).toBeTruthy();
 });
 it("실제 이전 활성화 두 건의 지문 누락을 경고하고 도움말을 제공한다", async () => {
   rows([{ ...active, data_token: null, notes: "data_fingerprint_failed: timeout" }, { ...old, data_token: null }]);

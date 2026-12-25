@@ -113,7 +113,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(screen.queryByRole("button", { name: "운영 연동 키 폐기" })).toBeNull();
     expect(screen.getAllByText(/필요한 권한: 관리자/).length).toBeGreaterThan(0);
     const storage = document.querySelector<HTMLElement>('[data-section="storage"]')!;
-    expect(await within(storage).findByLabelText("Bucket")).toBeDisabled();
+    expect(await within(storage).findByLabelText("버킷")).toBeDisabled();
     expect(within(storage).getByRole("checkbox")).toBeDisabled();
     expect(within(storage).queryByRole("button", { name: "저장" })).toBeNull();
     expect(within(storage).getByRole("button", { name: "연결 테스트" })).toBeEnabled();
@@ -168,7 +168,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
       _body: body
     }));
     renderAs("admin", <SettingsPanel />);
-    const access = await screen.findByLabelText("Access key");
+    const access = await screen.findByLabelText("접근 키");
     expect(access).toHaveValue("");
     expect(access).toHaveAccessibleDescription(/설정됨/);
     const groups = [...document.querySelectorAll("[data-section]")];
@@ -177,7 +177,7 @@ describe("설정 — 공용 설정 구역 어댑터", () => {
     expect(groups[2].querySelector('[data-slot="external-keys"]')).not.toBeNull();
     const section = access.closest<HTMLElement>('[data-slot="settings-section"]')!;
     expect(within(section).getByText("····wxyz")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Secret key"), { target: { value: "  new-secret-value  " } });
+    fireEvent.change(screen.getByLabelText("비밀 키"), { target: { value: "  new-secret-value  " } });
     fireEvent.click(within(section).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(api.patchJson).toHaveBeenCalledTimes(1));
     const [, patch] = api.patchJson.mock.calls[0] as [string, Record<string, unknown>];

@@ -34,8 +34,8 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
     const groupsPanel = page.locator(".panel", { hasText: "원천 파일 그룹" });
     await expect(groupsPanel.getByText("등록된 원천 파일 그룹이 없습니다.")).toHaveCount(0);
     // 성공(available)·실패(failed_structure) 상태 배지가 각각 보인다.
-    await expect(groupsPanel.locator("span.status", { hasText: "available" })).toBeVisible();
-    await expect(groupsPanel.locator("span.status", { hasText: "failed_structure" })).toBeVisible();
+    await expect(groupsPanel.locator("span.status", { hasText: "사용 가능" })).toBeVisible();
+    await expect(groupsPanel.locator("span.status", { hasText: "구조 확인 실패" })).toBeVisible();
   });
 
   test("재검증: warning 결과와 사유가 최근 결과에 표시된다", async ({ page }) => {
@@ -62,7 +62,7 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
     // 아이콘 버튼 → 확인 다이얼로그 → 실행 (파괴적/부하 액션 공통 확인 단계).
     await page.getByRole("button", { name: "재검증", exact: true }).click();
     await page
-      .getByRole("alertdialog", { name: "원천 그룹 재검증" })
+      .getByRole("alertdialog", { name: "원천 그룹을 재검증할까요?" })
       .getByRole("button", { name: "재검증 실행" })
       .click();
 
@@ -94,7 +94,7 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
 
     await page.getByRole("button", { name: "재검증", exact: true }).click();
     await page
-      .getByRole("alertdialog", { name: "원천 그룹 재검증" })
+      .getByRole("alertdialog", { name: "원천 그룹을 재검증할까요?" })
       .getByRole("button", { name: "재검증 실행" })
       .click();
 

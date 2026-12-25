@@ -60,7 +60,7 @@ describe("BackupsPanel tab shell (T-248)", () => {
     const tablist = await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
     expect(tablist).toBeTruthy();
     expect(tablist).toHaveClass("case-tab-list");
-    for (const label of ["개요", "백업", "복원", "Hot-swap", "작업"]) {
+    for (const label of ["개요", "백업", "복원", "DB 교체", "작업"]) {
       expect(screen.getByRole("tab", { name: label })).toBeTruthy();
     }
     // overview is the default tab → the workflow guide is shown
@@ -86,8 +86,8 @@ describe("BackupsPanel tab shell (T-248)", () => {
     renderAs("admin", <BackupsPanel />);
     await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
     selectTab("백업");
-    expect(screen.getByText("DB Backup")).toBeTruthy();
-    expect(screen.getByText("Backup Artifacts")).toBeTruthy();
+    expect(screen.getByText("DB 백업")).toBeTruthy();
+    expect(screen.getByText("백업본")).toBeTruthy();
     // profile 설명이 폼 안에 노출된다 (backupProfileDescriptions)
     expect(screen.getByText(/복원 후 바로 운영 가능/)).toBeTruthy();
     // the artifacts list is the shared VirtualTable (rows are windowed, so assert the
@@ -104,8 +104,8 @@ describe("BackupsPanel tab shell (T-248)", () => {
   it("shows the hot-swap plan UI (T-250)", async () => {
     renderAs("admin", <BackupsPanel />);
     await screen.findByRole("tablist", { name: "백업/복원 관리 탭" });
-    selectTab("Hot-swap");
-    expect(screen.getByText("1 · Hot-swap plan")).toBeTruthy();
+    selectTab("DB 교체");
+    expect(screen.getByText("1 · DB 교체 계획")).toBeTruthy();
     expect(screen.getByRole("button", { name: "plan 생성" })).toBeTruthy();
     // capability unknown (endpoint returned a non-capabilities body) → nothing is blocked
     expect(screen.queryByText(/공용 DB instance에서는 지원하지 않음/)).toBeNull();
@@ -140,8 +140,8 @@ describe("BackupsPanel tab shell (T-248)", () => {
     selectTab("복원");
     expect(screen.getByText(/DB 복원: 공용 DB instance에서는 지원하지 않음/)).toBeTruthy();
 
-    selectTab("Hot-swap");
-    expect(screen.getByText(/Hot-swap: 공용 DB instance에서는 지원하지 않음/)).toBeTruthy();
+    selectTab("DB 교체");
+    expect(screen.getByText(/DB 교체: 공용 DB instance에서는 지원하지 않음/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("복원된 DB 이름"), {
       target: { value: "kor_travel_geo_restore" }
     });

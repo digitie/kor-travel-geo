@@ -120,7 +120,7 @@ test.describe("성능·검증 요약 /admin/ops (T-222)", () => {
     await expect(panel.locator(".perf-delta.ok").first()).toBeVisible();
 
     // C1~C17: 최신 정합성 severity 배지 + 상세 링크.
-    await expect(panel.getByText("WARN", { exact: true })).toBeVisible();
+    await expect(panel.getByText("주의", { exact: true })).toBeVisible();
     await expect(panel.getByRole("link", { name: /상세/ })).toHaveAttribute(
       "href",
       "/admin/consistency"

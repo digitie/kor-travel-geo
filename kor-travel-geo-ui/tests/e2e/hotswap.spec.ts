@@ -132,12 +132,12 @@ function panel(page: Page, name: RegExp): Locator {
 
 async function gotoHotSwap(page: Page) {
   await page.goto("/admin/backups");
-  await page.getByRole("tab", { name: "Hot-swap" }).click();
-  await expect(panel(page, /Hot-swap plan/)).toBeVisible();
+  await page.getByRole("tab", { name: "DB 교체" }).click();
+  await expect(panel(page, /DB 교체 계획/)).toBeVisible();
 }
 
 async function buildPlan(page: Page) {
-  const planPanel = panel(page, /Hot-swap plan/);
+  const planPanel = panel(page, /DB 교체 계획/);
   await planPanel.getByLabel("복원된 DB 이름", { exact: true }).fill("kor_travel_geo_restore");
   await planPanel.getByRole("button", { name: "plan 생성" }).click();
 }
@@ -148,7 +148,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await gotoHotSwap(page);
     await buildPlan(page);
 
-    const planPanel = panel(page, /Hot-swap plan/);
+    const planPanel = panel(page, /DB 교체 계획/);
     await expect(planPanel.getByText("가능", { exact: true })).toBeVisible();
     await expect(planPanel.getByText("kor_travel_geo_prev_20260616")).toBeVisible();
     await expect(
@@ -161,7 +161,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await gotoHotSwap(page);
     await buildPlan(page);
 
-    const planPanel = panel(page, /Hot-swap plan/);
+    const planPanel = panel(page, /DB 교체 계획/);
     await expect(planPanel.getByText("불가", { exact: true })).toBeVisible();
     await expect(
       planPanel.getByText("active serving release가 없어 lineage를 기록할 수 없습니다 — 먼저 복원을 완료하세요.", {
@@ -173,7 +173,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await expect(
       panel(page, /Maintenance window/).getByRole("button", { name: /maintenance window 열기/ })
     ).toBeDisabled();
-    await expect(panel(page, /위험/).getByRole("button", { name: /hot-swap 실행/ })).toBeDisabled();
+    await expect(panel(page, /위험/).getByRole("button", { name: /DB 교체 실행/ })).toBeDisabled();
   });
 
   test("실행: window + 정확한 typed confirmation 순서로만 hot-swap이 실행된다", async ({ page }) => {
@@ -182,21 +182,21 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await buildPlan(page);
 
     const execPanel = panel(page, /위험/);
-    const submit = execPanel.getByRole("button", { name: /hot-swap 실행/ });
+    const submit = execPanel.getByRole("button", { name: /DB 교체 실행/ });
 
     // window 미오픈 + confirmation 정확해도 실행 차단.
-    await execPanel.getByLabel("typed confirmation").fill("SWAP kor_travel_geo");
+    await execPanel.getByLabel("실행 확인 문구").fill("SWAP kor_travel_geo");
     await expect(submit).toBeDisabled();
 
     // maintenance window 열기.
     const windowPanel = panel(page, /Maintenance window/);
     await windowPanel.getByRole("button", { name: /maintenance window 열기/ }).click();
-    await expect(windowPanel.getByText("active", { exact: true })).toBeVisible();
+    await expect(windowPanel.getByText("활성", { exact: true })).toBeVisible();
 
     // 틀린 confirmation → 차단, 정확 → 실행 가능.
-    await execPanel.getByLabel("typed confirmation").fill("SWAP wrong");
+    await execPanel.getByLabel("실행 확인 문구").fill("SWAP wrong");
     await expect(submit).toBeDisabled();
-    await execPanel.getByLabel("typed confirmation").fill("SWAP kor_travel_geo");
+    await execPanel.getByLabel("실행 확인 문구").fill("SWAP kor_travel_geo");
     await expect(submit).toBeEnabled();
 
     const swapRequest = page.waitForRequest(
@@ -222,9 +222,9 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
 
     // rollback confirmation 게이팅.
     const rollbackButton = sidePanel.getByRole("button", { name: /rollback 실행/ });
-    await sidePanel.getByLabel("rollback confirmation").fill("ROLLBACK wrong");
+    await sidePanel.getByLabel("rollback 확인 문구").fill("ROLLBACK wrong");
     await expect(rollbackButton).toBeDisabled();
-    await sidePanel.getByLabel("rollback confirmation").fill("ROLLBACK kor_travel_geo");
+    await sidePanel.getByLabel("rollback 확인 문구").fill("ROLLBACK kor_travel_geo");
     await expect(rollbackButton).toBeEnabled();
 
     const rollbackRequest = page.waitForRequest(

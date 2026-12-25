@@ -38,6 +38,7 @@ import {
 } from "@/lib/file-inventory";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { formatTimestamp } from "@/lib/format";
+import { statusLabel } from "@/lib/status-labels";
 
 const KIND_OPTIONS = [
   { value: "all", label: "전체" },
@@ -375,7 +376,7 @@ function SourceGroupLinkage({ detail }: { detail: FileInventorySourceDetail }) {
           <ul className="m-0 grid list-none gap-1 p-0 text-sm">
             {detail.sessions.map((session) => (
               <li key={session.source_upload_session_id} className="flex flex-wrap items-center gap-2">
-                <Badge tone="neutral">{session.state}</Badge>
+                <Badge tone="neutral" title={session.state}>{statusLabel(session.state)}</Badge>
                 <span className="text-xs text-muted-foreground">
                   시작 {formatTimestamp(session.created_at)} · 등록{" "}
                   {formatTimestamp(session.registered_at)}

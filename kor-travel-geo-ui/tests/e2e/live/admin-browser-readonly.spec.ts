@@ -71,9 +71,9 @@ test.describe("LIVE admin browser read-only pages", () => {
 
   test("/admin/settings exposes RustFS storage fields", async ({ page }) => {
     await gotoAdmin(page, "/admin/settings", ADMIN_PAGES.settings.title);
-    await expect(page.getByLabel("Endpoint URL")).toBeVisible({ timeout: LIVE_TIMEOUT });
-    await expect(page.getByLabel("Bucket")).toBeVisible();
-    await expect(page.getByLabel("Prefix")).toBeVisible();
+    await expect(page.getByLabel("접속 주소")).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(page.getByLabel("버킷")).toBeVisible();
+    await expect(page.getByLabel("저장 경로 앞부분")).toBeVisible();
     await expect(page.getByLabel("보존 기간")).toBeVisible();
   });
 
@@ -119,8 +119,8 @@ test.describe("LIVE backups admin browser tabs", () => {
   test("backups backup tab renders backup form and artifact table", async ({ page }) => {
     await gotoAdmin(page, "/admin/backups", ADMIN_PAGES.backups.title);
     await page.getByRole("tab", { name: "백업" }).click();
-    await expect(page.getByRole("heading", { name: "DB Backup", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Backup Artifacts" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "DB 백업", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "백업본", exact: true })).toBeVisible();
   });
 
   test("backups backup tab exposes profile/jobs/compression fields", async ({ page }) => {
@@ -141,15 +141,15 @@ test.describe("LIVE backups admin browser tabs", () => {
 
   test("backups hot-swap tab renders the plan form without executing it", async ({ page }) => {
     await gotoAdmin(page, "/admin/backups", ADMIN_PAGES.backups.title);
-    await page.getByRole("tab", { name: "Hot-swap" }).click();
-    await expect(page.getByRole("heading", { name: /Hot-swap plan/ })).toBeVisible();
+    await page.getByRole("tab", { name: "DB 교체" }).click();
+    await expect(page.getByRole("heading", { name: /DB 교체 계획/ })).toBeVisible();
     await expect(page.getByLabel("복원된 DB 이름", { exact: true })).toBeVisible();
   });
 
   test("backups jobs tab renders the jobs table", async ({ page }) => {
     await gotoAdmin(page, "/admin/backups", ADMIN_PAGES.backups.title);
     await page.getByRole("tab", { name: "작업" }).click();
-    await expect(page.getByRole("heading", { name: "Backup / Restore Jobs" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "백업·복원 작업" })).toBeVisible();
     await expect(page.getByRole("table", { name: "백업/복원 작업 목록" })).toBeVisible();
   });
 });
@@ -295,14 +295,14 @@ test.describe("LIVE ops and consistency browser panels", () => {
 
   test("consistency renders reports panel and workbench shell", async ({ page }) => {
     await gotoAdmin(page, "/admin/consistency", ADMIN_PAGES.consistency.title);
-    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "검증 보고서", exact: true })).toBeVisible();
     await expect(page.getByRole("tabpanel").first()).toBeVisible({ timeout: LIVE_TIMEOUT });
   });
 
   test("consistency exposes safe filtering controls when a case is selected", async ({ page }) => {
     await gotoAdmin(page, "/admin/consistency", ADMIN_PAGES.consistency.title);
     const severity = page.getByLabel("심각도 필터");
-    const reports = page.getByRole("heading", { name: "Reports", exact: true });
+    const reports = page.getByRole("heading", { name: "검증 보고서", exact: true });
     await expect(severity.or(reports).first()).toBeVisible({ timeout: LIVE_TIMEOUT });
     if (await severity.count()) {
       await expect(page.getByLabel("판정 필터")).toBeVisible();

@@ -84,6 +84,7 @@ describe("VirtualTable (T-254, TanStack Table + Virtual)", () => {
             <ConfirmActionDialog
               trigger={<button type="button">{row.name} 취소</button>}
               title={`${row.name} 작업을 취소할까요?`}
+              confirmLabel="작업 취소"
               onConfirm={() => undefined}
             />
           )

@@ -415,8 +415,8 @@ describe("SourceFilesPanel", () => {
 
   it.each([["admin", true], ["operator", false]] as const)("%s에게 삭제로 바꾸는 해결을 보이는가: %s", async (role, shown) => {
     renderPanel("reconcile", role);
-    expect((await screen.findAllByRole("button", { name: "mark_db_missing" })).length).toBeGreaterThan(0);
-    expect(screen.queryAllByRole("button", { name: "soft_delete_db_row" }).length > 0).toBe(shown);
+    expect((await screen.findAllByRole("button", { name: "DB에 없음으로 표시" })).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: "삭제 표시" }).length > 0).toBe(shown);
   });
 
   it("영구 삭제 확인란으로 진입하고 취소 시 스크롤 이동 없이 호출 버튼으로 돌아간다", async () => {

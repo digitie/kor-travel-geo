@@ -58,7 +58,7 @@ describe("HotSwapTab (T-250)", () => {
     expect(screen.getByText("가능")).toBeTruthy();
 
     // execute is disabled with no window and no confirmation
-    const execBtn = screen.getByRole("button", { name: /hot-swap 실행/ });
+    const execBtn = screen.getByRole("button", { name: /DB 교체 실행/ });
     expect((execBtn as HTMLButtonElement).disabled).toBe(true);
 
     // open the maintenance window
@@ -67,7 +67,7 @@ describe("HotSwapTab (T-250)", () => {
 
     // still disabled until the exact typed confirmation is entered
     expect((execBtn as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("typed confirmation"), {
+    fireEvent.change(screen.getByLabelText("실행 확인 문구"), {
       target: { value: PLAN.typed_confirmation }
     });
     // TypedConfirmField가 실시간 일치 피드백을 보여 준다
@@ -87,7 +87,7 @@ describe("HotSwapTab (T-250)", () => {
       />
     );
     expect(
-      screen.getByText(/Hot-swap: 공용 DB instance에서는 지원하지 않음 — 운영자가 manager ktdctl로 수행/)
+      screen.getByText(/DB 교체: 공용 DB instance에서는 지원하지 않음 — 운영자가 manager ktdctl로 수행/)
     ).toBeTruthy();
     // T-321: the restore-only target_dsn procedure is not offered for hot-swap
     expect(screen.queryByText(/ktgctl restore create --target-dsn/)).toBeNull();

@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Hammer, Play, ShieldCheck, XCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { CheckCircle2, Hammer, type LucideIcon, Play, ShieldCheck, XCircle } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
+import { ConfirmActionDialog } from "@/components/admin/shared/ConfirmActionDialog";
 import { EmptyState } from "@/components/admin/shared/EmptyState";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
@@ -14,7 +15,7 @@ import { JobProgress } from "@/components/admin/backups/JobProgress";
 import { MatchSetComparePanel } from "@/components/admin/source-files/MatchSetComparePanel";
 import { CreateMatchSetPanel } from "@/components/admin/source-files/CreateMatchSetPanel";
 import { MatchSetItemsTable } from "@/components/admin/source-files/MatchSetItemsTable";
-import { Button } from "@/components/ui/button";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -35,18 +36,66 @@ import {
   rebuildPromoteConfirmation,
   sourceFilesPaths,
   type SourceMatchSet,
-  type SourceMatchSetDetail
+  type SourceMatchSetDetail,
+  type SourceMatchSetValidateResponse
 } from "@/lib/source-files";
 
 const EMPTY_SETS: SourceMatchSet[] = [];
 
 const LIFECYCLE_LABELS: Record<string, string> = {
-  validate: "검증(validate)",
-  activate: "활성화(activate)",
-  retire: "은퇴(retire)",
-  "run-validation": "검증 실행(run-validation)",
-  "rebuild-db": "DB 재구성(rebuild-db)"
+  validate: "구성 검증",
+  activate: "활성화",
+  retire: "은퇴",
+  "run-validation": "원천 검사",
+  "rebuild-db": "DB 재구성"
 };
+
+// 은퇴한 세트를 다시 검증하거나 활성화하는 길은 서버에 없다(core/source_match_set.py).
+const LIFECYCLE_ACTIONS: {
+  kind: string;
+  icon: LucideIcon;
+  variant: "default" | "outline" | "destructive";
+  title: (name: string) => string;
+  confirmLabel: string;
+  description: string;
+}[] = [
+  {
+    kind: "validate",
+    icon: CheckCircle2,
+    variant: "outline",
+    title: (name) => `‘${name}’ 세트의 구성을 검증할까요?`,
+    confirmLabel: "구성 검증",
+    description:
+      "필요한 원천이 모두 있으면 검증 완료가 되고, 활성 세트는 무결성 경보가 풀립니다. 바뀐 상태는 이전으로 되돌릴 수 없습니다."
+  },
+  {
+    kind: "activate",
+    icon: ShieldCheck,
+    variant: "default",
+    title: (name) => `‘${name}’ 세트를 활성화할까요?`,
+    confirmLabel: "활성화",
+    description:
+      "지금 활성인 세트는 은퇴하며 다시 활성화할 수 없습니다. 주소 DB는 DB 재구성을 실행해야 바뀝니다."
+  },
+  {
+    kind: "run-validation",
+    icon: Play,
+    variant: "outline",
+    title: (name) => `‘${name}’ 세트의 원천 파일을 검사할까요?`,
+    confirmLabel: "원천 검사",
+    description:
+      "원천 파일이 등록할 때와 다르면 그 원천은 격리되고, 이 세트에 경보가 붙거나 세트가 무효가 됩니다. 원천을 바로잡고 다시 검증해야 풀립니다."
+  },
+  {
+    kind: "retire",
+    icon: XCircle,
+    variant: "destructive",
+    title: (name) => `‘${name}’ 세트를 은퇴시킬까요?`,
+    confirmLabel: "은퇴",
+    description:
+      "되돌릴 수 없습니다. 같은 구성이 필요하면 새 세트를 만들어야 합니다. 원천 파일과 주소 DB는 그대로입니다."
+  }
+];
 
 export function MatchSetsTab() {
   const queryClient = useQueryClient();
@@ -66,6 +115,8 @@ export function MatchSetsTab() {
     enabled: effectiveId !== null
   });
 
+  // 화면이 다시 그려지기 전에 온 두 번째 누르기도 막는다.
+  const runningRef = useRef(false);
   const lifecycle = useMutation({
     mutationFn: ({ id, kind, body }: { id: string; kind: string; body?: unknown }) => {
       const path =
@@ -81,7 +132,13 @@ export function MatchSetsTab() {
       return postJson(path, body ?? {});
     },
     onSuccess: (data, variables) => {
-      toast.success(`${LIFECYCLE_LABELS[variables.kind] ?? variables.kind} 요청 완료`);
+      const label = LIFECYCLE_LABELS[variables.kind] ?? variables.kind;
+      if (variables.kind === "validate" && isFailedValidation(data)) {
+        toast.error(`${label}을 통과하지 못했습니다`, data.reasons.join(" · "));
+      } else if (variables.kind === "run-validation" || variables.kind === "rebuild-db") {
+        // 나머지 동작은 세트의 상태 표시가 바로 바뀌어 따로 알리지 않는다.
+        toast.success(`${label} 요청 완료`);
+      }
       setLastResult(data);
       setLastRebuildJobId(
         variables.kind === "rebuild-db" ? rebuildJobIdFromResponse(data) : null
@@ -133,10 +190,19 @@ export function MatchSetsTab() {
         {detail ? (
           <MatchSetDetail
             detail={detail}
-            onAction={(kind, body) =>
-              lifecycle.mutate({ id: detail.match_set.source_match_set_id, kind, body })
-            }
-            pending={lifecycle.isPending}
+            onAction={(kind, body) => {
+              if (runningRef.current) return;
+              runningRef.current = true;
+              lifecycle.mutate(
+                { id: detail.match_set.source_match_set_id, kind, body },
+                {
+                  onSettled: () => {
+                    runningRef.current = false;
+                  }
+                }
+              );
+            }}
+            pendingKind={lifecycle.isPending ? lifecycle.variables.kind : null}
           />
         ) : (
           <Panel title="세부 정보">
@@ -150,6 +216,11 @@ export function MatchSetsTab() {
       <MatchSetComparePanel matchSets={matchSets} />
     </div>
   );
+}
+
+/** 서버는 검증을 통과하지 못해도 200으로 답하고 까닭을 `reasons`에 적는다. */
+function isFailedValidation(data: unknown): data is SourceMatchSetValidateResponse {
+  return typeof data === "object" && data !== null && "ok" in data && data.ok === false;
 }
 
 function rebuildJobIdFromResponse(data: unknown): string | null {
@@ -262,11 +333,12 @@ function DownstreamBatchStatus({ batchJobId }: { batchJobId: string }) {
 function MatchSetDetail({
   detail,
   onAction,
-  pending
+  pendingKind
 }: {
   detail: SourceMatchSetDetail;
   onAction: (kind: string, body?: unknown) => void;
-  pending: boolean;
+  /** 지금 진행 중인 동작. 없으면 null. */
+  pendingKind: string | null;
 }) {
   const set = detail.match_set;
   return (
@@ -324,29 +396,39 @@ function MatchSetDetail({
       <MatchSetItemsTable items={detail.items} variant="detail" />
 
       <div className="button-row">
-        <Button disabled={pending} onClick={() => onAction("validate")} type="button" variant="outline">
-          <CheckCircle2 aria-hidden="true" />
-          validate
-        </Button>
-        <Button disabled={pending} onClick={() => onAction("activate")} type="button">
-          <ShieldCheck aria-hidden="true" />
-          activate
-        </Button>
-        <Button disabled={pending} onClick={() => onAction("run-validation")} type="button" variant="outline">
-          <Play aria-hidden="true" />
-          run-validation
-        </Button>
-        <Button disabled={pending} onClick={() => onAction("retire")} type="button" variant="destructive">
-          <XCircle aria-hidden="true" />
-          retire
-        </Button>
+        {LIFECYCLE_ACTIONS.map(({ kind, icon: Icon, variant, title, confirmLabel, description }) => (
+          <ConfirmActionDialog
+            key={kind}
+            trigger={
+              <AdminButton
+                disabled={pendingKind !== null}
+                loading={pendingKind === kind}
+                type="button"
+                variant={variant}
+              >
+                <Icon aria-hidden="true" />
+                {LIFECYCLE_LABELS[kind]}
+              </AdminButton>
+            }
+            title={title(set.name)}
+            description={
+              kind === "retire" && set.state === "active"
+                ? `${description} 활성 세트가 없는 상태가 됩니다.`
+                : description
+            }
+            destructive={variant === "destructive"}
+            confirmLabel={confirmLabel}
+            onConfirm={() => onAction(kind)}
+          />
+        ))}
       </div>
 
       <RebuildDbForm
         detail={detail}
         matchSetId={set.source_match_set_id}
         onRebuild={(body) => onAction("rebuild-db", body)}
-        pending={pending}
+        blocked={pendingKind !== null}
+        pending={pendingKind === "rebuild-db"}
       />
     </Panel>
   );
@@ -367,11 +449,14 @@ function RebuildDbForm({
   matchSetId,
   detail,
   onRebuild,
+  blocked,
   pending
 }: {
   matchSetId: string;
   detail: SourceMatchSetDetail;
   onRebuild: (body: unknown) => void;
+  /** 다른 동작이 진행 중이라 막는다. */
+  blocked: boolean;
   pending: boolean;
 }) {
   const [force, setForce] = useState(false);
@@ -478,8 +563,9 @@ function RebuildDbForm({
           value={confirmation}
         />
       ) : null}
-      <Button
-        disabled={pending || !confirmationOk || !resumeOk}
+      <AdminButton
+        disabled={blocked || !confirmationOk || !resumeOk}
+        loading={pending}
         onClick={() =>
           onRebuild({
             force_promotion: force,
@@ -494,7 +580,7 @@ function RebuildDbForm({
       >
         <Hammer aria-hidden="true" />
         {resume ? "정합성부터 재개" : "rebuild-db 실행"}
-      </Button>
+      </AdminButton>
     </div>
   );
 }

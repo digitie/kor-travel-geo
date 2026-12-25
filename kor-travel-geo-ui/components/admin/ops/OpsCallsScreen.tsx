@@ -14,7 +14,7 @@ export function OpsCallsScreen() {
   return (
     <OpsScreenFrame title={title} description={description} section="">
       <GeoOpsSession>
-        <h2 className="mb-4 text-ops-title leading-[1.3] font-extrabold tracking-tight sm:text-ops-title-wide">{title}</h2>
+        <h2 className="mb-4 text-ops-title leading-[1.3] font-extrabold sm:text-ops-title-wide">{title}</h2>
         <p className="mb-3 text-ops-note text-text-secondary">{REQUEST_SAMPLE_NOTE}</p>
         <CallExplorer
           className="min-w-0 grid-cols-1"

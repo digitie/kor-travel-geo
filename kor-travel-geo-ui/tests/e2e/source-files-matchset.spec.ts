@@ -74,7 +74,9 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await page.goto("/admin/source-files");
     await page.getByRole("tab", { name: "매칭 세트" }).click();
 
-    await page.getByRole("button", { name: "run-validation", exact: true }).click();
+    await page.getByRole("button", { name: "원천 검사", exact: true }).click();
+    const dialog = page.getByRole("alertdialog", { name: "‘무효 세트’ 세트의 원천 파일을 검사할까요?" });
+    await dialog.getByRole("button", { name: "원천 검사", exact: true }).click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
     await expect(result.locator("pre")).toContainText('"state": "revalidatable"');
@@ -101,10 +103,48 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await page.goto("/admin/source-files");
     await page.getByRole("tab", { name: "매칭 세트" }).click();
 
-    await page.getByRole("button", { name: "activate", exact: true }).click();
+    await page.getByRole("button", { name: "활성화", exact: true }).click();
+    const dialog = page.getByRole("alertdialog", { name: "‘검증 세트’ 세트를 활성화할까요?" });
+    await dialog.getByRole("button", { name: "활성화", exact: true }).click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
     await expect(result.locator("pre")).toContainText('"state": "active"');
     await expect(result.locator("pre")).toContainText('"activated": true');
+  });
+
+  test("네 동작은 확인한 뒤에만 실행하고 취소하면 단추로 돌아온다", async ({ page }) => {
+    await installSourceFilesMock(page, {
+      matchSets: [ACTIVE],
+      matchSetDetail: makeMatchSetDetail(ACTIVE)
+    });
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      const action = /\/source-match-sets\/[^/]+\/([a-z-]+)$/.exec(new URL(request.url()).pathname);
+      if (request.method() === "POST" && action) sent.push(action[1]);
+    });
+    await page.goto("/admin/source-files");
+    await page.getByRole("tab", { name: "매칭 세트" }).click();
+
+    for (const [label, action, note] of [
+      ["구성 검증", "validate", "이전으로 되돌릴 수 없습니다"],
+      ["활성화", "activate", "은퇴하며 다시 활성화할 수 없습니다"],
+      ["원천 검사", "run-validation", "원천을 바로잡고 다시 검증해야"],
+      ["은퇴", "retire", "활성 세트가 없는 상태가 됩니다"]
+    ]) {
+      const trigger = page.getByRole("button", { name: label, exact: true });
+      const dialog = page.getByRole("alertdialog");
+      sent.length = 0;
+      await trigger.click();
+      await expect(dialog).toContainText(note);
+      await dialog.getByRole("button", { name: "취소", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+      expect(sent).toEqual([]);
+
+      await trigger.click();
+      await dialog.getByRole("button", { name: label, exact: true }).click();
+      await expect.poll(() => sent).toEqual([action]);
+      await expect(trigger).toBeEnabled();
+    }
   });
 });

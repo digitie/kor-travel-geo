@@ -58,7 +58,7 @@ export function ExplainDebugger() {
           </Button>
         </form>
       </Panel>
-      <Panel title="Plan JSON">
+      <Panel title="실행 계획(JSON)">
         <JsonBlock value={result ?? { status: "READY" }} />
       </Panel>
     </div>

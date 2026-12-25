@@ -251,11 +251,11 @@ test.describe("공용 설정 구역", () => {
 
     // 비밀값 입력은 힌트로 미리 채우지 않는다 — 입력은 비어 있고 설정 여부·끝자리 힌트만 보인다.
     const rustfs = settingsSection(page, "RustFS 저장소");
-    const accessKey = rustfs.getByLabel("Access key", { exact: true });
+    const accessKey = rustfs.getByLabel("접근 키", { exact: true });
     await expect(accessKey).toHaveValue("");
     await expect(accessKey).toHaveAccessibleDescription(/설정됨/);
     await expect(rustfs.getByText("····wxyz")).toBeVisible();
-    const secretKey = rustfs.getByLabel("Secret key", { exact: true });
+    const secretKey = rustfs.getByLabel("비밀 키", { exact: true });
     await expect(secretKey).toHaveValue("");
     await expect(secretKey).toHaveAccessibleDescription(/미설정/);
 

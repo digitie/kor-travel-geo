@@ -143,7 +143,7 @@ test.describe("복원 위저드 /admin/backups (T-256)", () => {
     await expect(wizard.getByText("serving-ready", { exact: true })).toBeVisible();
     await expect(wizard.getByText("16.4", { exact: true })).toBeVisible();
     await expect(wizard.getByText("3.5.2", { exact: true })).toBeVisible();
-    await expect(wizard.getByText("row_counts", { exact: true })).toBeVisible();
+    await expect(wizard.getByText("표별 행 수", { exact: true })).toBeVisible();
     await wizard.getByRole("button", { name: "dry-run 실행" }).click();
 
     // ③ dry-run 검사 — 복원 가능 verdict + 버전 비교 hint.
@@ -183,7 +183,7 @@ test.describe("복원 위저드 /admin/backups (T-256)", () => {
     await expect(submitButton).toBeDisabled();
 
     // 틀린 confirmation → 여전히 차단.
-    const confirm = wizard.getByLabel("typed confirmation");
+    const confirm = wizard.getByLabel("복원 확인 문구");
     await confirm.fill("RESTORE wrong");
     await expect(submitButton).toBeDisabled();
 

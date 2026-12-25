@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,7 @@ import { CopyableTextBlock, JsonBlock } from "@/components/ui/JsonBlock";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { validDataToken } from "@/lib/dataset-token";
 import { getErrorMessage, postJson, type ServingRelease } from "@/lib/api";
+import { kindLabel } from "@/lib/status-labels";
 
 type DatasetVersionPreview = {
   status: string;
@@ -92,12 +93,12 @@ export function DatasetVersionDetailDialog({
 
         <KeyValueGrid
           items={[
-            { label: "release", value: release.serving_release_id },
-            { label: "snapshot", value: release.dataset_snapshot_id },
-            { label: "state", value: <StatusBadge value={release.state} /> },
-            { label: "release_kind", value: release.release_kind },
+            { label: "릴리스", value: release.serving_release_id },
+            { label: "스냅샷", value: release.dataset_snapshot_id },
+            { label: "상태", value: <StatusBadge value={release.state} /> },
+            { label: "종류", value: kindLabel(release.release_kind) },
             {
-              label: "version_token",
+              label: "버전 토큰",
               value: release.version_token ?? "-",
               help: (
                 <>
@@ -105,19 +106,19 @@ export function DatasetVersionDetailDialog({
                   (ADR-067 D1). 릴리스 관측용이며 데이터 동일성은 data_token으로 판정합니다.
                 </>
               ),
-              helpLabel: "version_token 도움말"
+              helpLabel: "버전 토큰 도움말"
             },
             {
-              label: "data_token",
+              label: "데이터 지문",
               value: validDataToken(release.data_token) ?? <Badge tone="warn">지문 없음</Badge>,
               help: "data_token 동등성으로 비교합니다. 없으면 판정 불가이며 version_token은 관측용입니다.",
-              helpLabel: "data_token 도움말"
+              helpLabel: "데이터 지문 도움말"
             },
             {
-              label: "change_type",
-              value: release.change_type ?? "-",
+              label: "변경 방식",
+              value: release.change_type ? kindLabel(release.change_type) : "-",
               help: "릴리스 종류(full/delta)입니다. 데이터 동일성은 data_token으로 판정합니다.",
-              helpLabel: "change_type 도움말"
+              helpLabel: "변경 방식 도움말"
             },
             {
               label: "기준월 혼합",
@@ -158,16 +159,15 @@ export function DatasetVersionDetailDialog({
         <section className="manifest-section">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <strong>외부 응답 미리보기</strong>
-            <Button
-              aria-busy={previewLoading || undefined}
-              disabled={previewLoading}
+            <AdminButton
+              loading={previewLoading}
               onClick={() => void loadPreview()}
               size="sm"
               type="button"
               variant="outline"
             >
-              {previewLoading ? "호출 중…" : "POST /v2/dataset/version 호출"}
-            </Button>
+              POST /v2/dataset/version 호출
+            </AdminButton>
           </div>
           <p className="form-note">
             trusted-proxy 경유 실제 호출입니다 — 응답 본문의 공개 범위만 검증하며, 인증(공개
