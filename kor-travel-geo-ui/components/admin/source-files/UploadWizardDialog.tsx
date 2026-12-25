@@ -3,7 +3,7 @@
 import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Upload, XCircle } from "lucide-react";
-import { useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { WizardSteps } from "@kor-travel/ui/wizard-steps";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
@@ -25,6 +25,7 @@ import { ApiError, getErrorMessage, postJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { uploadSlotFile, type SlotUploadProgress } from "@/lib/multipart-upload";
 import { statusLabel } from "@/lib/status-labels";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   isValidYyyymm,
@@ -194,6 +195,20 @@ function UploadWizard({
     }
   });
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /** 창 안에 실패를 보인다. 그사이 창을 닫았으면 볼 곳이 없으므로 알림으로 띄운다. */
+  function fail(title: string, message: string) {
+    if (mounted.current) dispatch({ busy: false, error: message });
+    else toast.error(title, message);
+  }
+
   async function openSession(displayName: string): Promise<UploadSessionStatus> {
     if (session && session.category === categoryKey && session.user_yyyymm === userYyyymm)
       return session;
@@ -277,7 +292,7 @@ function UploadWizard({
         err instanceof ApiError && err.status === 409
           ? "이미 같은 카테고리·기준월의 업로드 세션이 진행 중입니다 — 세션 정보를 확인할 수 없어 재개하지 못했습니다."
           : getErrorMessage(err);
-      dispatch({ busy: false, error: message });
+      fail(`${category.label} 업로드 실패`, message);
     }
   }
 
@@ -288,7 +303,7 @@ function UploadWizard({
       const result = await previewValidate.mutateAsync(session.upload_session_id);
       dispatch({ busy: false, preview: result });
     } catch (err) {
-      dispatch({ busy: false, error: getErrorMessage(err) });
+      fail("원천 파일 사전 점검 실패", getErrorMessage(err));
     }
   }
 
@@ -303,7 +318,7 @@ function UploadWizard({
       dispatch({ busy: false, registered: result });
       onRegistered();
     } catch (err) {
-      dispatch({ busy: false, error: getErrorMessage(err) });
+      fail("원천 파일 등록 실패", getErrorMessage(err));
     }
   });
 
