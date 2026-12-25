@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BackupsPanel } from "@/components/admin/BackupsPanel";
 import { renderAs } from "./helpers/render-as";
@@ -105,15 +105,16 @@ describe("BackupsPanel tab shell (T-248)", () => {
     const job = (job_id: string, kind: string) => ({ job_id, kind, state: "done", progress: 1 });
     apiMocks.requestJson.mockImplementation(async (path: string) => {
       if (path === "/admin/jobs?kind=db_backup&limit=50") return [job("b-new", "db_backup"), job("b-old", "db_backup")];
-      if (path === "/admin/jobs?kind=db_restore&limit=50") return [job("r-new", "db_restore")];
+      if (path === "/admin/jobs?kind=db_restore&limit=50") return [{ ...job("r-new", "db_restore"), state: "running" }];
       if (path.startsWith("/admin/backups/allowed-dirs")) return { dirs: [], default_dir: null };
       return path.startsWith("/admin/backups") ? [ARTIFACT] : [];
     });
     renderAs("admin", <BackupsPanel />);
     selectTab("작업");
-    await screen.findByText("b-new");
-    expect(screen.getAllByText(/^[br]-(new|old)$/).map((cell) => cell.textContent)).toEqual(["b-new", "b-old", "r-new"]);
-    expect(screen.getByText(/각각 최근 50건을 최신순으로/)).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "백업/복원 작업 목록" });
+    await within(table).findByText("b-new");
+    expect(within(table).getAllByText(/^[br]-(new|old)$/).map((cell) => cell.textContent)).toEqual(["r-new", "b-new", "b-old"]);
+    expect(screen.getByText(/각각 최근 50건씩 최신순으로/)).toBeInTheDocument();
     expect(document.querySelector("[aria-sort]")).toBeNull();
     selectTab("백업");
     expect(screen.getByText(/최근 50건을 최신순으로 보여 줍니다\. 검색도/)).toBeInTheDocument();

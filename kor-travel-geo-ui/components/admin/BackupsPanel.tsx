@@ -301,6 +301,11 @@ function BackupsWorkflowGuide({
 /** 서버는 최신순으로 이만큼만 준다. 일부만 정렬하면 전체 순서로 읽히므로 표에서는 정렬하지 않는다. */
 const LIST_LIMIT = 50;
 
+/** 진행 중인 작업이 끝난 작업 50건 아래로 밀리지 않게 한다. 그 안의 순서는 받은 그대로다. */
+function runningFirst(jobs: LoadJobStatus[]): LoadJobStatus[] {
+  return [...jobs.filter((job) => !terminalJobState(job.state)), ...jobs.filter((job) => terminalJobState(job.state))];
+}
+
 function useBackupsPanelController() {
   const [backupForm, setBackupForm] = useState<BackupFormState>(initialBackupFormState);
   const [panelState, setPanelState] = useState<BackupsPanelState>(initialBackupsPanelState);
@@ -334,7 +339,7 @@ function useBackupsPanelController() {
       setPanelState((current) => ({
         ...current,
         artifacts: nextArtifacts,
-        jobRows: nextJobs.flat()
+        jobRows: runningFirst(nextJobs.flat())
       }));
     } catch (error) {
       setPanelState((current) => ({
@@ -716,7 +721,7 @@ function BackupJobsPanel({
           ) : null}
         </div>
       ) : null}
-      <p className="form-note">백업, 복원 순으로 각각 최근 {LIST_LIMIT}건을 최신순으로 보여 줍니다.</p>
+      <p className="form-note">백업과 복원을 각각 최근 {LIST_LIMIT}건씩 최신순으로 보여 줍니다. 진행 중인 작업이 맨 위입니다.</p>
       <VirtualTable
         as="table"
         caption="백업/복원 작업 목록"

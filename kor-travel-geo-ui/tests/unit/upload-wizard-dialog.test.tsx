@@ -254,6 +254,41 @@ describe("UploadWizardDialog (#201)", () => {
     expect(registers()).toBe(1);
   });
 
+  it("등록 중에 닫고 다시 열면 앞 등록의 잠금과 늦은 결과가 섞이지 않는다", async () => {
+    const finish: Array<(value: unknown) => void> = [];
+    apiMocks.postJson.mockImplementation((path: string) => {
+      if (path.includes("/preview-validate")) return Promise.resolve({ outcome: "passed", parts: [] });
+      if (path.includes("/register")) return new Promise((resolve) => { finish.push(resolve); });
+      return Promise.resolve(SESSION);
+    });
+    multipartMocks.uploadSlotFile.mockResolvedValue(SESSION);
+    const { onCompleted } = renderDialog();
+    const goToRegister = async () => {
+      fireEvent.click(screen.getByRole("option", { name: /도로명주소 한글 전체분/ }));
+      fireEvent.change(await screen.findByLabelText("기준년월"), { target: { value: "202605" } });
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      fireEvent.change(screen.getByLabelText("업로드할 파일 선택"), {
+        target: { files: [new File(["x"], "rnaddrkor.zip", { type: "application/zip" })] }
+      });
+      await waitFor(() => expect(screen.getByRole("button", { name: "다음" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "다음" }));
+      fireEvent.click(screen.getByRole("button", { name: "등록" }));
+    };
+    await goToRegister();
+    await waitFor(() => expect(finish).toHaveLength(1));
+    // 이 시험의 창은 open을 계속 true로 두므로, 닫으면 곧바로 새 마법사가 보인다.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("option", { name: /도로명주소 한글 전체분/ })).toBeInTheDocument();
+
+    await goToRegister();
+    await waitFor(() => expect(finish).toHaveLength(2));
+    await act(async () => finish[0]({ ...SESSION, state: "available" }));
+    expect(screen.queryByText(/업로드가 등록됐습니다/)).toBeNull();
+    await act(async () => finish[1]({ ...SESSION, state: "available" }));
+    expect(screen.getByText(/업로드가 등록됐습니다/)).toBeInTheDocument();
+    expect(onCompleted).not.toHaveBeenCalled();
+  });
+
   it("#201 review fix: blocks an oversized file before creating a session", async () => {
     apiMocks.postJson.mockResolvedValue(SESSION);
 

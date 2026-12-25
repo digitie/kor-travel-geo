@@ -516,7 +516,7 @@ describe("SourceFilesPanel", () => {
     );
   });
 
-  it("영구 삭제는 이어서 눌러도 한 번만 보내고, 진행 중에 다시 열어도 눌리지 않는다", async () => {
+  it("영구 삭제는 이어서 눌러도 한 번만 보내고, 그동안 여는 단추도 막는다", async () => {
     let finish: (value: unknown) => void = () => {};
     apiMocks.postJson.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const deletes = () =>
@@ -535,6 +535,10 @@ describe("SourceFilesPanel", () => {
       execute.click();
     });
     await waitFor(() => expect(deletes()).toBe(1));
+    const reopen = screen.getByRole("button", { name: /선택 항목 영구 삭제/, hidden: true });
+    expect(reopen).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(reopen);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await act(async () => finish({
       requested_count: 1, hard_deleted_count: 1, delete_failed_count: 0, skipped_count: 0,
       results: [], affected_match_set_ids: []

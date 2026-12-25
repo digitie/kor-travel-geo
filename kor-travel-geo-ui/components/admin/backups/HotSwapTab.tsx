@@ -394,6 +394,11 @@ function HotSwapMaintenancePanel(props: HotSwapLayoutProps) {
   );
 }
 
+function smokeLabel(ok: boolean | null | undefined): string {
+  if (ok == null) return "하지 않음";
+  return ok ? "정상" : "실패";
+}
+
 function HotSwapExecutePanel(props: HotSwapLayoutProps) {
   const { execReady, onExecute, onStateChange } = props;
   const { plan, windowOpened, execConfirmation, result, busy } = props.state;
@@ -430,7 +435,7 @@ function HotSwapExecutePanel(props: HotSwapLayoutProps) {
                 ) : (
                   <StatusBadge tone="error" value="실패" />
                 )}{" "}
-                교체 뒤 동작 확인: {result.smoke_ok == null ? "하지 않음" : result.smoke_ok ? "정상" : "실패"}
+                교체 뒤 동작 확인: {smokeLabel(result.smoke_ok)}
               </p>
               <JsonDetails value={result} />
             </div>

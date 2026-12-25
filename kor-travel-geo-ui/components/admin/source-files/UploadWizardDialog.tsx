@@ -3,7 +3,7 @@
 import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Upload, XCircle } from "lucide-react";
-import { useReducer, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { WizardSteps } from "@kor-travel/ui/wizard-steps";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
@@ -96,6 +96,50 @@ export function UploadWizardDialog({
   onOpenChange: (open: boolean) => void;
   onCompleted: () => void;
 }) {
+  // 닫을 때마다 마법사를 새로 붙인다. 닫기 전에 시작한 일의 잠금이나 늦은 결과가 다음 마법사에 섞이지 않는다.
+  const [run, setRun] = useState(0);
+  const registeredRun = useRef<number | null>(null);
+
+  function handleOpenChange(next: boolean) {
+    if (!next) setRun(run + 1);
+    onOpenChange(next);
+    if (!next && registeredRun.current === run) onCompleted();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent aria-label="업로드 마법사" size="lg">
+        <DialogHeader>
+          <DialogTitle>업로드 마법사</DialogTitle>
+          <DialogDescription>
+            카테고리 → 기준월 → 파일 업로드(사전 점검) → 확인 순서로 안내합니다.
+          </DialogDescription>
+        </DialogHeader>
+        <UploadWizard
+          categories={categories}
+          key={run}
+          maxBytesByCategory={maxBytesByCategory}
+          onClose={() => handleOpenChange(false)}
+          onRegistered={() => {
+            registeredRun.current = run;
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UploadWizard({
+  categories,
+  maxBytesByCategory,
+  onClose,
+  onRegistered
+}: {
+  categories: SourceFileCategoryInfo[];
+  maxBytesByCategory: Map<string, number>;
+  onClose: () => void;
+  onRegistered: () => void;
+}) {
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(wizardReducer, undefined, createInitialState);
   const {
@@ -149,19 +193,6 @@ export function UploadWizardDialog({
       void queryClient.invalidateQueries({ queryKey: ["upload-sessions"] });
     }
   });
-
-  function handleOpenChange(next: boolean) {
-    if (!next) {
-      const wasRegistered = registered !== null;
-      dispatch(createInitialState());
-      onOpenChange(next);
-      if (wasRegistered) {
-        onCompleted();
-      }
-      return;
-    }
-    onOpenChange(next);
-  }
 
   async function openSession(displayName: string): Promise<UploadSessionStatus> {
     if (session && session.category === categoryKey && session.user_yyyymm === userYyyymm)
@@ -270,6 +301,7 @@ export function UploadWizardDialog({
         userYyyymm: session.user_yyyymm
       });
       dispatch({ busy: false, registered: result });
+      onRegistered();
     } catch (err) {
       dispatch({ busy: false, error: getErrorMessage(err) });
     }
@@ -296,35 +328,26 @@ export function UploadWizardDialog({
     handleFileSelected,
     handleRetryPreview,
     handleRegister,
-    handleOpenChange
+    onClose
   };
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent aria-label="업로드 마법사" size="lg">
-        <DialogHeader>
-          <DialogTitle>업로드 마법사</DialogTitle>
-          <DialogDescription>
-            카테고리 → 기준월 → 파일 업로드(사전 점검) → 확인 순서로 안내합니다.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <WizardSteps
+        current={step - 1}
+        steps={[STEP_LABELS[1], STEP_LABELS[2], STEP_LABELS[3], STEP_LABELS[4]]}
+      />
 
-        <WizardSteps
-          current={step - 1}
-          steps={[STEP_LABELS[1], STEP_LABELS[2], STEP_LABELS[3], STEP_LABELS[4]]}
-        />
+      {error ? (
+        <Alert role="alert" variant="destructive">
+          <XCircle aria-hidden="true" />
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
+        </Alert>
+      ) : null}
 
-        {error ? (
-          <Alert role="alert" variant="destructive">
-            <XCircle aria-hidden="true" />
-            <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
-          </Alert>
-        ) : null}
+      {category && step > 1 ? <CategoryImpactSummaryCard category={category} /> : null}
 
-        {category && step > 1 ? <CategoryImpactSummaryCard category={category} /> : null}
-
-        <UploadWizardStep controller={controller} />
-      </DialogContent>
-    </Dialog>
+      <UploadWizardStep controller={controller} />
+    </>
   );
 }
 
@@ -548,7 +571,7 @@ type UploadWizardController = WizardState & {
   handleFileSelected: (file: File, slotId?: string) => Promise<void>;
   handleRetryPreview: () => Promise<void>;
   handleRegister: () => Promise<void>;
-  handleOpenChange: (open: boolean) => void;
+  onClose: () => void;
 };
 
 function UploadWizardStep({ controller }: { controller: UploadWizardController }) {
@@ -683,7 +706,7 @@ function UploadRegisterStep({ controller }: { controller: UploadWizardController
     category,
     dispatch,
     handleRegister,
-    handleOpenChange
+    onClose
   } = controller;
   if (!category || !session) return null;
   return (
@@ -693,7 +716,7 @@ function UploadRegisterStep({ controller }: { controller: UploadWizardController
           <p>
             <CheckCircle2 size={16} /> 업로드가 등록됐습니다 — {statusLabel(registered.state)}
           </p>
-          <Button onClick={() => handleOpenChange(false)} type="button">
+          <Button onClick={onClose} type="button">
             닫기
           </Button>
         </div>

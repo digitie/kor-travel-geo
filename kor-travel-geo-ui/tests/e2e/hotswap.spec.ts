@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // /admin/backups Hot-swap 탭 (T-250) e2e (T-257). 백엔드 admin API는 page.route로 목킹하므로
-// DB/백엔드 없이 hot-swap 상태기계(plan → maintenance window → typed confirmation 실행 →
-// source 재검증 → rollback)와 blocker 차단을 production build에서 검증한다.
+// DB/백엔드 없이 hot-swap 상태기계(계획 → 유지보수 윈도우 → 확인 문구를 넣은 실행 →
+// 원천 재검증 → 되돌리기)와 막는 문제의 차단을 production build에서 검증한다.
 // backups.spec.ts(T-255)의 mock-fixture 하네스를 재사용한다.
 
 type Plan = Record<string, unknown>;
@@ -143,7 +143,7 @@ async function buildPlan(page: Page) {
 }
 
 test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
-  test("plan 생성: 실행 가능 plan 카드·단계를 렌더한다", async ({ page }) => {
+  test("계획 만들기: 실행할 수 있는 계획의 카드·단계를 렌더한다", async ({ page }) => {
     await mockHotSwapApi(page, OK_PLAN);
     await gotoHotSwap(page);
     await buildPlan(page);
@@ -188,7 +188,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await execPanel.getByLabel("실행 확인 문구").fill("SWAP kor_travel_geo");
     await expect(submit).toBeDisabled();
 
-    // maintenance window 열기.
+    // 유지보수 윈도우 열기.
     const windowPanel = panel(page, /유지보수 윈도우/);
     await windowPanel.getByRole("button", { name: /유지보수 윈도우 열기/ }).click();
     await expect(windowPanel.getByText("활성", { exact: true })).toBeVisible();
@@ -208,7 +208,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await expect(execPanel.locator("p", { hasText: "교체 뒤 동작 확인: 정상" })).toBeVisible();
   });
 
-  test("source 재검증 + rollback confirmation 게이팅", async ({ page }) => {
+  test("원천 재검증과 되돌리기 확인 문구", async ({ page }) => {
     await mockHotSwapApi(page, OK_PLAN);
     await gotoHotSwap(page);
     await buildPlan(page);
@@ -220,7 +220,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await expect(sidePanel.getByText("검증됨", { exact: true })).toBeVisible();
     await expect(sidePanel.locator("p", { hasText: "불일치 0건" })).toBeVisible();
 
-    // rollback confirmation 게이팅.
+    // 확인 문구가 맞아야 되돌릴 수 있다.
     const rollbackButton = sidePanel.getByRole("button", { name: /되돌리기 실행/ });
     await sidePanel.getByLabel("되돌리기 확인 문구").fill("ROLLBACK wrong");
     await expect(rollbackButton).toBeDisabled();
