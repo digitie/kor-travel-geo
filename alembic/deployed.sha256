@@ -1,0 +1,1 @@
+# 운영에 배포한 migration의 SHA-256. 배포한 뒤 common의 tools/deployed_migrations.py record로 줄을 더한다. 이미 있는 줄은 고치지 않는다.

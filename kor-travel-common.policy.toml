@@ -17,6 +17,7 @@ palette = [
   ["kor-travel-geo-ui/app/colors.css", "light", "color-ink-soft", "color-muted", "color-paper"],
 ]
 ux = ["kor-travel-geo-ui"]
+token-file = ["kor-travel-geo-ui/app/colors.css"]
 
 [[python]]
 root = "."
@@ -31,6 +32,11 @@ node-dockerfiles = ["kor-travel-geo-ui/Dockerfile"]
 
 [migrations]
 config = "alembic-lint.toml"
+
+# 운영에 배포한 migration을 나중에 고치지 못하게 막는다. 배포한 뒤 목록에 줄을 더한다.
+[[deployed]]
+versions = "alembic/versions"
+list = "alembic/deployed.sha256"
 
 [fragments]
 config = ".github/fragments.toml"
