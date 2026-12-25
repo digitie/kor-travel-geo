@@ -30,12 +30,15 @@ def test_only_a_full_commit_is_reported(
     assert version.source_commit() == expected
 
 
-async def test_version_route_reports_the_commit(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+async def test_version_ignores_a_commit_left_in_the_environment(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
     path = tmp_path / "GIT_COMMIT"
     path.write_text(SHA, encoding="ascii")
     monkeypatch.setattr(version, "_COMMIT_FILE", path)
-    # 옛 컨테이너에서 이어진 환경값은 보지 않는다.
-    monkeypatch.setenv("KTG_GIT_COMMIT", "f" * 40)
+    # 컨테이너를 바꿀 때 옛 환경값이 이어져도 이미지에 적힌 새 커밋을 준다.
+    for name in ("KTG_GIT_COMMIT", "GIT_COMMIT"):
+        monkeypatch.setenv(name, "f" * 40)
     assert (await version_route()).commit == SHA
 
 
