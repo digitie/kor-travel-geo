@@ -50,8 +50,12 @@ CALL_TARGET_SQL = (
 CALL_FAILED_SQL = "status IS NULL OR status >= 500 OR error_class IS NOT NULL"
 _REQUEST_MESSAGE = f"""method || ' ' || {REQUEST_ROUTE_SQL} || ' ' || CAST(status AS text)
     || ' (' || CAST(duration_ms AS text) || 'ms)'"""
-_ACTION_LEVEL = """CASE WHEN result IN ('blocked', 'unknown') THEN 'WARNING' ELSE 'INFO' END"""
-_ACTION_MESSAGE = """action || ' → ' || coalesce(result, state)"""
+# 처리할 시간이 지나도록 결과를 적지 못한 동작은 "처리 중"이 아니라 결과를 모르는 것이다.
+_ACTION_RESULT = """coalesce(
+    result, CASE WHEN lease_until < CURRENT_TIMESTAMP THEN 'unknown' ELSE state END)"""
+_ACTION_LEVEL = f"""CASE WHEN {_ACTION_RESULT} IN ('blocked', 'unknown')
+    THEN 'WARNING' ELSE 'INFO' END"""
+_ACTION_MESSAGE = f"""action || ' → ' || {_ACTION_RESULT}"""
 _STRUCTURED = f"""
 SELECT 'request:' || request_log_id AS log_id, at, 'request' AS source,
        {_REQUEST_LEVEL} AS level, 'http' AS logger, error_code AS event,

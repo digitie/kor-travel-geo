@@ -60,7 +60,7 @@ def test_runtime_cannot_force_ledger_flush_or_edit_events() -> None:
 
 def test_step_attempt_and_unrecognized_run_stay_local() -> None:
     assert ops_rest._status("MANAGED") == "NOT_STARTED"
-    assert ops_rest._status("SUSPENDED") == "STARTED"
+    assert ops_rest._status("SUSPENDED") == "SUSPENDED"
     assert ops_rest._status("CANCELING") == "CANCELING"
     row = {"stepKey": "load", "status": "IN_PROGRESS", "attempts": [{"endTime": 1.0}]}
     assert ops_rest._step(row).status == "RETRYING"

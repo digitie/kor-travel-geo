@@ -50,7 +50,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
             "ops_request_log(request_log_id, request_id, at, method, route, status, duration_ms, "
             "actor, client, error_code)",
             "ops_action(id, created_at, request_id, action, state, result, actor, action_id, "
-            "params, reason, effect)",
+            "params, reason, effect, lease_until)",
             "ops_run_summary(run_id, job_key, status, ended_at)",
             "ops_call_log(call_id, request_id, started_at, target, method, status, "
             "duration_ms, url, error_class)",
@@ -72,7 +72,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Connectio
         conn.exec_driver_sql(
             "INSERT INTO ops.ops_action VALUES "
             "(7, ?, ?, 'failure.ack', 'done', 'accepted', 'operator', 'hidden-id', "
-            "'hidden-params', 'hidden-reason', 'hidden-effect')",
+            "'hidden-params', 'hidden-reason', 'hidden-effect', NULL)",
             (str(at), _RID),
         )
         conn.exec_driver_sql(
@@ -142,6 +142,24 @@ def test_logs_scope_and_validation_before_sql(api: tuple[TestClient, Connection]
     assert client.get("/v1/ops/timeline/bad", headers=_OPERATOR).status_code == 422
     caps = client.get("/v1/ops/capabilities", headers=_OPERATOR).json()["data"]
     assert "logs" in caps["capabilities"]
+
+
+def test_overdue_action_reads_as_unknown(api: tuple[TestClient, Connection]) -> None:
+    """처리할 시간이 지나도록 결과를 적지 못한 동작은 결과를 모르는 것이고, 남았으면 처리 중이다."""
+    client, conn = api
+    now = datetime.now(UTC)
+    for key, lease in ((8, now - timedelta(minutes=5)), (9, now + timedelta(minutes=5))):
+        conn.exec_driver_sql(
+            "INSERT INTO ops.ops_action VALUES (?, ?, NULL, 'run.cancel', 'in_progress', NULL, "
+            "'operator', 'a', NULL, NULL, NULL, ?)",
+            (key, str(now - timedelta(seconds=30)), str(lease)),
+        )
+    response = client.get(f"{_LOGS}?minutes=15&source=audit&q=run.cancel", headers=_OPERATOR)
+    rows = {row["log_id"]: row for row in response.json()["data"]["items"]}
+    assert {key: (row["level"], row["message"]) for key, row in rows.items()} == {
+        "audit:8": ("WARNING", "run.cancel → unknown"),
+        "audit:9": ("INFO", "run.cancel → in_progress"),
+    }
 
 
 def test_logs_filters_and_counts(api: tuple[TestClient, Connection]) -> None:

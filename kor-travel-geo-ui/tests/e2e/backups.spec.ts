@@ -120,6 +120,21 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
     await expect(page.getByText("불일치").first()).toBeVisible();
   });
 
+  test("백업 탭: 마우스 화면에서는 줄의 단추가 한 줄로 놓인다", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockBackupsApi(page);
+    await page.goto("/admin/backups");
+    await page.getByRole("tab", { name: "백업" }).click();
+    const row = page.getByRole("row").filter({ hasText: "kor_travel_geo-20260616.tar.zst" });
+    const actions = row.locator(".icon-actions");
+    await expect(actions).toBeVisible();
+    const boxes = await Promise.all(
+      (await actions.locator("> *").all()).map((action) => action.boundingBox())
+    );
+    expect(boxes.length).toBeGreaterThan(1);
+    expect(new Set(boxes.map((box) => Math.round(box?.y ?? -1))).size).toBe(1);
+  });
+
   test("백업 생성: 폼 제출이 db_backup 생성 요청을 보낸다", async ({ page }) => {
     await mockBackupsApi(page);
     await page.goto("/admin/backups");

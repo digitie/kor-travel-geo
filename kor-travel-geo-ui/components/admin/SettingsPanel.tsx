@@ -293,7 +293,7 @@ function VWorldKeyForm({
   }
 
   return (
-    <form className="form-grid" onSubmit={submit}>
+    <form className="form-grid" method="post" onSubmit={submit}>
       <Field>
         {/* HelpTip은 label 밖 형제 — label 내부 버튼은 RTL getByLabelText 다중 매치를 만든다. */}
         <span className="flex items-center gap-1">
@@ -418,7 +418,7 @@ function RustfsConfigForm({
   }
 
   return (
-    <form className="form-grid" id={RUSTFS_FORM_ID} onSubmit={submit}>
+    <form className="form-grid" id={RUSTFS_FORM_ID} method="post" onSubmit={submit}>
       <Field orientation="horizontal">
         <Checkbox
           checked={draft.enabled}

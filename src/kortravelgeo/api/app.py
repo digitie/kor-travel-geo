@@ -12,6 +12,7 @@ from typing import Any, cast
 from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse, Response
 from kortravelcommon.external_keys.runtime import PublicApiKeys
+from kortravelcommon.ops.collection_console import CollectionConsole
 from kortravelcommon.prometheus_http import HttpObservation, instrument_http
 from kortravelcommon.web.admission import AdmissionEvent, AdmissionMiddleware
 from kortravelcommon.web.metrics_response import metrics_response
@@ -167,6 +168,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ops_live = cast("OpsLive | None", getattr(app.state, "ops_live", None))
     if ops_live is not None:
         ops_live.start()
+    # 수집 화면이 처음 열릴 때 기다리지 않게 미리 읽는다. 실패하면 화면을 열 때 다시 읽는다.
+    ops_collections = cast(
+        "CollectionConsole | None", getattr(app.state, "ops_collections", None)
+    )
+    collection_warm_task = (
+        asyncio.create_task(ops_collections.warm(), name="ktg-ops-collections-warm")
+        if ops_collections is not None
+        else None
+    )
     ops_bridge: OpsBridge | None = None
     if get_settings().ops_bridge_enabled and ops_telemetry is not None and ops_telemetry.engine:
         # 공용 Dagster webserver의 geo 코드 위치 run·step 변화 → 원장, 실패 서명·경보(T-329).
@@ -184,6 +194,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        if collection_warm_task is not None:
+            collection_warm_task.cancel()  # 아래에서 닫는 조회 엔진과 HTTP client를 쓴다
+            with suppress(asyncio.CancelledError):
+                await collection_warm_task
         if ops_bridge is not None:
             await ops_bridge.stop()
         if ops_live is not None:
