@@ -163,7 +163,7 @@ test.describe("파일 관리 /admin/files (T-283)", () => {
   });
 
   test("요약 타일과 통합 목록을 렌더한다", async ({ page }) => {
-    await expect(page.getByText("전체 파일")).toBeVisible();
+    await expect(page.getByText("목록의 파일")).toBeVisible();
     const table = page.getByRole("table", { name: "파일 인벤토리 목록" });
     await expect(table).toBeVisible();
     await expect(table.getByText("도로명주소 한글 전체분")).toBeVisible();
@@ -171,6 +171,10 @@ test.describe("파일 관리 /admin/files (T-283)", () => {
     await expect(table.getByText("서빙 사용 중")).toBeVisible();
     await expect(table.getByText("미등록 객체")).toBeVisible();
     await expect(table.getByText("사용 중", { exact: true })).toBeVisible();
+    // 최근 200건만 받으므로 그 안에서 정렬하는 단추는 두지 않고 범위를 적는다.
+    await expect(table.locator("[aria-sort]")).toHaveCount(0);
+    await expect(page.getByText(/최신순으로 200건까지 보여 줍니다/)).toBeVisible();
+    expect(requestedUrls.some((url) => url.includes("limit=200"))).toBe(true);
   });
 
   test("임시/정리 대상 필터가 쿼리로 전달된다", async ({ page }) => {

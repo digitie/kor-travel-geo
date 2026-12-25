@@ -48,13 +48,16 @@ const KIND_OPTIONS = [
   { value: "orphan_object", label: "저장소 객체" }
 ];
 
+/** 서버는 종류마다 최근 이만큼을 모아 최신순으로 이만큼만 준다. 일부만 정렬하면 전체 순서로 읽히므로 표에서는 정렬하지 않는다. */
+const LIST_LIMIT = 200;
+
 export function FilesPanel() {
   const [kind, setKind] = useState("all");
   const [lifecycle, setLifecycle] = useState("");
   const [temporaryOnly, setTemporaryOnly] = useState(false);
   const [selected, setSelected] = useState<FileInventoryItem | null>(null);
 
-  const listPath = fileInventoryPaths.list({ kind, lifecycle, temporaryOnly });
+  const listPath = fileInventoryPaths.list({ kind, lifecycle, temporaryOnly, limit: LIST_LIMIT });
   const {
     data: inventoryData,
     isPending,
@@ -80,7 +83,6 @@ export function FilesPanel() {
       {
         key: "name",
         header: "이름",
-        sortValue: (row) => row.name,
         cell: (row) => (
           <span className="inline-flex max-w-full items-center gap-2">
             <Badge tone="neutral">{fileKindLabels[row.file_kind] ?? row.file_kind}</Badge>
@@ -93,13 +95,11 @@ export function FilesPanel() {
       {
         key: "category",
         header: "분류",
-        sortValue: (row) => row.category,
         cell: (row) => row.category
       },
       {
         key: "lifecycle",
         header: "상태",
-        sortValue: (row) => row.lifecycle,
         cell: (row) => {
           const meta = lifecycleOf(row.lifecycle);
           return <StatusBadge value={meta.label} tone={badgeToneOf(meta.tone)} />;
@@ -108,7 +108,6 @@ export function FilesPanel() {
       {
         key: "in_use",
         header: "사용",
-        sortValue: (row) => (row.in_use ? 1 : 0),
         cell: (row) =>
           row.in_use ? (
             <Badge tone="ok">사용 중</Badge>
@@ -122,26 +121,22 @@ export function FilesPanel() {
         key: "size",
         header: "크기",
         align: "right",
-        sortValue: (row) => row.size_bytes ?? -1,
         cell: (row) => formatBytes(row.size_bytes)
       },
       {
         key: "acquired",
         header: "받은 시각",
-        sortValue: (row) => row.acquired_at ?? "",
         cell: (row) => formatTimestamp(row.acquired_at)
       },
       {
         key: "loaded",
         header: "마지막 적재",
-        sortValue: (row) => row.last_loaded_at ?? "",
         cell: (row) => formatTimestamp(row.last_loaded_at)
       },
       {
         key: "issues",
         header: "이슈",
         align: "right",
-        sortValue: (row) => row.open_issue_count ?? 0,
         cell: (row) =>
           row.open_issue_count ? (
             <Badge tone="error">{row.open_issue_count}건</Badge>
@@ -160,11 +155,11 @@ export function FilesPanel() {
         framed
         isLoading={isPending}
         items={[
-          { label: "전체 파일", value: summary?.total_count },
+          { label: "목록의 파일", value: summary?.total_count },
           { label: "사용 중", value: summary?.in_use_count },
           { label: "임시/정리 대상", value: summary?.temporary_count },
           {
-            label: "총 용량",
+            label: "목록의 용량",
             value: summary ? formatBytes(summary.total_bytes) : null,
             caption: summary?.open_issue_count
               ? `미해결 이슈 ${summary.open_issue_count}건`
@@ -185,6 +180,10 @@ export function FilesPanel() {
         }
         actions={<RefreshButton busy={isFetching} onClick={() => void refetch()} />}
       >
+        <p className="form-note">
+          종류마다 최근 {LIST_LIMIT}건 안에서 고르고, 모두 합쳐 최신순으로 {LIST_LIMIT}건까지 보여 줍니다. 위의 요약과
+          검색도 이 목록만 봅니다.
+        </p>
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <Field className="w-40">
             <FieldLabel htmlFor="files-kind">종류</FieldLabel>
@@ -248,8 +247,6 @@ export function FilesPanel() {
             columns={columns}
             emptyHint="저장된 파일이 없습니다."
             getSearchText={(row) => `${row.name} ${row.category} ${row.storage_ref ?? ""}`}
-            initialSortKey="acquired"
-            initialSortDir="desc"
             onRowClick={(row) => setSelected(row)}
             rowKey={(row) => `${row.file_kind}:${row.id}`}
             rows={[...items]}

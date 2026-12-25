@@ -83,7 +83,7 @@ test.describe("LIVE admin browser read-only pages", () => {
     await expect(page.getByRole("table", { name: "파일 인벤토리 목록" })).toBeVisible({
       timeout: LIVE_TIMEOUT
     });
-    await expect(page.getByText("전체 파일")).toBeVisible();
+    await expect(page.getByText("목록의 파일")).toBeVisible();
   });
 
   test("/admin/tables renders search and refresh controls", async ({ page }) => {
