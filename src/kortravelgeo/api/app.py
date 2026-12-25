@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from typing import Any, cast
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import ORJSONResponse, Response
 from kortravelcommon.external_keys.runtime import PublicApiKeys
 from kortravelcommon.ops.collection_console import CollectionConsole
@@ -33,6 +33,7 @@ from kortravelgeo.api.admission import (
 )
 from kortravelgeo.api.log_redaction import install_log_redaction
 from kortravelgeo.api.middleware.geoip_gate import install_geoip_gate
+from kortravelgeo.api.openapi_security import declare_security
 from kortravelgeo.api.ops_bridge import OpsBridge
 from kortravelgeo.api.ops_console import (
     OpsLive,
@@ -47,6 +48,7 @@ from kortravelgeo.api.ops_rest import (
     install_ops_rest,
 )
 from kortravelgeo.api.responses import error_payload, register_exception_handlers
+from kortravelgeo.api.security import metrics_access
 from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.exceptions import RateLimitError
 from kortravelgeo.infra.admin_repo import AdminRepository
@@ -249,6 +251,7 @@ def create_app() -> FastAPI:
     _install_request_timing(app)
     _install_performance_monitoring(app, settings)
     _install_client_disconnect_cancellation(app)
+    app.include_router(healthz.root_router)
     app.include_router(healthz.router, prefix="/v1")
     app.include_router(geocode.router, prefix="/v1")
     app.include_router(reverse.router, prefix="/v1")
@@ -270,7 +273,9 @@ def create_app() -> FastAPI:
     # 요청 ID가 가장 바깥이어야 하므로 다른 미들웨어보다 마지막에 붙인다.
     app.state.ops_telemetry = install_ops_telemetry(app, settings)
 
-    @app.get("/metrics", include_in_schema=False)
+    @app.get(
+        "/metrics", include_in_schema=False, dependencies=[Depends(metrics_access(settings))]
+    )
     async def prometheus_metrics(request: Request) -> Response:
         # T-310: the scrape never queries the DB. DB-backed gauges are refreshed off this
         # path by the lifespan task (``_refresh_db_metrics_once``), which keeps last-good
@@ -342,6 +347,7 @@ def _install_openapi_customization(app: FastAPI) -> None:
             for method in _HTTP_METHODS:
                 if method in path_item:
                     _publish_legacy_validation_400(schema, path=path, method=method)
+        declare_security(schema)
         app.openapi_schema = schema
         return schema
 

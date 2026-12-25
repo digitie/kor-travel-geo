@@ -1,3 +1,7 @@
+## 2026-12-25 — 운영 경로와 API 문서
+
+`/health`, `/readyz`, `/version`을 더했다. `/v1/healthz`와 `/v1/readyz`는 그대로 쓸 수 있다. API 문서(OpenAPI)에 경로마다 필요한 인증을 적었다. 운영 환경에서 `/metrics`를 읽으려면 API에 `KTG_METRICS_TOKEN`을 정하고 읽는 쪽이 `Authorization: Bearer`로 보낸다. 새 이미지보다 이 값을 먼저 넣는다.
+
 ## 2026-12-25 — 옛 백업을 새 이미지 하나로 복원
 
 `0044_collection_screen` 이전에 만든 백업을 새 DB에 복원하면 권한을 주는 단계에서 실패했다. 이제 복원 작업이 `alembic upgrade head`까지 돌린 뒤 권한을 준다. Dagster 코드 서버 이미지에도 migration 파일을 넣었다. 덮어 복원은 전처럼 판이 같을 때만 된다. DB는 바꾸지 않는다.

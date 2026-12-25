@@ -1183,7 +1183,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                 "meta": _meta(request, started, extra=extra, sources=[_source("dagster", True)])}
 
     @router.get("/dagster/jobs/{job_key}", response_model=OpsEnvelope[OpsJobDetail],
-                responses={403: problem, 404: problem})
+                responses={403: problem, 404: problem, 422: problem})
     async def ops_job(job_key: str, request: Request, caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
         name = rest.job_name(job_key)
@@ -1321,7 +1321,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return cast("dict[str, Any]", node)
 
     @router.get("/dagster/runs/{run_id}", response_model=OpsEnvelope[OpsRunDetail],
-                responses={403: problem, 404: problem})
+                responses={403: problem, 404: problem, 422: problem})
     async def ops_run(run_id: str, request: Request, caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
         extra = await rest.snapshot_meta()
@@ -1535,7 +1535,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                               page={"page_size": page_size, "next_cursor": next_cursor})}
 
     @router.get("/failures/{signature}", response_model=OpsEnvelope[OpsFailureDetail],
-                responses={403: problem, 404: problem})
+                responses={403: problem, 404: problem, 422: problem})
     async def ops_failure(signature: str, request: Request, caller: Caller = Depends(caller_dep)
                           ) -> Any:
         started = time.monotonic()
@@ -1675,7 +1675,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return _record_response(request, started, _checked_record(caller, action_id, record))
 
     @router.get("/actions/{action_id}", response_model=OpsEnvelope[OpsActionOutcome],
-                responses={403: problem, 404: problem, 409: problem})
+                responses={403: problem, 404: problem, 409: problem, 422: problem})
     async def ops_action_status(action_id: str, request: Request,
                                 caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()
@@ -1732,7 +1732,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         return current if current.state == "done" else record
 
     @router.post("/actions/{action_id}/recover", response_model=OpsEnvelope[OpsActionOutcome],
-                 responses={403: problem, 404: problem, 409: problem})
+                 responses={403: problem, 404: problem, 409: problem, 422: problem})
     async def ops_action_recover(action_id: str, request: Request,
                                  caller: Caller = Depends(caller_dep)) -> Any:
         started = time.monotonic()

@@ -16,10 +16,14 @@ from kortravelgeo.dto.health import (
     ReadinessComponent,
     ReadinessResponse,
     ReadinessStatus,
+    VersionResponse,
 )
 from kortravelgeo.settings import Settings, get_settings
+from kortravelgeo.version import __version__
 
 router = APIRouter(tags=["health"])
+#: 버전 접두가 없는 운영 경로. ``/v1/healthz``와 ``/v1/readyz``는 같은 답을 주는 별칭이다.
+root_router = APIRouter(tags=["health"])
 
 # Relations geocode/search read directly. When they are missing, unpopulated or empty (before
 # the first load, after a restore without MV data, mid refresh) requests return nothing or fall
@@ -33,11 +37,22 @@ SELECT r.relation_name, c.relispopulated
 """
 
 
+@root_router.get("/health")
 @router.get("/healthz")
 async def healthz() -> dict[str, str]:
     return liveness()
 
 
+@root_router.get("/version")
+async def version() -> VersionResponse:
+    return VersionResponse(service="kor-travel-geo-api", version=__version__)
+
+
+@root_router.get(
+    "/readyz",
+    response_model=ReadinessResponse,
+    response_model_exclude_none=True,
+)
 @router.get(
     "/readyz",
     response_model=ReadinessResponse,

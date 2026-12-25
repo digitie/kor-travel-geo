@@ -24,3 +24,8 @@ class ReadinessResponse(FrozenModel):
     ready: bool
     degraded: bool
     components: dict[str, ReadinessComponent]
+
+
+class VersionResponse(FrozenModel):
+    service: str
+    version: str

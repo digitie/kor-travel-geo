@@ -24,6 +24,7 @@ from fastapi import Depends, Request
 from kortravelcommon.admin_roles import ADMIN, BASELINE_ROLES, OPERATOR, VIEWER, expand_roles
 from kortravelcommon.auth import constant_time_equal, peer_in_networks
 from kortravelcommon.ops.context import actor_var
+from kortravelcommon.web.metrics_auth import bearer_metrics_dependency
 
 from kortravelgeo.core.source_events import (
     SOURCE_AUDIT_EVENT_TYPES,
@@ -69,6 +70,7 @@ __all__ = [
     "SOURCE_UPLOAD_REGISTER",
     "RequestContext",
     "get_request_context",
+    "metrics_access",
     "presents_admin_identity",
     "require_role",
     "resolve_request_context",
@@ -286,3 +288,14 @@ def require_role(
         return context
 
     return dependency
+
+
+def metrics_access(settings: Settings) -> Callable[..., None]:
+    """``/metrics``를 읽을 수 있는 요청인지 본다. 지표 전용 Bearer 토큰만 받는다.
+
+    토큰이 다르면 401이다. 토큰을 정하지 않으면 운영에서는 404, 개발 환경에서는 그대로 연다.
+    """
+    token = settings.metrics_token.get_secret_value() if settings.metrics_token else None
+    if not token and not settings.is_production:
+        return lambda: None
+    return bearer_metrics_dependency(token)
