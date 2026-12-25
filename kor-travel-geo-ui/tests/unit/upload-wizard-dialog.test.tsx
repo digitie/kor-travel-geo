@@ -332,8 +332,34 @@ describe("UploadWizardDialog (#201)", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await act(async () => fail(new Error("연결이 끊겼습니다")));
     expect(useToastStore.getState().toasts).toMatchObject([
-      { tone: "error", title: "도로명주소 한글 전체분 업로드 실패", description: "연결이 끊겼습니다" }
+      { tone: "error", title: "도로명주소 한글 전체분 업로드 실패: rnaddrkor.zip", description: "연결이 끊겼습니다" }
     ]);
+  });
+
+  it.each([
+    ["요청 실패", () => Promise.reject(new Error("점검 서버 오류")), "점검 서버 오류"],
+    ["점검 불합격", () => Promise.resolve({ outcome: "failed", parts: [] }), "점검을 통과하지 못했습니다"]
+  ])("파일을 다 올린 뒤의 %s는 업로드 실패가 아니라 사전 점검 실패로 알린다", async (_name, settle, message) => {
+    let finish: () => void = () => {};
+    apiMocks.postJson.mockImplementation((path: string) =>
+      path.includes("/preview-validate")
+        ? new Promise((resolve, reject) => { finish = () => void settle().then(resolve, reject); })
+        : Promise.resolve(SESSION)
+    );
+    multipartMocks.uploadSlotFile.mockResolvedValue(SESSION);
+    renderDialog();
+    fireEvent.click(screen.getByRole("option", { name: /도로명주소 한글 전체분/ }));
+    fireEvent.change(await screen.findByLabelText("기준년월"), { target: { value: "202605" } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    fireEvent.change(screen.getByLabelText("업로드할 파일 선택"), {
+      target: { files: [new File(["x"], "rnaddrkor.zip", { type: "application/zip" })] }
+    });
+    await waitFor(() => expect(apiMocks.postJson.mock.calls.some(([path]) => path.includes("/preview-validate"))).toBe(true));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await act(async () => finish());
+    await waitFor(() => expect(useToastStore.getState().toasts).toMatchObject([
+      { tone: "error", title: "도로명주소 한글 전체분 사전 점검 실패", description: expect.stringContaining(message) }
+    ]));
   });
 
   it("#201 review fix: blocks an oversized file before creating a session", async () => {

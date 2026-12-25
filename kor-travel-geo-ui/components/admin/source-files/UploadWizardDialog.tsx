@@ -205,8 +205,21 @@ function UploadWizard({
 
   /** 창 안에 실패를 보인다. 그사이 창을 닫았으면 볼 곳이 없으므로 알림으로 띄운다. */
   function fail(title: string, message: string) {
+    // 응답만 잃었으면 서버에서는 끝났을 수 있으므로 실제 상태를 다시 읽는다.
+    void queryClient.invalidateQueries({ queryKey: ["upload-sessions"] });
     if (mounted.current) dispatch({ busy: false, error: message });
     else toast.error(title, message);
+  }
+
+  async function runPreview(sessionId: string, label: string) {
+    try {
+      const result = await previewValidate.mutateAsync(sessionId);
+      if (mounted.current) dispatch({ busy: false, preview: result });
+      else if (result.outcome === "failed")
+        toast.error(`${label} 사전 점검 실패`, "올린 파일이 점검을 통과하지 못했습니다. 업로드 창에서 파일을 다시 확인하세요.");
+    } catch (err) {
+      fail(`${label} 사전 점검 실패`, getErrorMessage(err));
+    }
   }
 
   async function openSession(displayName: string): Promise<UploadSessionStatus> {
@@ -241,7 +254,7 @@ function UploadWizard({
     try {
       dispatch({ session: await openSession(category!.label), busy: false });
     } catch (err) {
-      dispatch({ busy: false, error: getErrorMessage(err) });
+      fail(`${category!.label} 업로드 세션 열기 실패`, getErrorMessage(err));
     }
   }
 
@@ -262,7 +275,7 @@ function UploadWizard({
         ? newSession.file_slots.find((item) => item.slot === slotId)
         : newSession.file_slots[0];
       if (!slot) {
-        dispatch({ busy: false, error: "세션에 업로드 슬롯이 없습니다" });
+        fail(`${category.label} 업로드 실패: ${selectedFile.name}`, "세션에 업로드 슬롯이 없습니다");
         return;
       }
       // Clear this slot even when the last attempt failed before local state refreshed.
@@ -285,26 +298,20 @@ function UploadWizard({
         dispatch({ busy: false });
         return;
       }
-      const result = await previewValidate.mutateAsync(newSession.upload_session_id);
-      dispatch({ busy: false, preview: result });
+      await runPreview(newSession.upload_session_id, category.label);
     } catch (err) {
       const message =
         err instanceof ApiError && err.status === 409
           ? "이미 같은 카테고리·기준월의 업로드 세션이 진행 중입니다 — 세션 정보를 확인할 수 없어 재개하지 못했습니다."
           : getErrorMessage(err);
-      fail(`${category.label} 업로드 실패`, message);
+      fail(`${category.label} 업로드 실패: ${selectedFile.name}`, message);
     }
   }
 
   async function handleRetryPreview() {
     if (!session) return;
     dispatch({ busy: true, error: null });
-    try {
-      const result = await previewValidate.mutateAsync(session.upload_session_id);
-      dispatch({ busy: false, preview: result });
-    } catch (err) {
-      fail("원천 파일 사전 점검 실패", getErrorMessage(err));
-    }
+    await runPreview(session.upload_session_id, category?.label ?? "원천 파일");
   }
 
   const [handleRegister] = useSingleRun(async () => {
