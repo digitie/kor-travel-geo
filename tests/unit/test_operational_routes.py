@@ -115,3 +115,8 @@ def test_ops_routes_answer_bad_queries_as_declared(
 def test_ops_routes_declare_problem_json_for_422() -> None:
     for method, path, operation in _operations():
         assert "HTTPValidationError" not in str(operation["responses"]), (method, path)
+
+
+def test_openapi_has_no_unused_validation_models() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+    assert not {"HTTPValidationError", "ValidationError"} & schemas.keys()

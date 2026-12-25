@@ -349,11 +349,20 @@ def _install_openapi_customization(app: FastAPI) -> None:
             for method in _HTTP_METHODS:
                 if method in path_item:
                     _publish_legacy_validation_400(schema, path=path, method=method)
+        _drop_unused_validation_schemas(schema)
         declare_security(schema)
         app.openapi_schema = schema
         return schema
 
     app.openapi = custom_openapi  # type: ignore[method-assign]
+
+
+def _drop_unused_validation_schemas(schema: dict[str, Any]) -> None:
+    """FastAPI의 기본 422 모델을 어느 응답도 쓰지 않으면 지운다."""
+    schemas = schema.get("components", {}).get("schemas", {})
+    for name in ("HTTPValidationError", "ValidationError"):
+        if f"'#/components/schemas/{name}'" not in str(schema):
+            schemas.pop(name, None)
 
 
 def _drop_validation_422(schema: dict[str, Any], *, path: str, method: str) -> None:
