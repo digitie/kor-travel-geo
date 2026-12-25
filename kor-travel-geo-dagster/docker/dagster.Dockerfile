@@ -148,6 +148,10 @@ COPY --chown=appuser:appuser kor-travel-geo-dagster/docker/workspace.yaml /opt/d
 # T-322: storage URL 드라이버 guard. compose는 `command:`만 주므로 세 서비스 모두 이 ENTRYPOINT를 거친다.
 COPY --chmod=0755 kor-travel-geo-dagster/docker/entrypoint.sh /usr/local/bin/ktg-dagster-entrypoint
 
+# 소스 커밋. `/version`과 백업·릴리스 기록이 읽는다. 앞 layer의 cache를 지키려고 맨 뒤에서 받는다.
+ARG GIT_COMMIT=
+RUN printf '%s' "$GIT_COMMIT" > /app/GIT_COMMIT
+
 USER appuser
 
 EXPOSE 12502 12503

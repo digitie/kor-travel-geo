@@ -102,3 +102,19 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh
   (Common frontend guard가 Node Dockerfile RUN에 정적 script만 허용; UI 점검 argv의 정본은 Manager Compose).
 - 계약 시험은 `tests/unit/test_image_curl_healthcheck.py`이며 선언된 argv를 host curl로 실행한다.
 - Manager Compose의 명시 healthcheck가 이미지 값보다 우선한다. 운영 적용은 Manager 쪽 전환·재배포로 한다.
+
+## 이미지에 커밋 적기
+
+API와 Dagster 이미지를 만들 때 두 이미지 모두에 `--build-arg GIT_COMMIT=<40자리 커밋>`과
+`--label org.opencontainers.image.revision=<같은 커밋>`을 넘긴다. 커밋하지 않은 변경이 없는
+checkout에서 만든다. 빠뜨려도 빌드와 배포는 성공하지만 API는 `/version`의 `commit`이 `null`이 되고, Dagster가 만드는 백업
+기록의 커밋은 `unknown`이 된다.
+
+교체하기 전에 두 이미지의 파일이 이미지 라벨의 커밋과 같은지 본다. 다르거나 비어 있으면 교체하지 않는다.
+
+```bash
+docker run --rm --entrypoint cat <이미지> /app/GIT_COMMIT
+docker image inspect <이미지> -f '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+교체한 뒤 API는 `/version`으로, Dagster는 컨테이너의 `/app/GIT_COMMIT`으로 확인한다.

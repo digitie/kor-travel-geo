@@ -297,7 +297,12 @@ guard_running() {
 build_api() {
   require_docker
   log "building API image: $API_IMAGE"
-  docker build -f "$ROOT_DIR/docker/api.Dockerfile" -t "$API_IMAGE" "$ROOT_DIR"
+  # 커밋하지 않은 변경이 있으면 이미지의 내용이 HEAD와 다르므로 커밋을 적지 않는다.
+  local commit="" changes
+  if changes="$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null)" && [[ -z "$changes" ]]; then
+    commit="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+  fi
+  docker build -f "$ROOT_DIR/docker/api.Dockerfile" --build-arg "GIT_COMMIT=$commit" -t "$API_IMAGE" "$ROOT_DIR"
 }
 
 build_ui() {

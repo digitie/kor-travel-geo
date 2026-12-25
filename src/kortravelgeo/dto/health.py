@@ -29,3 +29,4 @@ class ReadinessResponse(FrozenModel):
 class VersionResponse(FrozenModel):
     service: str
     version: str
+    commit: str | None = Field(description="이미지를 만든 소스 커밋. 알 수 없으면 null이다.")

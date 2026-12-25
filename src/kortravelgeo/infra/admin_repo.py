@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
@@ -73,7 +72,7 @@ from kortravelgeo.infra.metrics import (
 )
 from kortravelgeo.infra.publication import PublicationGuard
 from kortravelgeo.infra.uploads import extract_upload_set_ids
-from kortravelgeo.version import __version__
+from kortravelgeo.version import __version__, source_commit
 
 from ._rows import map_consistency_report, map_load_job
 
@@ -2913,7 +2912,7 @@ SELECT current_setting('server_version') AS postgres_version,
     if row["alembic_version_table"] is not None:
         alembic_revision = await conn.scalar(text("SELECT version_num FROM alembic_version"))
     return {
-        "git_commit": os.environ.get("KTG_GIT_COMMIT", __version__),
+        "git_commit": source_commit() or __version__,
         "alembic_revision": _optional_text(alembic_revision),
         "postgres_version": _optional_text(row.get("postgres_version")),
         "postgis_version": _optional_text(row.get("postgis_version")),

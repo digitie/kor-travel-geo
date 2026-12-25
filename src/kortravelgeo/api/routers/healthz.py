@@ -19,7 +19,7 @@ from kortravelgeo.dto.health import (
     VersionResponse,
 )
 from kortravelgeo.settings import Settings, get_settings
-from kortravelgeo.version import __version__
+from kortravelgeo.version import __version__, source_commit
 
 router = APIRouter(tags=["health"])
 #: 버전 접두가 없는 운영 경로. ``/v1/healthz``와 ``/v1/readyz``는 같은 답을 주는 별칭이다.
@@ -45,7 +45,9 @@ async def healthz() -> dict[str, str]:
 
 @root_router.get("/version")
 async def version() -> VersionResponse:
-    return VersionResponse(service="kor-travel-geo-api", version=__version__)
+    return VersionResponse(
+        service="kor-travel-geo-api", version=__version__, commit=source_commit()
+    )
 
 
 @root_router.get(

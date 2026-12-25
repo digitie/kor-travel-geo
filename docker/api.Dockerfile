@@ -81,6 +81,10 @@ RUN groupadd --system --gid 10001 appuser \
 # 최종 runtime interpreter/root로 stdlib cache를 준비한다. 런타임 health에서는 컴파일하지 않는다.
 RUN python -I -m kortravelcommon.build_bytecode --stdlib
 
+# 소스 커밋. `/version`과 백업·릴리스 기록이 읽는다. 앞 layer의 cache를 지키려고 맨 뒤에서 받는다.
+ARG GIT_COMMIT=
+RUN printf '%s' "$GIT_COMMIT" > /app/GIT_COMMIT
+
 USER 10001:10001
 RUN test "$(id -u)" = 10001 && test -w /app/data \
     && pg_dump --version | grep -F ' 18.' \
