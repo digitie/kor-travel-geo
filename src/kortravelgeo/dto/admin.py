@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from kortravelcommon.geo_data_version import DATA_TOKEN_PATTERN
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from .common import FrozenModel
 
@@ -821,7 +821,7 @@ class BenchmarkArtifactRegisterRequest(FrozenModel):
     storage_uri: str | None = Field(default=None, max_length=1024)
     size_bytes: int | None = Field(default=None, ge=0)
     sha256: str | None = Field(default=None, min_length=64, max_length=64)
-    captured_at: datetime | None = None
+    captured_at: AwareDatetime | None = None
     notes: str | None = Field(default=None, max_length=1000)
 
 
@@ -1016,8 +1016,8 @@ class MaintenanceWindowCreate(FrozenModel):
     kind: MaintenanceWindowKind
     reason: str = Field(min_length=1, max_length=1000)
     confirmation: str = Field(min_length=3, max_length=200)
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
+    starts_at: AwareDatetime | None = None
+    ends_at: AwareDatetime | None = None
     requested_by: str | None = None
     approved_by: str | None = None
     blocks: dict[str, Any] = Field(default_factory=dict)

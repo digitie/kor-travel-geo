@@ -377,7 +377,9 @@ T-175 이후 `RegionHint`는 `sig_cd`와 `bjd_cd`의 prefix 일관성을 검증�
 app = FastAPI(
     title="kor-travel-geo", version="0.1.0",
     default_response_class=ORJSONResponse, lifespan=lifespan,
-    docs_url="/v1/docs", openapi_url="/v1/openapi.json",
+    docs_url="/v1/docs" if settings.api_docs_enabled else None,
+    redoc_url="/v1/redoc" if settings.api_docs_enabled else None,
+    openapi_url="/v1/openapi.json",
 )
 app.add_middleware(RequestIdMiddleware)
 app.add_middleware(LoggingMiddleware)

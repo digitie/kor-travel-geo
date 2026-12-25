@@ -242,7 +242,9 @@ def create_app() -> FastAPI:
         version=__version__,
         default_response_class=ORJSONResponse,
         lifespan=lifespan,
-        docs_url="/v1/docs",
+        # 문서 화면은 켠 곳에서만 연다(공용 OpenAPI 규약 S12). 명세 파일은 늘 준다.
+        docs_url="/v1/docs" if settings.api_docs_enabled else None,
+        redoc_url="/v1/redoc" if settings.api_docs_enabled else None,
         openapi_url="/v1/openapi.json",
     )
     register_exception_handlers(app)
