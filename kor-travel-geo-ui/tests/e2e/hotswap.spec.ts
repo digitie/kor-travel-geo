@@ -139,7 +139,7 @@ async function gotoHotSwap(page: Page) {
 async function buildPlan(page: Page) {
   const planPanel = panel(page, /DB 교체 계획/);
   await planPanel.getByLabel("복원된 DB 이름", { exact: true }).fill("kor_travel_geo_restore");
-  await planPanel.getByRole("button", { name: "plan 생성" }).click();
+  await planPanel.getByRole("button", { name: "계획 만들기" }).click();
 }
 
 test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
@@ -171,7 +171,7 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
 
     // window 열기·실행 버튼이 차단된다.
     await expect(
-      panel(page, /Maintenance window/).getByRole("button", { name: /maintenance window 열기/ })
+      panel(page, /유지보수 윈도우/).getByRole("button", { name: /유지보수 윈도우 열기/ })
     ).toBeDisabled();
     await expect(panel(page, /위험/).getByRole("button", { name: /DB 교체 실행/ })).toBeDisabled();
   });
@@ -189,8 +189,8 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await expect(submit).toBeDisabled();
 
     // maintenance window 열기.
-    const windowPanel = panel(page, /Maintenance window/);
-    await windowPanel.getByRole("button", { name: /maintenance window 열기/ }).click();
+    const windowPanel = panel(page, /유지보수 윈도우/);
+    await windowPanel.getByRole("button", { name: /유지보수 윈도우 열기/ }).click();
     await expect(windowPanel.getByText("활성", { exact: true })).toBeVisible();
 
     // 틀린 confirmation → 차단, 정확 → 실행 가능.
@@ -204,8 +204,8 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     );
     await submit.click();
     await swapRequest;
-    await expect(execPanel.getByText("swap 완료", { exact: true })).toBeVisible();
-    await expect(execPanel.locator("p", { hasText: "smoke: true" })).toBeVisible();
+    await expect(execPanel.getByText("교체 완료", { exact: true })).toBeVisible();
+    await expect(execPanel.locator("p", { hasText: "교체 뒤 동작 확인: 정상" })).toBeVisible();
   });
 
   test("source 재검증 + rollback confirmation 게이팅", async ({ page }) => {
@@ -213,18 +213,18 @@ test.describe("Hot-swap 탭 /admin/backups (T-257)", () => {
     await gotoHotSwap(page);
     await buildPlan(page);
 
-    const sidePanel = panel(page, /source 재검증/);
+    const sidePanel = panel(page, /원천 재검증/);
 
     // source 재검증.
-    await sidePanel.getByRole("button", { name: "source 재검증" }).click();
+    await sidePanel.getByRole("button", { name: "원천 재검증" }).click();
     await expect(sidePanel.getByText("검증됨", { exact: true })).toBeVisible();
-    await expect(sidePanel.locator("p", { hasText: "mismatch 0" })).toBeVisible();
+    await expect(sidePanel.locator("p", { hasText: "불일치 0건" })).toBeVisible();
 
     // rollback confirmation 게이팅.
-    const rollbackButton = sidePanel.getByRole("button", { name: /rollback 실행/ });
-    await sidePanel.getByLabel("rollback 확인 문구").fill("ROLLBACK wrong");
+    const rollbackButton = sidePanel.getByRole("button", { name: /되돌리기 실행/ });
+    await sidePanel.getByLabel("되돌리기 확인 문구").fill("ROLLBACK wrong");
     await expect(rollbackButton).toBeDisabled();
-    await sidePanel.getByLabel("rollback 확인 문구").fill("ROLLBACK kor_travel_geo");
+    await sidePanel.getByLabel("되돌리기 확인 문구").fill("ROLLBACK kor_travel_geo");
     await expect(rollbackButton).toBeEnabled();
 
     const rollbackRequest = page.waitForRequest(

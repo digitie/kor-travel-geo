@@ -8,6 +8,7 @@ import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { WizardSteps } from "@kor-travel/ui/wizard-steps";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { pendingProps, useSingleRun } from "@kor-travel/ui/pending";
 import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import {
@@ -260,7 +261,7 @@ export function UploadWizardDialog({
     }
   }
 
-  async function handleRegister() {
+  const [handleRegister] = useSingleRun(async () => {
     if (!session) return;
     dispatch({ busy: true, error: null });
     try {
@@ -272,7 +273,7 @@ export function UploadWizardDialog({
     } catch (err) {
       dispatch({ busy: false, error: getErrorMessage(err) });
     }
-  }
+  });
 
   const controller = {
     categories,
@@ -660,9 +661,10 @@ function UploadPreviewStep({ controller }: { controller: UploadWizardController 
           이전
         </Button>
         <Button
-          disabled={!preview || preview.outcome === "failed" || busy}
+          disabled={!preview || preview.outcome === "failed"}
           onClick={() => dispatch({ step: 4 })}
           type="button"
+          {...pendingProps(busy)}
         >
           다음
         </Button>

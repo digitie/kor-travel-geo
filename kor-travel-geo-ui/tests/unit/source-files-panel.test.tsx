@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SourceFilesPanel } from "@/components/admin/source-files/SourceFilesPanel";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -514,6 +514,32 @@ describe("SourceFilesPanel", () => {
         })
       )
     );
+  });
+
+  it("영구 삭제는 이어서 눌러도 한 번만 보내고, 진행 중에 다시 열어도 눌리지 않는다", async () => {
+    let finish: (value: unknown) => void = () => {};
+    apiMocks.postJson.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const deletes = () =>
+      apiMocks.postJson.mock.calls.filter(([path]) => path === "/admin/source-files/bulk-hard-delete").length;
+    renderPanel("reconcile");
+    fireEvent.click(await screen.findByLabelText(/정리 대상 선택:/));
+    fireEvent.click(screen.getByRole("button", { name: /선택 항목 영구 삭제/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "원천 객체 영구 삭제" });
+    fireEvent.change(within(dialog).getByLabelText("hard-delete 확인 문구"), {
+      target: { value: "HARD-DELETE-SOURCES" }
+    });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /manifest 없이 진행/ }));
+    const execute = within(dialog).getByRole("button", { name: /영구 삭제 실행/ });
+    act(() => {
+      execute.click();
+      execute.click();
+    });
+    await waitFor(() => expect(deletes()).toBe(1));
+    await act(async () => finish({
+      requested_count: 1, hard_deleted_count: 1, delete_failed_count: 0, skipped_count: 0,
+      results: [], affected_match_set_ids: []
+    }));
+    expect(deletes()).toBe(1);
   });
 
   it("capacity가 한도 초과면 retention 경고(T-212 UI 경고)를 노출한다", async () => {

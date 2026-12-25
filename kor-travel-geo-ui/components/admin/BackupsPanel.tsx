@@ -298,6 +298,9 @@ function BackupsWorkflowGuide({
   );
 }
 
+/** 서버는 최신순으로 이만큼만 준다. 일부만 정렬하면 전체 순서로 읽히므로 표에서는 정렬하지 않는다. */
+const LIST_LIMIT = 50;
+
 function useBackupsPanelController() {
   const [backupForm, setBackupForm] = useState<BackupFormState>(initialBackupFormState);
   const [panelState, setPanelState] = useState<BackupsPanelState>(initialBackupsPanelState);
@@ -319,14 +322,19 @@ function useBackupsPanelController() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [nextArtifacts, nextJobs] = await Promise.all([
-        requestJson<BackupArtifact[]>("/admin/backups?limit=50"),
-        requestJson<LoadJobStatus[]>("/admin/jobs?limit=50")
+      // 작업은 종류별로 받는다. 한 번에 받으면 다른 작업이 많을 때 백업·복원이 50건 밖으로 밀려난다.
+      const [nextArtifacts, ...nextJobs] = await Promise.all([
+        requestJson<BackupArtifact[]>(`/admin/backups?limit=${LIST_LIMIT}`),
+        ...["db_backup", "db_restore"].map(async (kind) =>
+          (await requestJson<LoadJobStatus[]>(`/admin/jobs?kind=${kind}&limit=${LIST_LIMIT}`)).filter(
+            (job) => job.kind === kind
+          )
+        )
       ]);
       setPanelState((current) => ({
         ...current,
         artifacts: nextArtifacts,
-        jobRows: nextJobs.filter((job) => job.kind === "db_backup" || job.kind === "db_restore")
+        jobRows: nextJobs.flat()
       }));
     } catch (error) {
       setPanelState((current) => ({
@@ -639,26 +647,22 @@ function BackupJobsPanel({
     {
       key: "job",
       header: "작업",
-      sortValue: (job) => job.job_id,
       cell: (job) => job.job_id
     },
     {
       key: "kind",
       header: "종류",
-      sortValue: (job) => job.kind,
       cell: (job) => <span title={job.kind}>{kindLabel(job.kind)}</span>
     },
     {
       key: "state",
       header: "상태",
-      sortValue: (job) => job.state,
       cell: (job) => <StatusBadge value={job.state} />
     },
     {
       key: "progress",
       header: "진행률",
       align: "right",
-      sortValue: (job) => job.progress,
       cell: (job) => `${Math.round(job.progress * 100)}%`
     },
     {
@@ -712,6 +716,7 @@ function BackupJobsPanel({
           ) : null}
         </div>
       ) : null}
+      <p className="form-note">백업, 복원 순으로 각각 최근 {LIST_LIMIT}건을 최신순으로 보여 줍니다.</p>
       <VirtualTable
         as="table"
         caption="백업/복원 작업 목록"
@@ -799,6 +804,7 @@ function BackupArtifactsPanel({
   }, [rows, query]);
   return (
     <Panel title="백업본">
+      <p className="form-note">최근 {LIST_LIMIT}건을 최신순으로 보여 줍니다. 검색도 이 안에서 찾습니다.</p>
       <div className="vtable-toolbar">
         <Input
           aria-label="목록 검색"
@@ -831,7 +837,6 @@ function BackupArtifactsPanel({
         )}
         retentionLabels={BACKUP_RETENTION_LABELS_GEO}
         sizeBase={1000}
-        sortable
         stateLabels={BACKUP_STATE_LABELS_GEO}
       />
       {viewing ? <ManifestViewer artifact={viewing} onClose={() => setViewing(null)} /> : null}

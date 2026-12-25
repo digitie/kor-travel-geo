@@ -51,7 +51,7 @@ describe("HotSwapTab (T-250)", () => {
     fireEvent.change(screen.getByLabelText("복원된 DB 이름"), {
       target: { value: "kor_travel_geo_restore" }
     });
-    fireEvent.click(screen.getByRole("button", { name: "plan 생성" }));
+    fireEvent.click(screen.getByRole("button", { name: "계획 만들기" }));
 
     // plan rendered with the can-execute badge
     await waitFor(() => expect(screen.getByText("kor_travel_geo_previous")).toBeTruthy());
@@ -62,8 +62,8 @@ describe("HotSwapTab (T-250)", () => {
     expect((execBtn as HTMLButtonElement).disabled).toBe(true);
 
     // open the maintenance window
-    fireEvent.click(screen.getByRole("button", { name: /maintenance window 열기/ }));
-    await waitFor(() => expect(screen.getByText(/window mw-1/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /유지보수 윈도우 열기/ }));
+    await waitFor(() => expect(screen.getByText(/윈도우 mw-1/)).toBeTruthy());
 
     // still disabled until the exact typed confirmation is entered
     expect((execBtn as HTMLButtonElement).disabled).toBe(true);
@@ -94,13 +94,13 @@ describe("HotSwapTab (T-250)", () => {
     fireEvent.change(screen.getByLabelText("복원된 DB 이름"), {
       target: { value: "kor_travel_geo_restore" }
     });
-    const planButton = screen.getByRole("button", { name: "plan 생성" });
+    const planButton = screen.getByRole("button", { name: "계획 만들기" });
     expect((planButton as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(planButton);
     expect(apiMocks.postJson).not.toHaveBeenCalled();
     // source 재검증은 DB 수명주기 권한이 필요 없으므로 그대로 쓸 수 있다
     expect(
-      (screen.getByRole("button", { name: "source 재검증" }) as HTMLButtonElement).disabled
+      (screen.getByRole("button", { name: "원천 재검증" }) as HTMLButtonElement).disabled
     ).toBe(false);
   });
 
@@ -115,7 +115,7 @@ describe("HotSwapTab (T-250)", () => {
       target: { value: "kor_travel_geo_restore" }
     });
     expect(
-      (screen.getByRole("button", { name: "plan 생성" }) as HTMLButtonElement).disabled
+      (screen.getByRole("button", { name: "계획 만들기" }) as HTMLButtonElement).disabled
     ).toBe(false);
   });
 
@@ -130,12 +130,12 @@ describe("HotSwapTab (T-250)", () => {
     fireEvent.change(screen.getByLabelText("복원된 DB 이름"), {
       target: { value: "kor_travel_geo_restore" }
     });
-    fireEvent.click(screen.getByRole("button", { name: "plan 생성" }));
+    fireEvent.click(screen.getByRole("button", { name: "계획 만들기" }));
 
     await waitFor(() => expect(screen.getByText(/does not exist in cluster/)).toBeTruthy());
     expect(screen.getByText("불가")).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: /maintenance window 열기/ }) as HTMLButtonElement).disabled
+      (screen.getByRole("button", { name: /유지보수 윈도우 열기/ }) as HTMLButtonElement).disabled
     ).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UploadWizardDialog } from "@/components/admin/source-files/UploadWizardDialog";
@@ -210,6 +210,48 @@ describe("UploadWizardDialog (#201)", () => {
     const doneScreen = screen.getByText(/업로드가 등록됐습니다/).closest(".wizard-done") as HTMLElement;
     fireEvent.click(within(doneScreen).getByRole("button", { name: "닫기" }));
     expect(onCompleted).toHaveBeenCalled();
+  });
+
+  it("등록 중에는 두 번 눌러도 한 번만 보내고 다음으로도 넘어가지 않는다", async () => {
+    let finish: (value: unknown) => void = () => {};
+    apiMocks.postJson.mockImplementation((path: string) => {
+      if (path.includes("/preview-validate")) return Promise.resolve({ outcome: "passed", parts: [] });
+      if (path.includes("/register")) return new Promise((resolve) => { finish = resolve; });
+      return Promise.resolve(SESSION);
+    });
+    multipartMocks.uploadSlotFile.mockResolvedValue(SESSION);
+    const registers = () => apiMocks.postJson.mock.calls.filter(([path]) => path.includes("/register")).length;
+    renderDialog();
+    fireEvent.click(screen.getByRole("option", { name: /도로명주소 한글 전체분/ }));
+    fireEvent.change(await screen.findByLabelText("기준년월"), { target: { value: "202605" } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    fireEvent.change(screen.getByLabelText("업로드할 파일 선택"), {
+      target: { files: [new File(["x"], "rnaddrkor.zip", { type: "application/zip" })] }
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "다음" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    // 화면이 다시 그려지기 전에 온 두 번째 누르기까지 막는다.
+    const register = screen.getByRole("button", { name: "등록" });
+    act(() => {
+      register.click();
+      register.click();
+    });
+    await waitFor(() => expect(registers()).toBe(1));
+
+    // 앞 단계로 돌아가도 처리 중인 단추는 초점을 받지만 눌리지 않는다.
+    fireEvent.click(screen.getByRole("button", { name: "이전" }));
+    const next = screen.getByRole("button", { name: "다음" });
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute("aria-disabled", "true");
+    next.focus();
+    expect(next).toHaveFocus();
+    fireEvent.click(next);
+    expect(screen.queryByRole("button", { name: "등록" })).toBeNull();
+
+    await act(async () => finish({ ...SESSION, state: "available" }));
+    expect(next).not.toHaveAttribute("aria-disabled");
+    expect(registers()).toBe(1);
   });
 
   it("#201 review fix: blocks an oversized file before creating a session", async () => {
