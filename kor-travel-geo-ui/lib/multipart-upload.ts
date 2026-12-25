@@ -92,13 +92,13 @@ export async function uploadSlotFile({
     if (!response.ok) {
       const text = await response.text();
       report({ state: "error", error: text, uploadedBytes, partsDone: completedParts });
-      throw new ApiError(response.status, text || `${response.status} part upload failed`);
+      throw new ApiError(response.status, text || `${response.status} part upload failed`, response.headers.get("x-request-id"));
     }
     const part = (await response.json()) as UploadPartResponse;
     if (part.received_bytes !== blob.size) {
       const error = `파트 ${partNumber} 수신 크기가 원본과 다릅니다 (${part.received_bytes}/${blob.size})`;
       report({ state: "error", error, uploadedBytes, partsDone: completedParts });
-      throw new ApiError(response.status, error);
+      throw new ApiError(response.status, error, response.headers.get("x-request-id"));
     }
     uploadedBytes += blob.size;
     completedParts += 1;
@@ -127,7 +127,7 @@ export async function uploadSlotFile({
   if (!session.ok) {
     const text = await session.text();
     report({ state: "error", error: text, uploadedBytes, partsDone: partsTotal });
-    throw new ApiError(session.status, text || "multipart complete failed");
+    throw new ApiError(session.status, text || "multipart complete failed", session.headers.get("x-request-id"));
   }
   report({ state: "done", uploadedBytes, partsDone: partsTotal });
   return (await session.json()) as UploadSessionStatus;

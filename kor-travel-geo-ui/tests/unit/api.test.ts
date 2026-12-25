@@ -5,6 +5,7 @@ import {
   backendPath,
   getErrorMessage,
   postPublicJson,
+  requestJson,
   parseApiErrorEnvelope,
   resultErrorMessage
 } from "@/lib/api";
@@ -263,5 +264,22 @@ describe("apiErrorResult / resultErrorMessage", () => {
     expect(apiErrorResult(new Error("network down"))).toEqual({ error: "network down" });
     expect(resultErrorMessage({ status: "OK", candidates: [] })).toBeNull();
     expect(resultErrorMessage(null)).toBeNull();
+  });
+});
+
+describe("요청 번호", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("실패한 응답의 x-request-id를 오류에 남긴다", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 503, headers: { "x-request-id": "req-1" } }))
+    );
+    await expect(requestJson("/admin/jobs")).rejects.toMatchObject({ status: 503, requestId: "req-1" });
+  });
+
+  it("헤더가 없으면 null이다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    await expect(requestJson("/admin/jobs")).rejects.toMatchObject({ requestId: null });
   });
 });

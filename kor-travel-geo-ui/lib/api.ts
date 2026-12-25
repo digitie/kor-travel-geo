@@ -7,11 +7,14 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/proxy";
 
 export class ApiError extends Error {
   status: number;
+  /** 서버 로그와 잇는 요청 번호. 서버까지 가지 못했거나 헤더가 없으면 null이다. */
+  requestId: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, requestId: string | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.requestId = requestId;
   }
 
   /** message(=raw 응답 본문)가 JSON이면 파싱해 반환하고, 아니면 null. */
@@ -193,7 +196,11 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
       window.location.assign(`/login?next=${next}`);
     }
     const text = await response.text();
-    throw new ApiError(response.status, text || `${response.status} ${response.statusText}`);
+    throw new ApiError(
+      response.status,
+      text || `${response.status} ${response.statusText}`,
+      response.headers.get("x-request-id")
+    );
   }
   return (await response.json()) as T;
 }
