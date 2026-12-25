@@ -85,7 +85,7 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     const result = page.locator(".panel", { hasText: "최근 결과" });
     await expect(result.locator("pre")).toContainText('"quarantined_group_ids"');
     await expect(page.getByText("원천 검사에서 문제를 찾았습니다", { exact: true })).toBeVisible();
-    await expect(page.getByText("격리한 원천 1개 · 다시 검증할 세트 2개")).toBeVisible();
+    await expect(page.getByText("격리한 원천 1개 · 다시 검증할 세트 2개", { exact: true })).toBeVisible();
   });
 
   test("활성화: activate가 active 전이를 노출한다", async ({ page }) => {
