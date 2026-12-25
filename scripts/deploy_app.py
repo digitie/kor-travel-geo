@@ -159,7 +159,7 @@ def parse_node_spec(value: str) -> NodeSpec:
 
 
 def build_options(args: argparse.Namespace) -> DeployOptions:
-    tag = args.tag or _git_short_sha() or "dev"
+    tag = args.tag or _git_sha("--short") or "dev"
     platforms = tuple(args.platforms or DEFAULT_PLATFORMS)
     if len(platforms) > 1 and not args.push:
         msg = "--no-push can only be used with one --platform"
@@ -220,6 +220,7 @@ def buildx_commands(options: DeployOptions) -> tuple[CommandPlan, ...]:
                 else None,
                 platforms=options.platforms,
                 push=options.push,
+                build_args=(f"GIT_COMMIT={_git_sha() or ''}",),
             ),
         ),
         CommandPlan(
@@ -335,8 +336,11 @@ def _buildx_command(
     latest_image: str | None,
     platforms: Sequence[str],
     push: bool,
+    build_args: Sequence[str] = (),
 ) -> tuple[str, ...]:
     command = ["docker", "buildx", "build", "--platform", ",".join(platforms)]
+    for value in build_args:
+        command.extend(("--build-arg", value))
     if dockerfile is not None:
         command.extend(("-f", dockerfile))
     command.extend(("-t", image))
@@ -438,10 +442,10 @@ def _default_platform_for_label(label: str) -> str:
     return "linux/amd64"
 
 
-def _git_short_sha() -> str | None:
+def _git_sha(*options: str) -> str | None:
     try:
         result = subprocess.run(
-            ("git", "rev-parse", "--short", "HEAD"),
+            ("git", "rev-parse", *options, "HEAD"),
             capture_output=True,
             check=False,
             text=True,

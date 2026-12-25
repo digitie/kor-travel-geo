@@ -297,7 +297,8 @@ guard_running() {
 build_api() {
   require_docker
   log "building API image: $API_IMAGE"
-  docker build -f "$ROOT_DIR/docker/api.Dockerfile" -t "$API_IMAGE" "$ROOT_DIR"
+  docker build -f "$ROOT_DIR/docker/api.Dockerfile" \
+    --build-arg "GIT_COMMIT=$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)" -t "$API_IMAGE" "$ROOT_DIR"
 }
 
 build_ui() {

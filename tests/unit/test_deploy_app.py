@@ -54,6 +54,7 @@ def test_buildx_commands_include_push_platforms_and_tags() -> None:
     assert api_command[4] == "linux/amd64,linux/arm64"
     assert "-f" in api_command
     assert "docker/api.Dockerfile" in api_command
+    assert any(value.startswith("GIT_COMMIT=") for value in api_command)
     assert "ghcr.io/digitie/kor-travel-geo-api:abc123" in api_command
     assert "ghcr.io/digitie/kor-travel-geo-api:latest" in api_command
     assert "--push" in api_command

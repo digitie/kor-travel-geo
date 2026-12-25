@@ -20106,6 +20106,18 @@
       "VersionResponse": {
         "additionalProperties": false,
         "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "이미지를 만든 소스 커밋. 알 수 없으면 null이다.",
+            "title": "Commit"
+          },
           "service": {
             "title": "Service",
             "type": "string"
@@ -20117,7 +20129,8 @@
         },
         "required": [
           "service",
-          "version"
+          "version",
+          "commit"
         ],
         "title": "VersionResponse",
         "type": "object"

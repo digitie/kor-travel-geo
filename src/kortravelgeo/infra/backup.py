@@ -57,7 +57,7 @@ from kortravelgeo.infra.restore_toc import (
     filter_preprovisioned_toc,
 )
 from kortravelgeo.settings import Settings
-from kortravelgeo.version import __version__
+from kortravelgeo.version import __version__, source_commit
 
 _LOG = logging.getLogger(__name__)
 
@@ -1518,7 +1518,7 @@ SELECT current_database() AS name,
         "artifact_id": artifact_id,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "app_version": __version__,
-        "git_commit": os.environ.get("KTG_GIT_COMMIT", "unknown"),
+        "git_commit": source_commit() or "unknown",
         "database": {
             "name": db["name"],
             "postgres_version": db["postgres_version"],

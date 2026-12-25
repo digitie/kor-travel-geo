@@ -9825,6 +9825,11 @@ export interface components {
         };
         /** VersionResponse */
         VersionResponse: {
+            /**
+             * Commit
+             * @description 이미지를 만든 소스 커밋. 알 수 없으면 null이다.
+             */
+            commit: string | null;
             /** Service */
             service: string;
             /** Version */

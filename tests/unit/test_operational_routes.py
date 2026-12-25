@@ -34,6 +34,7 @@ def test_operational_routes_and_their_aliases_answer_alike() -> None:
     assert client.get("/version").json() == {
         "service": "kor-travel-geo-api",
         "version": __version__,
+        "commit": None,
     }
     ready, alias = client.get("/readyz"), client.get("/v1/readyz")
     assert ready.status_code == alias.status_code == 503
