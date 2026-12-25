@@ -216,7 +216,7 @@ function UploadWizard({
       const result = await previewValidate.mutateAsync(sessionId);
       if (mounted.current) dispatch({ busy: false, preview: result });
       else if (result.outcome === "failed")
-        toast.error(`${label} 사전 점검 실패`, "올린 파일이 점검을 통과하지 못했습니다. 업로드 창에서 파일을 다시 확인하세요.");
+        toast.error(`${label} 사전 점검 실패`, "올린 파일이 점검을 통과하지 못했습니다. 업로드 창을 다시 열어 고친 파일을 올리세요.");
     } catch (err) {
       fail(`${label} 사전 점검 실패`, getErrorMessage(err));
     }
