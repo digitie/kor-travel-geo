@@ -38,6 +38,30 @@ def test_docs_pages_are_off_by_default() -> None:
     assert type(get_settings()).model_fields["api_docs_enabled"].default is False
 
 
+def test_time_without_an_offset_is_answered_as_a_bad_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KTG_ADMIN_TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+    monkeypatch.setenv("KTG_GEOIP_GATE_MODE", "off")
+    monkeypatch.setattr("kortravelgeo.settings._settings", None)
+    client = _client(monkeypatch, enabled=False)
+    # 입력을 거절하면 쓰지 않는다. 시작 단계를 거치지 않아 자리만 채운다.
+    client.app.state.client = object()  # type: ignore[attr-defined]
+    response = client.post(
+        "/v1/admin/ops/maintenance-windows",
+        json={
+            "kind": "restore",
+            "reason": "점검",
+            "confirmation": "확인함",
+            "starts_at": "2026-12-25T09:00:00",
+        },
+        headers={"X-KTG-Actor": "ops", "X-KTG-Roles": "destructive_admin"},
+    )
+    assert response.status_code == 400
+    assert response.json()["response"]["errorCode"] == "E0100"
+    assert "starts_at" in response.text
+
+
 @pytest.mark.parametrize(
     ("model", "field", "values"),
     [

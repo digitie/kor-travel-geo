@@ -89,6 +89,29 @@ def test_every_operation_declares_the_security_it_enforces() -> None:
     assert unauthenticated == {"/health", "/readyz", "/v1/healthz", "/v1/readyz", "/version"}
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/ops/dagster/runs?page_size=0",
+        "/v1/ops/dagster/runs/x/events?page_size=0",
+        "/v1/ops/failures?state=bogus",
+        "/v1/ops/logs?page_size=0",
+    ],
+)
+def test_ops_routes_answer_bad_queries_as_declared(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setenv("KTG_ADMIN_TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+    client = TestClient(
+        create_app(), raise_server_exceptions=False, client=("127.0.0.1", 40000)
+    )
+    response = client.get(path, headers={"X-KTG-Actor": "ops", "X-KTG-Roles": "rebuild_operator"})
+
+    assert response.status_code == 422, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "BAD_FILTER"
+
+
 def test_ops_routes_declare_problem_json_for_422() -> None:
     for method, path, operation in _operations():
         assert "HTTPValidationError" not in str(operation["responses"]), (method, path)

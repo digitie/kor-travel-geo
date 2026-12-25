@@ -4,7 +4,7 @@
 
 ## 2026-12-25 — 운영 경로와 API 문서
 
-`/health`, `/readyz`, `/version`을 더했다. `/v1/healthz`와 `/v1/readyz`는 그대로 쓸 수 있다. API 문서(OpenAPI)에 경로마다 필요한 인증을 적었다. 새 이미지보다 `.env.prod.example`에 더한 값을 먼저 넣는다.
+`/health`, `/readyz`, `/version`을 더했다. `/v1/healthz`와 `/v1/readyz`는 그대로 쓸 수 있다. 문서 화면(`/v1/docs`, `/v1/redoc`)은 `KTG_API_DOCS_ENABLED=true`로 켠 곳에서만 연다. 관리 API는 시간대가 없는 시각을 받지 않는다. API 문서(OpenAPI)에 경로마다 필요한 인증을 적었다. 새 이미지보다 `.env.prod.example`에 더한 값을 먼저 넣는다.
 
 ## 2026-12-25 — 옛 백업을 새 이미지 하나로 복원
 

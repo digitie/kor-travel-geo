@@ -935,8 +935,11 @@ def _record_response(request: Request, started: float, record: ActionRecord,
 
 # 라우터 --------------------------------------------------------------------------
 class _OpsRoute(APIRoute):
-    """조회 pool 대기 초과를 `{ops}` problem+json 503으로 — 앱 공통 처리(서빙 pool 지표·안내)로
-    가지 않게 한다(그쪽은 `KTG_PG_POOL_SIZE`를 늘리라고 잘못 안내한다)."""
+    """입력 오류와 조회 pool 대기 초과를 `{ops}` problem+json으로 돌려준다.
+
+    앱 공통 처리로 가면 입력 오류는 공개 API 모양의 400이 되고, pool 초과는 `KTG_PG_POOL_SIZE`를
+    늘리라고 잘못 안내한다.
+    """
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
@@ -944,26 +947,14 @@ class _OpsRoute(APIRoute):
         async def guarded(request: Request) -> Response:
             try:
                 return await handler(request)
+            except RequestValidationError as exc:
+                code = "BAD_FILTER" if request.method == "GET" else "VALIDATION_ERROR"
+                raise OpsHttpError(422, code, "Unprocessable Entity") from exc
             except PoolTimeoutError as exc:
                 _LOGGER.warning("ops db pool busy: %s %s", request.method, request.url.path)
                 raise OpsHttpError(503, "OPS_DB_BUSY", "Service Unavailable") from exc
 
         return guarded
-
-
-class _LogRoute(_OpsRoute):
-    """공개 API 오류 변환 전에 필터 오류를 ops problem으로 돌려준다."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handler = super().get_route_handler()
-
-        async def validated(request: Request) -> Response:
-            try:
-                return await handler(request)
-            except RequestValidationError as exc:
-                raise OpsHttpError(422, "BAD_FILTER", "Unprocessable Entity") from exc
-
-        return validated
 
 
 def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> OpsRest:
@@ -986,7 +977,7 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
         if not caller.logs:
             raise OpsHttpError(403, "SCOPE_DENIED", "Forbidden")
 
-    logs = APIRouter(route_class=_LogRoute, dependencies=[Depends(logs_dep)])
+    logs = APIRouter(route_class=_OpsRoute, dependencies=[Depends(logs_dep)])
 
     @logs.get("/logs", response_model=OpsEnvelope[GeoLogListData],
               response_model_exclude_unset=True, responses={403: problem, 422: problem})
