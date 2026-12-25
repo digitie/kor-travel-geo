@@ -230,6 +230,7 @@ logs/
 manifest `schema_upgrade`에 있다. superuser로 복원해도 migration은 `alembic_version`의 소유자로 돌아 새 표가 앱 역할의 것이 된다. migration은 대상 DB에만 하고 접속 값은 작업
 로그에 남지 않는다. 실패하면 복원도 실패로 끝나고 대상 DB는 `restore_failed_target_cleanup`대로 처리한다.
 `0028`은 원천 기준월 manifest 행(`load_manifest`)을 채우며, 행이 없는 원천 테이블마다 seq scan 1회를 한다.
+`0031` 이하의 백업은 `0032`에서 색인을 만든다. 이 단계는 15분을 넘으면 실패하므로 느린 디스크에서는 피한다.
 덮어 복원(`replace_current`)은 백업과 지금 DB의 판이 같을 때만 진행한다. 다르면 새 DB에 복원한 뒤 hot-swap한다.
 psql과 `pg_restore`로 직접 복원한 DB는 이 순서를 타지 않으므로 바꾸기 전에 `KTG_PG_DSN=<복원 DB DSN> alembic upgrade head`와
 `ktgctl ops-runtime-grants`를 돌린다.
