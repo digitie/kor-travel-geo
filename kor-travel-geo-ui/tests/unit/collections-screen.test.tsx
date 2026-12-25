@@ -10,7 +10,7 @@ const backup = {
   schedule: "backup_retention_janitor_daily", label: "오래된 백업 정리", kind: "internal", kind_label: "운영 작업",
   provides: "보관 기간이 지난 백업을 지운다", current: view("매일 06:00"), default: view("매일 06:00"),
   recommended: { ...view("매일 06:00"), reason: "하루 한 번이면 된다", decided_by_owner: false },
-  matches_recommended: true, seasonal: false, cadence: null, enabled: true, next_run_at: null, next_run_may_skip: false,
+  matches_recommended: true, overlap_pending: false, recent_together_pending: false, seasonal: false, cadence: null, enabled: true, next_run_at: null, next_run_may_skip: false,
   last_run: null, last_load: null, crowded_runs: 0,
   edit: { editable: [], locked_reason: "운영 작업", min_interval_seconds: null, max_interval_seconds: null },
   revision: 0, applied: true, problem: null, allowed_actions: []

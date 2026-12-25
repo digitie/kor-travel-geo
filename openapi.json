@@ -5270,19 +5270,6 @@
         "title": "GroupValidationResult",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "LegacyErrorBody": {
         "additionalProperties": false,
         "properties": {
@@ -6972,6 +6959,11 @@
               }
             ]
           },
+          "overlap_pending": {
+            "default": false,
+            "title": "Overlap Pending",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -6997,6 +6989,11 @@
               }
             ],
             "title": "Recent Together"
+          },
+          "recent_together_pending": {
+            "default": false,
+            "title": "Recent Together Pending",
+            "type": "boolean"
           },
           "recommended": {
             "$ref": "#/components/schemas/OpsRecommendedCron"
@@ -7163,6 +7160,21 @@
             ],
             "title": "Before"
           },
+          "overlap": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlap"
+          },
           "reason": {
             "anyOf": [
               {
@@ -7269,6 +7281,11 @@
               }
             ],
             "title": "Recommended Crowded Runs"
+          },
+          "recommended_pending": {
+            "default": false,
+            "title": "Recommended Pending",
+            "type": "boolean"
           },
           "usual": {
             "items": {
@@ -7653,6 +7670,16 @@
               }
             ],
             "title": "Day Reason"
+          },
+          "overlap": {
+            "default": "done",
+            "enum": [
+              "done",
+              "pending",
+              "failed"
+            ],
+            "title": "Overlap",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -20074,46 +20101,6 @@
           "operation"
         ],
         "title": "VWorldService",
-        "type": "object"
-      },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
         "type": "object"
       },
       "VersionResponse": {
