@@ -215,7 +215,7 @@ logs/
 5. 기본 모드에서는 target DB가 비어 있지 않으면 실패한다.
 6. `db_restore` job을 등록한다.
 7. 작업은 임시 디렉터리에 archive를 해제한다.
-8. `pg_restore -Fd --jobs N --dbname <target>`를 실행한다.
+8. `pg_restore -Fd --jobs N --dbname <target>`를 실행한다. 옛 백업이면 이어서 `alembic upgrade head`를 돌린다.
 9. `ANALYZE`와 기본 smoke test를 실행한다.
 10. row count와 manifest row count를 비교한다.
 11. 선택적으로 `validate consistency --scope full` 또는 축소 scope를 실행한다.
@@ -223,12 +223,14 @@ logs/
 
 운영 DB를 직접 덮어쓰는 `--replace-current`는 기본 금지다. 필요한 경우 maintenance mode, 모든 app connection 종료, typed confirmation, 백업 선행 생성, rollback plan을 요구한다. 일반 운영 경로는 "새 DB 복원 → 검증 → `KTG_PG_DSN` 전환 → 앱 재시작"이다.
 
-**복원 뒤 `alembic upgrade head` (T-319).** 복원·hot-swap 흐름은 Alembic migration을 돌리지 않는다. 복원한 DB의
-`alembic_version`이 앱 head보다 낮으면(T-319 이전 백업은 `0026`/`0027`) serving으로 올리기 전(hot-swap·DSN 전환
-전)에 그 DB를 대상으로 `KTG_PG_DSN=<복원 DB DSN> alembic upgrade head`를 돌린다. 예를 들어 `0028`은 원천 기준월
-manifest 행(`load_manifest`)을 채운다 — 건너뛰면 MV refresh·백업이 기록하는 기준월(`source_set.yyyymm_by_kind`,
-`/v2/dataset/version`)은 manifest 행이 없는 원천을 복원본의 active release 기준월로 이어 쓰는 데 그친다(빈 테이블·
-release에 없는 원천은 `null`). 이 upgrade는 manifest 행이 없는 원천 테이블마다 seq scan 1회를 한다.
+**옛 백업은 복원하면서 head까지 올린다.** 새 DB에 복원할 때(`new_database`) 순서는 `pg_restore` → `alembic upgrade head` →
+운영 콘솔 권한 → `ANALYZE`와 확인이다. 권한은 지금 판의 표에 주므로 migration이 먼저다. 백업의 `alembic_version`이 이 이미지가
+아는 옛 판일 때만 올린다. `alembic_version`이 없거나 이미지보다 새 판이면 그대로 둔다. migration은 대상 DB에만 하고 접속 값은 작업
+로그에 남지 않는다. 실패하면 복원도 실패로 끝나고 대상 DB는 `restore_failed_target_cleanup`대로 처리한다.
+`0028`은 원천 기준월 manifest 행(`load_manifest`)을 채우며, 행이 없는 원천 테이블마다 seq scan 1회를 한다.
+덮어 복원(`replace_current`)은 백업과 지금 DB의 판이 같을 때만 진행한다. 다르면 새 DB에 복원한 뒤 hot-swap한다.
+psql과 `pg_restore`로 직접 복원한 DB는 이 순서를 타지 않으므로 바꾸기 전에 `KTG_PG_DSN=<복원 DB DSN> alembic upgrade head`와
+`ktgctl ops-runtime-grants`를 돌린다.
 
 복원 진행률 phase:
 

@@ -43,6 +43,13 @@ from kortravelgeo.infra.db_capabilities import require_db_lifecycle
 from kortravelgeo.infra.ops_calllog import call_log_client_kwargs
 from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
 from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_ROLE
+from kortravelgeo.infra.restore_migrate import (
+    alembic_config_path,
+    is_older_revision,
+    restored_revision,
+    upgrade_argv,
+    upgrade_env,
+)
 from kortravelgeo.infra.restore_toc import (
     RESTORE_TARGET_ROLE_SQL,
     RestoreTargetRole,
@@ -763,6 +770,12 @@ async def run_restore_job(
             bounds=(0.20, 0.80),
             log_path=log_path,
         )
+        # 권한은 지금 판의 표에 준다. 옛 백업이면 먼저 head까지 올려야 그 표가 있다.
+        # 덮어 복원은 판이 같을 때만 진행하므로 새 DB에서만 올린다.
+        if req.mode == "new_database":
+            await _upgrade_restored_database(
+                target_dsn, cancel_event=cancel_event, progress=progress, log_path=log_path
+            )
         # T-329: 복원한 원장은 seq가 백업 시점으로 돌아간다 — ledger_id를 새로 뽑고 singleton 행과
         # role-neutral 복원이 버린 ACL을 되살린다(옛 백업이라 원장이 없으면 아무것도 하지 않는다).
         await reset_restored_ops_console(target_dsn)
@@ -2068,6 +2081,32 @@ async def _apply_preprovisioned_toc_filter(
     filtered_path.write_text("\n".join(filtered.lines) + "\n", encoding="utf-8")
     os.chmod(filtered_path, 0o600)
     return filtered_path, filtered.skipped_entries
+
+
+async def _upgrade_restored_database(
+    target_dsn: str,
+    *,
+    cancel_event: asyncio.Event,
+    progress: ProgressReporter,
+    log_path: Path,
+) -> None:
+    dsn = normalize_sqlalchemy_dsn(target_dsn)
+    revision = await restored_revision(dsn)
+    if revision is None:  # Alembic을 쓰지 않은 DB
+        return
+    config_path = alembic_config_path()
+    if not await asyncio.to_thread(is_older_revision, revision, config_path):
+        return
+    argv = upgrade_argv(config_path)
+    # env.py의 로깅 설정이 이 프로세스의 로거를 끄지 않도록 따로 실행한다.
+    await run_process_with_progress(
+        PreparedCommand(argv=argv, safe_argv=argv, env=upgrade_env(dsn, config_path)),
+        cancel_event=cancel_event,
+        progress=progress,
+        stage="restore_migrate",
+        bounds=(0.79, 0.80),
+        log_path=log_path,
+    )
 
 
 async def check_in_place_ops_revision(engine: AsyncEngine, dump_dir: Path) -> None:

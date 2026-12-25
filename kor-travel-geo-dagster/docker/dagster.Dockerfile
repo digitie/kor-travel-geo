@@ -140,6 +140,9 @@ RUN --mount=type=cache,id=geo-gdal-py314-6d1ef73b35eb-${TARGETARCH},target=/root
     && python -m pip check
 # 최종 runtime interpreter/root로 준비한 stdlib cache는 appuser도 읽을 수 있다.
 RUN python -I -m kortravelcommon.build_bytecode --stdlib
+# 복원 작업이 옛 백업을 head까지 올릴 때 쓴다.
+COPY alembic.ini ./
+COPY alembic ./alembic
 COPY --chown=appuser:appuser kor-travel-geo-dagster/docker/dagster.yaml /opt/dagster/dagster_home/dagster.yaml
 COPY --chown=appuser:appuser kor-travel-geo-dagster/docker/workspace.yaml /opt/dagster/dagster_home/workspace.yaml
 # T-322: storage URL 드라이버 guard. compose는 `command:`만 주므로 세 서비스 모두 이 ENTRYPOINT를 거친다.
