@@ -38,13 +38,18 @@ export function runValidationFeedback(result: RunValidationResponse): Feedback {
   const failed = result.failed_count ?? 0;
   const quarantined = result.quarantined_group_ids?.length ?? 0;
   const affected = result.affected_match_set_ids?.length ?? 0;
+  // 검증기가 바뀌면 전에 통과한 그룹이 확인 중으로 돌아간다. 실패 수와 영향받은 세트에는 잡히지 않는다.
+  const recheck = (result.revalidated_case_codes?.length ?? 0) > 0
+    ? "검증 기준이 바뀐 원천 그룹을 목록에서 재검증해야 합니다"
+    : null;
   if (failed > 0 || quarantined > 0) {
     return {
       tone: "error",
       title: "원천 검사에서 문제를 찾았습니다",
-      description: `격리한 원천 ${quarantined}개 · 다시 검증할 세트 ${affected}개`
+      description: [`격리한 원천 ${quarantined}개 · 다시 검증할 세트 ${affected}개`, recheck].filter(Boolean).join(" · ")
     };
   }
+  if (recheck) return { tone: "info", title: "원천 검사를 마쳤지만 할 일이 남았습니다", description: recheck };
   return {
     tone: "success",
     title: "원천 검사를 마쳤습니다",
@@ -79,8 +84,15 @@ export function groupStateFeedback(
 }
 
 export function groupValidationFeedback(result: GroupValidationResult): Feedback {
-  const reasons = (result.reasons ?? []).join(" · ") || undefined;
-  if (result.validation_state === "passed") return { tone: "success", title: "재검증을 통과했습니다" };
+  // 재검증은 삭제 표시했거나 없음으로 표시한 그룹의 상태를 되살리지 않는다. 쓸 수 없으면 상태를 함께 적는다.
+  const usable = result.state === "available";
+  const state = `그룹 상태: ${statusLabel(result.state)}`;
+  const reasons = [usable ? null : state, ...(result.reasons ?? [])].filter(Boolean).join(" · ") || undefined;
+  if (result.validation_state === "passed") {
+    return usable
+      ? { tone: "success", title: "재검증을 통과했습니다" }
+      : { tone: "info", title: "재검증은 통과했지만 아직 쓸 수 없는 그룹입니다", description: state };
+  }
   if (result.validation_state === "failed") {
     return { tone: "error", title: "재검증을 통과하지 못했습니다", description: reasons };
   }

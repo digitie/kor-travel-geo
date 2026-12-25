@@ -43,9 +43,9 @@ type GroupAction = "soft-delete" | "restore" | "relink" | "validate";
 
 const GROUP_ACTION_LABELS: Record<GroupAction, string> = {
   validate: "재검증",
-  relink: "재연결(relink)",
+  relink: "재연결",
   restore: "복원",
-  "soft-delete": "soft-delete"
+  "soft-delete": "삭제 표시"
 };
 
 function groupActionFeedback(action: GroupAction, data: unknown): Feedback {
