@@ -45,7 +45,8 @@ from kortravelgeo.infra.ops_console import reset_ops_console_after_restore
 from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_ROLE
 from kortravelgeo.infra.restore_migrate import (
     alembic_config_path,
-    is_older_revision,
+    head_revision,
+    is_known_revision,
     restored_revision,
     upgrade_argv,
     upgrade_env,
@@ -613,6 +614,7 @@ async def run_restore_job(
             msg = "restore target_database must differ from the current database"
             raise InvalidInputError(msg)
         await ensure_target_database_empty(target_dsn)
+        alembic_config_path()  # 긴 복원을 마친 뒤에야 없는 것을 알지 않도록 먼저 본다.
         # The target was empty when we started, so this job owns whatever it fills —
         # safe to drop/quarantine on cancel/fail (T-235).
         job_owns_target = True
@@ -770,10 +772,11 @@ async def run_restore_job(
             bounds=(0.20, 0.80),
             log_path=log_path,
         )
+        schema_upgrade: dict[str, str | None] | None = None
         # 권한은 지금 판의 표에 준다. 옛 백업이면 먼저 head까지 올려야 그 표가 있다.
         # 덮어 복원은 판이 같을 때만 진행하므로 새 DB에서만 올린다.
         if req.mode == "new_database":
-            await _upgrade_restored_database(
+            schema_upgrade = await _upgrade_restored_database(
                 target_dsn, cancel_event=cancel_event, progress=progress, log_path=log_path
             )
         # T-329: 복원한 원장은 seq가 백업 시점으로 돌아간다 — ledger_id를 새로 뽑고 singleton 행과
@@ -881,6 +884,7 @@ async def run_restore_job(
             "source_manifest": manifest,
             "row_count_verification": reconcile_block,
             "partial_restore": partial_restore_info,
+            "schema_upgrade": schema_upgrade,
             "preprovisioned_toc_skipped": list(preprovisioned_skipped) or None,
         }
         updated_restore_artifact = await repo.update_artifact(
@@ -2089,24 +2093,35 @@ async def _upgrade_restored_database(
     cancel_event: asyncio.Event,
     progress: ProgressReporter,
     log_path: Path,
-) -> None:
+) -> dict[str, str | None] | None:
     dsn = normalize_sqlalchemy_dsn(target_dsn)
-    revision = await restored_revision(dsn)
-    if revision is None:  # Alembic을 쓰지 않은 DB
-        return
+    restored = await restored_revision(dsn)
+    if restored is None:  # Alembic을 쓰지 않은 DB
+        return None
+    revision, owner = restored
     config_path = alembic_config_path()
-    if not await asyncio.to_thread(is_older_revision, revision, config_path):
-        return
+    head = await asyncio.to_thread(head_revision, config_path)
+    result = {"from": revision, "to": revision, "image_head": head}
+    if revision == head:
+        return result
+    if not await asyncio.to_thread(is_known_revision, revision, config_path):
+        await progress(
+            progress=0.79,
+            stage="restore_migrate",
+            message=f"이 이미지가 모르는 판이라 올리지 않음: {revision}",
+        )
+        return result
     argv = upgrade_argv(config_path)
     # env.py의 로깅 설정이 이 프로세스의 로거를 끄지 않도록 따로 실행한다.
     await run_process_with_progress(
-        PreparedCommand(argv=argv, safe_argv=argv, env=upgrade_env(dsn, config_path)),
+        PreparedCommand(argv=argv, safe_argv=argv, env=upgrade_env(dsn, config_path, owner)),
         cancel_event=cancel_event,
         progress=progress,
         stage="restore_migrate",
         bounds=(0.79, 0.80),
         log_path=log_path,
     )
+    return {**result, "to": head}
 
 
 async def check_in_place_ops_revision(engine: AsyncEngine, dump_dir: Path) -> None:

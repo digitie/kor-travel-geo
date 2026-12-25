@@ -6,3 +6,5 @@
 - 덮어 복원은 올리지 않는다. 옛 백업에 없는 표가 지금 DB에 남아 migration의 `CREATE TABLE`과 부딪힌다. 판이 다르면 거절하는 검사를 그대로 둔다.
 - 복원은 Dagster 코드 서버에서 돈다. 그 이미지에 migration 파일이 없어 더했고, `alembic.ini`의 경로는 실행 폴더가 아니라 파일 위치로 정한다.
 - 시험은 최신 DB를 `0039`로 내려 만든 백업을 쓴다. 빈 DB를 `0039`까지만 올리면 최신 표가 이미 있어 이 문제가 드러나지 않는다.
+- superuser로 복원하면 백업의 표는 앱 역할 소유로 돌아오지만 migration이 만든 표는 superuser의 것이 됐다. migration을 `alembic_version`의 소유자로 돌린다.
+  역할은 접속 옵션으로 준다. 접속한 뒤 `SET ROLE`을 하면 transaction이 먼저 열려 Alembic이 commit하지 않는다.

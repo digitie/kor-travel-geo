@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -62,7 +64,8 @@ if TYPE_CHECKING:
 _APP_ROLE = "ktg_t312_app_rt"
 _APP_PASSWORD = "ktg_t312_app_rt"  # throwaway role, dropped in teardown
 _SOURCE_DATABASE = "ktg_t312_src_rt"
-_TARGET_DATABASES = {"superuser": "ktg_t312_dst_su_rt", "app_role": "ktg_t312_dst_app_rt"}
+_TARGET_DATABASES = {"superuser": "ktg_t312_dst_su_rt", "app_role": "ktg_t312_dst_app_rt",
+                     "superuser_older": "ktg_t312_dst_old_rt"}
 _EXTENSIONS = ("postgis", "pg_trgm", "unaccent", "pg_stat_statements")
 _PROBE_TABLE = "_ktg_roundtrip_probe"  # seeded with 3 rows by build_minimal_serving_schema
 
@@ -143,7 +146,7 @@ async def _provision_database(admin_dsn: str, database: str) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("restorer", ["superuser", "app_role"])
+@pytest.mark.parametrize("restorer", ["superuser", "app_role", "superuser_older"])
 async def test_app_role_backup_restores_with_extension_schema_usage(
     tmp_path: Path, restorer: str
 ) -> None:
@@ -165,6 +168,19 @@ async def test_app_role_backup_restores_with_extension_schema_usage(
         source_engine = make_async_engine(settings)
         try:
             await build_minimal_serving_schema(source_engine)
+            if restorer == "superuser_older":
+                # 최신 구조를 만든 뒤 0039로 내린다. 0039까지만 올리면 최신 표가 이미 있다.
+                for args in (
+                    ("-c", "from kortravelgeo.cli.main import app; app(['init-db'])"),
+                    ("-m", "alembic", "stamp", "head"),
+                    ("-m", "alembic", "downgrade", "0039_ops_action_resolution"),
+                ):
+                    await asyncio.to_thread(
+                        subprocess.run,
+                        [sys.executable, *args],
+                        check=True,
+                        env={**os.environ, "KTG_PG_DSN": settings.pg_dsn},
+                    )
             artifact_id = await make_backup(source_engine, settings)  # pg_dump as the app role
 
             target_database = _TARGET_DATABASES[restorer]
@@ -223,11 +239,25 @@ async def test_app_role_backup_restores_with_extension_schema_usage(
                     text("SELECT tableowner FROM pg_tables WHERE tablename = :t"),
                     {"t": _PROBE_TABLE},
                 )
+                strangers = (await conn.execute(
+                    text("SELECT schemaname || '.' || tablename FROM pg_tables "
+                         "WHERE schemaname IN ('public', 'ops') AND tableowner <> :r"),
+                    {"r": _APP_ROLE},
+                )).scalars().all()
+                collection = await conn.scalar(
+                    text("SELECT to_regclass('ops.collection_run_load') IS NOT NULL")
+                )
         finally:
             await app_engine.dispose()
         assert has_usage is True, "the app role lost USAGE on x_extension"
         assert x == 127.0, "PostGIS must resolve for the app role after the restore"
         assert probe_rows == 3
         assert probe_owner == _APP_ROLE
+        assert strangers == [], "every restored or migrated table must belong to the app role"
+        if restorer == "superuser_older":
+            upgrade = (restore_logs[0].manifest or {})["schema_upgrade"]
+            assert upgrade["from"] == "0039_ops_action_resolution"
+            assert upgrade["to"] == upgrade["image_head"]
+            assert collection is True
     finally:
         await _drop_fixture(admin_dsn)

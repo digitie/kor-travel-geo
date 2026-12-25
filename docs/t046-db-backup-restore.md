@@ -225,7 +225,9 @@ logs/
 
 **옛 백업은 복원하면서 head까지 올린다.** 새 DB에 복원할 때(`new_database`) 순서는 `pg_restore` → `alembic upgrade head` →
 운영 콘솔 권한 → `ANALYZE`와 확인이다. 권한은 지금 판의 표에 주므로 migration이 먼저다. 백업의 `alembic_version`이 이 이미지가
-아는 옛 판일 때만 올린다. `alembic_version`이 없거나 이미지보다 새 판이면 그대로 둔다. migration은 대상 DB에만 하고 접속 값은 작업
+아는 옛 판일 때만 올린다. `alembic_version`이 없거나 이미지가 모르는 판(보통 더 새 판)이면 그대로 두고 복원
+로그에 남긴다. 그 DB는 옛 권한 목록만 받으므로 나중에 이미지를 올린 뒤 `ktgctl ops-runtime-grants`를 돌린다. 올리기 전후의 판은 복원 로그
+manifest `schema_upgrade`에 있다. superuser로 복원해도 migration은 `alembic_version`의 소유자로 돌아 새 표가 앱 역할의 것이 된다. migration은 대상 DB에만 하고 접속 값은 작업
 로그에 남지 않는다. 실패하면 복원도 실패로 끝나고 대상 DB는 `restore_failed_target_cleanup`대로 처리한다.
 `0028`은 원천 기준월 manifest 행(`load_manifest`)을 채우며, 행이 없는 원천 테이블마다 seq scan 1회를 한다.
 덮어 복원(`replace_current`)은 백업과 지금 DB의 판이 같을 때만 진행한다. 다르면 새 DB에 복원한 뒤 hot-swap한다.
