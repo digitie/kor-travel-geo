@@ -331,6 +331,7 @@ export const apiSchemaNames = [
   "VWorldReverseResultItem",
   "VWorldService",
   "ValidationError",
+  "VersionResponse",
   "ZipSource",
   "ZipcodeInput",
   "ZipcodeResponse",
