@@ -19,7 +19,6 @@ METHODS = ("get", "post", "put", "patch", "delete")
 def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KTG_GEOIP_GATE_MODE", "off")
     monkeypatch.delenv("KTG_METRICS_TOKEN", raising=False)
-    monkeypatch.delenv("KTG_ENVIRONMENT", raising=False)
     monkeypatch.setattr("kortravelgeo.settings._settings", None)
 
 
@@ -42,30 +41,24 @@ def test_operational_routes_and_their_aliases_answer_alike() -> None:
 
 
 @pytest.mark.parametrize(
-    ("environment", "token", "header", "status"),
+    ("token", "header", "status"),
     [
-        ("production", TOKEN, f"Bearer {TOKEN}", 200),
-        ("production", TOKEN, None, 401),
-        ("production", TOKEN, "Bearer wrong", 401),
-        ("production", TOKEN, TOKEN, 401),
-        ("production", "", None, 404),
-        ("production", None, f"Bearer {TOKEN}", 404),
-        ("production", "short", "Bearer short", 404),
-        ("development", None, None, 200),
-        ("development", TOKEN, None, 401),
-        ("development", TOKEN, f"Bearer {TOKEN}", 200),
+        (TOKEN, f"Bearer {TOKEN}", 200),
+        (TOKEN, None, 401),
+        (TOKEN, "Bearer wrong", 401),
+        (TOKEN, TOKEN, 401),
+        ("", None, 404),
+        (None, None, 404),
+        (None, f"Bearer {TOKEN}", 404),
+        ("short", "Bearer short", 404),
     ],
 )
-def test_metrics_access(
-    monkeypatch: pytest.MonkeyPatch,
-    environment: str,
-    token: str | None,
-    header: str | None,
-    status: int,
+def test_bearer_contract(
+    monkeypatch: pytest.MonkeyPatch, token: str | None, header: str | None, status: int
 ) -> None:
-    monkeypatch.setenv("KTG_ENVIRONMENT", environment)
     if token is not None:
         monkeypatch.setenv("KTG_METRICS_TOKEN", token)
+
     response = _client().get("/metrics", headers={"Authorization": header} if header else {})
 
     assert response.status_code == status

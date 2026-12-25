@@ -120,7 +120,7 @@ def test_settings_defaults_match_backend_spec() -> None:
     assert settings.backup_callback_backoff_ms == 500
     assert settings.geoip_db_path == settings.loader_data_dir / "geoip/GeoLite2-Country.mmdb"
     assert settings.geoip_gate_mode == "strict"
-    assert settings.geoip_open_paths == ("/v1/healthz", "/metrics")
+    assert settings.geoip_open_paths == ("/health", "/v1/healthz", "/metrics")
     assert settings.geoip_allow_cidrs == ()
     assert settings.geoip_deny_cidrs == ()
     assert settings.geoip_trusted_proxies == ()

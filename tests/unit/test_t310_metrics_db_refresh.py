@@ -148,6 +148,9 @@ class _NoDbClient:
         raise AssertionError(f"/metrics scrape must not call client.{name}()")
 
 
+_SCRAPE_TOKEN = "scrape-" + "x" * 32
+
+
 class _FakePool:
     def size(self) -> int:
         return 13
@@ -168,12 +171,14 @@ class _FakeEngine:
 
 
 @pytest.mark.asyncio
-async def test_metrics_scrape_serves_without_any_db_call() -> None:
+async def test_metrics_scrape_serves_without_any_db_call(monkeypatch) -> None:
+    monkeypatch.setenv("KTG_METRICS_TOKEN", _SCRAPE_TOKEN)
+    monkeypatch.setattr("kortravelgeo.settings._settings", None)
     app = create_app()
     app.state.client = _NoDbClient(_FakeEngine())
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/metrics")
+        response = await client.get("/metrics", headers={"Authorization": f"Bearer {_SCRAPE_TOKEN}"})
 
     assert response.status_code == 200
     body = response.text
@@ -189,11 +194,13 @@ async def test_metrics_scrape_serves_without_any_db_call() -> None:
 
 
 @pytest.mark.asyncio
-async def test_metrics_scrape_serves_before_client_exists() -> None:
+async def test_metrics_scrape_serves_before_client_exists(monkeypatch) -> None:
+    monkeypatch.setenv("KTG_METRICS_TOKEN", _SCRAPE_TOKEN)
+    monkeypatch.setattr("kortravelgeo.settings._settings", None)
     app = create_app()  # lifespan not run: no app.state.client yet
     transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 12345))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/metrics")
+        response = await client.get("/metrics", headers={"Authorization": f"Bearer {_SCRAPE_TOKEN}"})
 
     assert response.status_code == 200
 

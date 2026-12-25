@@ -233,6 +233,8 @@ tests:
         values: '0+10x25'
       - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/v1/readyz",status_code="500"}'
         values: '0+10x25'
+      - series: 'ktg_api_requests_total{job="kor-travel-geo-api",route="/readyz",status_code="503"}'
+        values: '0+10x25'
     alert_rule_test:
       - eval_time: 22m
         alertname: GeoApi5xxRatio

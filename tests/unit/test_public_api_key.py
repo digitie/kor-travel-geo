@@ -26,6 +26,7 @@ from kortravelgeo.settings import Settings, get_settings, reset_settings, set_se
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
 
+_SCRAPE_TOKEN = "scrape-" + "x" * 32
 _VWORLD_DEFAULT_KEY = "vworld-default-key"
 _TRUSTED_HEADERS = {"X-KTG-Actor": "ui-admin", "X-KTG-Roles": "source_file_viewer"}
 
@@ -412,6 +413,7 @@ async def test_keys_not_read_yet_are_temporarily_unavailable() -> None:
 
 @pytest.mark.asyncio
 async def test_metrics_count_checks_without_key_ids() -> None:
+    set_settings(get_settings().model_copy(update={"metrics_token": SecretStr(_SCRAPE_TOKEN)}))
     app = create_app()
     row = _issued("issued-long-ago")
     await _accept(app, row)
@@ -420,7 +422,10 @@ async def test_metrics_count_checks_without_key_ids() -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        metrics = (await client.get("/metrics")).text
+        scraped = await client.get(
+            "/metrics", headers={"Authorization": f"Bearer {_SCRAPE_TOKEN}"}
+        )
+    metrics = scraped.text
     assert 'ktg_public_api_key_checks_total{result="accepted"} 1' in metrics
     assert 'ktg_public_api_key_checks_total{result="invalid"} 1' in metrics
     assert "ktg_public_api_key_ready 1" in metrics
@@ -431,12 +436,19 @@ async def test_metrics_count_checks_without_key_ids() -> None:
 async def test_issued_key_opens_nothing_but_the_address_api() -> None:
     # 실시간 채널을 켠다. 꺼 두면 ticket 경로가 권한을 보기 전에 404로 답한다.
     set_settings(
-        get_settings().model_copy(update={"ops_live_allowed_origins": ("https://admin.example",)})
+        get_settings().model_copy(
+            update={
+                "ops_live_allowed_origins": ("https://admin.example",),
+                "metrics_token": SecretStr(_SCRAPE_TOKEN),
+            }
+        )
     )
     app = create_app()
     await _accept(app, _issued("issued-long-ago"))
     addresses = ("/v1/address/", "/v2/")
-    open_to_all = {"/metrics", "/v1/healthz", "/v1/readyz", "/v1/openapi.json"}
+    open_to_all = {
+        "/health", "/readyz", "/version", "/v1/healthz", "/v1/readyz", "/v1/openapi.json",
+    }
 
     def public(_method: str, path: str) -> bool:
         return path.startswith((*addresses, "/v1/docs", "/docs/", "/redoc")) or path in open_to_all
@@ -450,6 +462,7 @@ async def test_issued_key_opens_nothing_but_the_address_api() -> None:
         public=public,
         carriers=[
             PUBLIC_API_KEY_HEADER,
+            "Authorization",
             "X-KTG-Actor",
             "X-KTG-Roles",
             "X-KTG-Admin-Proxy-Secret",
