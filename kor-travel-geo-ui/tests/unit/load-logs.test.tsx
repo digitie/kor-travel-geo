@@ -34,7 +34,7 @@ it("접두부와 중복 행을 구분하며 오류 강조를 유지한다", asyn
 });
 
 it.each([
-  [new ApiError(503, JSON.stringify({ detail: "token=fixture-only", code: "fixture-code" })), "요청에 실패했습니다(HTTP 503)."],
+  [new ApiError(503, JSON.stringify({ detail: "token=fixture-only", code: "fixture-code" }), "req-1"), "요청에 실패했습니다(HTTP 503).요청 번호req-1"],
   [new ApiError(404, "fixture-plain"), "찾을 수 없습니다."],
   [new Error("fixture-network"), "서버에 연결하지 못했습니다."]
 ] as const)("실패 본문을 숨기고 재시도 성공 시 안내를 지운다 (%#)", async (error, message) => {

@@ -21,7 +21,7 @@ export const AppErrorPanel = createAppErrorPanel({
         role="alert"
       >
         <div className="app-error-panel">
-          <p className="eyebrow">UI runtime error</p>
+          <p className="eyebrow">화면 실행 오류</p>
           {/* 셸 안에서는 상단 바가 이미 h1을 갖는다 — 셸 밖(global-error)에서만 h1. */}
           {standalone ? <h1>{title}</h1> : <h2>{title}</h2>}
           <p className="app-error-copy">{message}</p>

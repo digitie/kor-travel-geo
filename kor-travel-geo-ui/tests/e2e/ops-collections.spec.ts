@@ -11,7 +11,7 @@ const row = (schedule: string, label: string, extra: Partial<Collection>): Colle
   schedule, label, kind: "internal", kind_label: "운영 작업", provides: `${label}에 쓰는 정기 작업`,
   current: view("매일 06:00"), default: view("매일 06:00"),
   recommended: { ...view("매일 06:00"), reason: "하루 한 번이면 된다", decided_by_owner: false },
-  matches_recommended: true, seasonal: false, cadence: null, enabled: true, next_run_at: "2026-12-25T06:00:00+09:00",
+  matches_recommended: true, overlap_pending: false, recent_together_pending: false, seasonal: false, cadence: null, enabled: true, next_run_at: "2026-12-25T06:00:00+09:00",
   next_run_may_skip: false, last_run: null, last_load: null, crowded_runs: 0, crowd: null, recent_together: 2, targets: null,
   edit: { editable: [], locked_reason: "운영 작업", min_interval_seconds: null, max_interval_seconds: null },
   revision: 0, applied: true, problem: null, allowed_actions: [], ...extra

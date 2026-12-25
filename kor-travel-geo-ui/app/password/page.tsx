@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import type { Metadata } from "next";
 import { AdminFirstPasswordPage } from "@kor-travel/ui/settings-accounts";

@@ -1,5 +1,7 @@
 "use client";
 
+import { withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { FileSearch, Play, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DatasetVersionDetailDialog } from "@/components/admin/ops/DatasetVersionDetailDialog";
@@ -11,6 +13,7 @@ import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { TypedConfirmField } from "@kor-travel/ui/typed-confirm-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -20,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import {
+  ApiError,
   AuditEvent,
   DatasetSnapshot,
   MaintenanceWindow,
@@ -36,6 +40,7 @@ import { formatBytes } from "@kor-travel/ui/ops";
 import { formatMs } from "@/lib/format";
 import { shortHash } from "@/lib/source-files";
 import { toast } from "@/lib/toast";
+import { kindLabel } from "@/lib/status-labels";
 
 const maintenanceKinds = [
   "full_load",
@@ -109,18 +114,18 @@ function buildServingReleaseColumns(
   releases: ServingRelease[]
 ): VirtualColumn<ServingRelease>[] {
   return [
-    { key: "release", header: "release", cell: (r) => r.serving_release_id },
-    { key: "state", header: "state", cell: (r) => <StatusBadge value={r.state} /> },
-    { key: "kind", header: "kind", cell: (r) => r.release_kind },
-    { key: "mv", header: "mv", cell: (r) => r.mv_name },
+    { key: "release", header: "릴리스", cell: (r) => r.serving_release_id },
+    { key: "state", header: "상태", cell: (r) => <StatusBadge value={r.state} /> },
+    { key: "kind", header: "종류", cell: (r) => kindLabel(r.release_kind) },
+    { key: "mv", header: "조회용 표", cell: (r) => r.mv_name },
     {
       key: "token",
-      header: "version_token",
+      header: "버전 토큰",
       cell: (r) => (r.version_token ? <code>{shortHash(r.version_token, 16)}</code> : "-")
     },
     {
       key: "data_token",
-      header: "data_token",
+      header: "데이터 지문",
       cell: (release) => {
         const token = validDataToken(release.data_token);
         return token ? (
@@ -136,7 +141,7 @@ function buildServingReleaseColumns(
         );
       }
     },
-    { key: "change_type", header: "change_type", cell: (r) => r.change_type ?? "-" },
+    { key: "change_type", header: "변경 방식", cell: (r) => (r.change_type ? kindLabel(r.change_type) : "-") },
     {
       key: "months",
       header: "기준월",
@@ -170,43 +175,43 @@ function buildServingReleaseColumns(
 }
 
 const datasetSnapshotColumns: VirtualColumn<DatasetSnapshot>[] = [
-  { key: "snapshot", header: "snapshot", cell: (r) => r.dataset_snapshot_id },
-  { key: "state", header: "state", cell: (r) => <StatusBadge value={r.state} /> },
-  { key: "rows", header: "rows", cell: (r) => Object.keys(r.row_counts).length }
+  { key: "snapshot", header: "스냅샷", cell: (r) => r.dataset_snapshot_id },
+  { key: "state", header: "상태", cell: (r) => <StatusBadge value={r.state} /> },
+  { key: "rows", header: "표 수", cell: (r) => Object.keys(r.row_counts).length }
 ];
 
 const maintenanceWindowColumns: VirtualColumn<MaintenanceWindow>[] = [
-  { key: "kind", header: "kind", cell: (r) => r.kind },
-  { key: "state", header: "state", cell: (r) => <StatusBadge value={r.state} /> },
-  { key: "reason", header: "reason", cellClassName: "table-description", cell: (r) => r.reason }
+  { key: "kind", header: "종류", cell: (r) => kindLabel(r.kind) },
+  { key: "state", header: "상태", cell: (r) => <StatusBadge value={r.state} /> },
+  { key: "reason", header: "사유", cellClassName: "table-description", cell: (r) => r.reason }
 ];
 
 const tableStatsColumns: VirtualColumn<TableStatsSnapshot>[] = [
-  { key: "object", header: "object", cell: (r) => `${r.schema_name}.${r.object_name}` },
-  { key: "kind", header: "kind", cell: (r) => r.object_kind },
-  { key: "rows", header: "rows", align: "right", cell: (r) => r.estimated_rows?.toLocaleString() ?? "-" },
-  { key: "size", header: "size", align: "right", cell: (r) => formatBytes(r.total_bytes) }
+  { key: "object", header: "객체", cell: (r) => `${r.schema_name}.${r.object_name}` },
+  { key: "kind", header: "종류", cell: (r) => kindLabel(r.object_kind) },
+  { key: "rows", header: "행 수", align: "right", cell: (r) => r.estimated_rows?.toLocaleString() ?? "-" },
+  { key: "size", header: "크기", align: "right", cell: (r) => formatBytes(r.total_bytes) }
 ];
 
 const pgStatColumns: VirtualColumn<PgStatStatementSnapshot>[] = [
-  { key: "rank", header: "rank", align: "right", cell: (r) => r.rank },
-  { key: "op", header: "op", cell: (r) => r.operation },
-  { key: "calls", header: "calls", align: "right", cell: (r) => r.calls.toLocaleString() },
-  { key: "total", header: "total ms", align: "right", cell: (r) => formatMs(r.total_exec_time_ms) },
-  { key: "mean", header: "mean ms", align: "right", cell: (r) => formatMs(r.mean_exec_time_ms) },
-  { key: "query", header: "query", cellClassName: "path-cell", cell: (r) => <code>{r.query_preview}</code> }
+  { key: "rank", header: "순위", align: "right", cell: (r) => r.rank },
+  { key: "op", header: "명령", cell: (r) => r.operation },
+  { key: "calls", header: "호출", align: "right", cell: (r) => r.calls.toLocaleString() },
+  { key: "total", header: "전체 (ms)", align: "right", cell: (r) => formatMs(r.total_exec_time_ms) },
+  { key: "mean", header: "평균 (ms)", align: "right", cell: (r) => formatMs(r.mean_exec_time_ms) },
+  { key: "query", header: "쿼리", cellClassName: "path-cell", cell: (r) => <code>{r.query_preview}</code> }
 ];
 
 const artifactColumns: VirtualColumn<OpsArtifact>[] = [
-  { key: "type", header: "type", cell: (r) => r.artifact_type },
-  { key: "state", header: "state", cell: (r) => <StatusBadge value={r.state} /> },
-  { key: "size", header: "size", align: "right", cell: (r) => formatBytes(r.size_bytes) }
+  { key: "type", header: "종류", cell: (r) => r.artifact_type },
+  { key: "state", header: "상태", cell: (r) => <StatusBadge value={r.state} /> },
+  { key: "size", header: "크기", align: "right", cell: (r) => formatBytes(r.size_bytes) }
 ];
 
 const auditEventColumns: VirtualColumn<AuditEvent>[] = [
-  { key: "time", header: "time", cell: (r) => r.occurred_at },
-  { key: "action", header: "action", cell: (r) => r.action },
-  { key: "outcome", header: "outcome", cell: (r) => <StatusBadge value={r.outcome} /> }
+  { key: "time", header: "시각", cell: (r) => r.occurred_at },
+  { key: "action", header: "동작", cell: (r) => r.action },
+  { key: "outcome", header: "결과", cell: (r) => <StatusBadge value={r.outcome} /> }
 ];
 
 export function OpsPanel() {
@@ -247,8 +252,11 @@ export function OpsPanel() {
         ]);
 
       const failed: string[] = [];
+      const notes: string[] = [];
       const note = (label: string, result: PromiseSettledResult<unknown>) => {
-        if (result.status === "rejected") failed.push(label);
+        if (result.status !== "rejected") return;
+        failed.push(label);
+        notes.push(withRequestId(label, result.reason instanceof ApiError ? result.reason.requestId : null));
       };
       note("audit-events", audit);
       note("snapshots", snapshots);
@@ -271,7 +279,7 @@ export function OpsPanel() {
           ? { error: `일부 ops 데이터 로드 실패 (${failed.join(", ")})`, partial_failure: failed }
           : current.lastResult
       }));
-      setLoadFailures(failed);
+      setLoadFailures(notes);
     } finally {
       setRefreshing(false);
       setInitialLoading(false);
@@ -286,7 +294,6 @@ export function OpsPanel() {
         reason
       });
       setLastResult(result);
-      toast.success("유지보수 윈도우를 등록했습니다.");
       setWindowForm(initialWindowFormState);
       await loadAll();
     } catch (error) {
@@ -301,8 +308,9 @@ export function OpsPanel() {
     setCapturing("stats");
     try {
       const result = await request<TableStatsSnapshot[]>("/admin/ops/table-stats/capture", {});
+      // 표에 캡처 시각이 없고 값이 그대로일 수 있어 따로 알린다.
+      toast.success("테이블 통계를 캡처했습니다");
       setLastResult(result.slice(0, 5));
-      toast.success("테이블 통계 스냅샷을 캡처했습니다.");
       await loadAll();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -321,8 +329,8 @@ export function OpsPanel() {
         "/admin/ops/pg-stat-statements/capture?limit=20",
         {}
       );
+      toast.success("쿼리 통계를 캡처했습니다");
       setLastResult(result.slice(0, 5));
-      toast.success("pg_stat_statements 스냅샷을 캡처했습니다.");
       await loadAll();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -344,7 +352,9 @@ export function OpsPanel() {
       {loadFailures.length ? (
         <Alert role="alert" variant="destructive">
           <AlertTitle>일부 ops 데이터 로드 실패</AlertTitle>
-          <AlertDescription>{loadFailures.join(", ")}</AlertDescription>
+          <AlertDescription>
+            {loadFailures.map((failure) => <ErrorText className="block" key={failure}>{failure}</ErrorText>)}
+          </AlertDescription>
         </Alert>
       ) : null}
       {recentFingerprintsMissing(releases) ? (
@@ -533,7 +543,7 @@ function MaintenanceWindowPanel({
               윈도우 등록
             </Button>
           }
-          title="유지보수 윈도우 등록"
+          title="유지보수 윈도우를 등록할까요?"
           description={
             <>
               <code>{kind}</code> ({kindMeta.label}) 윈도우를 엽니다 — {kindMeta.description}
@@ -617,9 +627,8 @@ function TableSection<T extends object>({ caption, columns, emptyHint, loading, 
 
 function CaptureButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
   return (
-    <Button
-      aria-busy={busy || undefined}
-      disabled={busy}
+    <AdminButton
+      loading={busy}
       onClick={onClick}
       size="sm"
       type="button"
@@ -627,6 +636,6 @@ function CaptureButton({ busy, onClick }: { busy: boolean; onClick: () => void }
     >
       <Play aria-hidden="true" size={16} />
       캡처
-    </Button>
+    </AdminButton>
   );
 }

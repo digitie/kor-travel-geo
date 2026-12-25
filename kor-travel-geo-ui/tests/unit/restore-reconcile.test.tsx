@@ -56,14 +56,14 @@ describe("RestoreReconcilePanel (T-253)", () => {
     apiMocks.requestJson.mockResolvedValue([RESTORE_LOG]);
     render(<RestoreReconcilePanel />);
 
-    await waitFor(() => expect(screen.getByText("FAIL")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("실패")).toBeTruthy());
     expect(screen.getAllByText(/kor_travel_geo_restore/).length).toBeGreaterThan(0);
     // the mismatched row shows a mismatch badge
     const table = screen.getByRole("table");
     expect(within(table).getByText("mv_geocode_target")).toBeTruthy();
-    expect(within(table).getByText("mismatch")).toBeTruthy();
-    // 3상 이모지 대신 StatusBadge (mv_nonempty_ok=true → "OK")
-    expect(screen.getByText("OK")).toBeTruthy();
+    expect(within(table).getByText("다름")).toBeTruthy();
+    // 3상 이모지 대신 StatusBadge (mv_nonempty_ok=true → "정상")
+    expect(screen.getByText("정상")).toBeTruthy();
     expect(screen.getByText(/row_count mismatch: mv_geocode_target/)).toBeTruthy();
   });
 

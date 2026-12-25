@@ -8,13 +8,13 @@ version = "0.1.0"
 description = "Korean address geocoding library and REST API backed by PostgreSQL/PostGIS."
 readme = "README.md"
 requires-python = ">=3.14"
-license = { text = "GPL-3.0-only" }
+license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "digitie" }]
 keywords = ["korea", "address", "geocoding", "postgis", "vworld", "juso"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+  "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = [
-  "kor-travel-common[ops,web,geoip,secrets] @ git+https://github.com/digitie/kor-travel-common.git@7f6f163744504348d6eaf96652534814764de77f#subdirectory=packages/py/kor-travel-common",
+  "kor-travel-common[ops,web,geoip,secrets] @ git+https://github.com/digitie/kor-travel-common.git@5c0c9b51655e06290fd283132fae2468b701a2de#subdirectory=packages/py/kor-travel-common",
   "cryptography==51.0.1",
   "fastapi==0.168.4",
   "uvicorn[standard]==0.58.0",

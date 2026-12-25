@@ -22,7 +22,7 @@ Common의 `docs/evidence/releases/frontend-artifact-update.md`에 따라 제작 
 | 산출물 기록 | [kor-travel-geo-ui/common-artifacts.json](../kor-travel-geo-ui/common-artifacts.json) |
 | Python 잠금과 제약 | [docker/constraints-shared-python.txt](../docker/constraints-shared-python.txt) |
 | `policy`·`gate`의 Common 커밋(둘이 같아야 한다) | [ci.yml](../.github/workflows/ci.yml) |
-| 본문·보조문과 페이지 배경의 대비 | [kor-travel-geo-ui/app/globals.css (light)](../kor-travel-geo-ui/app/globals.css) |
+| 본문·보조문과 페이지 배경의 대비 | [kor-travel-geo-ui/app/colors.css (light)](../kor-travel-geo-ui/app/colors.css) |
 
 1. [채택 명세](../kor-travel-common.lock.json)의 종류·경로·범위를 [정책 설정](../kor-travel-common.policy.toml)의 `[adoption]` `lock` 순서와 대조한다. push 전에 Common checkout의 `tools/policy.py`를 돌리면 CI의 `policy`와 같은 검사를 한다.
 2. 검사기는 `palette`에 지정한 색상 두 쌍과 `ux`의 변경분을 검사한다. Common `docs/standards/ux-guide.md` UX-G9에 따라 실제 화면에서 키보드 이동과 초점 표시도 확인한다.

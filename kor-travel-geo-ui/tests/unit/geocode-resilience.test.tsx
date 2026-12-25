@@ -60,7 +60,7 @@ describe("지오코딩 부분 결과와 요청 수명", () => {
     expect(signal).toBeInstanceOf(AbortSignal);
     fireEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(signal?.aborted).toBe(true);
-    expect(screen.getByRole("button", { name: "실행" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "실행" })).not.toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("status")).toHaveTextContent("요청을 취소했습니다");
     await act(async () => first.resolve(partial));
     expect(screen.getByTestId("map-point")).toHaveTextContent("null");
@@ -78,11 +78,11 @@ describe("지오코딩 부분 결과와 요청 수명", () => {
     fireEvent.submit(form);
     expect(signal?.aborted).toBe(true);
     await act(async () => first.resolve(partial));
-    expect(screen.getByRole("button", { name: "실행" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "실행" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByTestId("map-point")).toHaveTextContent("null");
     await act(async () => second.resolve({ status: "OK", candidates: [{ point: { lon: 128, lat: 38 } }] }));
     expect(screen.getByTestId("map-point")).toHaveTextContent('{"x":128,"y":38}');
-    expect(screen.getByRole("button", { name: "실행" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "실행" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("화면 이탈은 요청을 취소하고 취소를 무시한 늦은 실패를 표시하지 않는다", async () => {

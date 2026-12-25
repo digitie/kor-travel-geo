@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Upload, XCircle } from "lucide-react";
 import { useReducer, useState } from "react";
@@ -7,6 +8,7 @@ import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { WizardSteps } from "@kor-travel/ui/wizard-steps";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,7 +23,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ApiError, getErrorMessage, postJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { uploadSlotFile, type SlotUploadProgress } from "@/lib/multipart-upload";
-import { toast } from "@/lib/toast";
+import { statusLabel } from "@/lib/status-labels";
 import { cn } from "@/lib/utils";
 import {
   isValidYyyymm,
@@ -267,7 +269,6 @@ export function UploadWizardDialog({
         userYyyymm: session.user_yyyymm
       });
       dispatch({ busy: false, registered: result });
-      toast.success("업로드 완료", "세션이 등록되었습니다.");
     } catch (err) {
       dispatch({ busy: false, error: getErrorMessage(err) });
     }
@@ -314,7 +315,7 @@ export function UploadWizardDialog({
         {error ? (
           <Alert role="alert" variant="destructive">
             <XCircle aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
           </Alert>
         ) : null}
 
@@ -402,7 +403,7 @@ function SlotFileInputs({ category, session, busy, file, maxBytes, onOpenSession
     return <FileDropZone disabled={busy} file={file} maxBytes={maxBytes} onFileSelected={onFileSelected} />;
   }
   if (!session) {
-    return <Button disabled={busy} onClick={onOpenSession} type="button">업로드 세션 열기</Button>;
+    return <AdminButton loading={busy} onClick={onOpenSession} type="button">업로드 세션 열기</AdminButton>;
   }
   return (
     <div className="max-h-[45vh] overflow-y-auto space-y-3">
@@ -495,7 +496,6 @@ function UploadProgressBar({ progress }: { progress: SlotUploadProgress }) {
         </span>
       </div>
       <Progress value={progress.state === "done" ? 100 : pct} />
-      {progress.error ? <p className="form-note warn">{progress.error}</p> : null}
     </div>
   );
 }
@@ -572,6 +572,7 @@ function UploadCategoryStep({ controller }: { controller: UploadWizardController
           session: null,
           preview: null,
           file: null,
+          progress: null,
           error: null
         })
       }
@@ -589,7 +590,7 @@ function UploadMonthStep({ controller }: { controller: UploadWizardController })
         <YyyymmField
           id="upload-wizard-yyyymm"
           onChange={(value) =>
-            dispatch({ userYyyymm: value, session: null, preview: null, file: null, error: null })
+            dispatch({ userYyyymm: value, session: null, preview: null, file: null, progress: null, error: null })
           }
           value={userYyyymm}
           help={
@@ -688,7 +689,7 @@ function UploadRegisterStep({ controller }: { controller: UploadWizardController
       {registered ? (
         <div className="wizard-done">
           <p>
-            <CheckCircle2 size={16} /> 업로드가 등록됐습니다 — {registered.state}
+            <CheckCircle2 size={16} /> 업로드가 등록됐습니다 — {statusLabel(registered.state)}
           </p>
           <Button onClick={() => handleOpenChange(false)} type="button">
             닫기
@@ -713,9 +714,9 @@ function UploadRegisterStep({ controller }: { controller: UploadWizardController
             <Button onClick={() => dispatch({ step: 3 })} type="button" variant="outline">
               이전
             </Button>
-            <Button disabled={busy} onClick={() => void handleRegister()} type="button">
+            <AdminButton loading={busy} onClick={() => void handleRegister()} type="button">
               등록
-            </Button>
+            </AdminButton>
           </div>
         </>
       )}

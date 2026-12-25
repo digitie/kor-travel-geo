@@ -150,7 +150,7 @@ async function loadActiveRelease(): Promise<StatusValue | null> {
     return {
       headline: active?.mv_name ?? "서빙 MV",
       detail: `서빙 MV 준비 안 됨: ${servingIssues.join(", ")}`,
-      badge: { value: "degraded", tone: "error" }
+      badge: { value: "준비 안 됨", tone: "error" }
     };
   }
   if (!active) return null;

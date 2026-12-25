@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -23,14 +24,14 @@ import {
 import { formatTimestamp } from "@/lib/format";
 
 const reconcileColumns: VirtualColumn<RestoreRowCountDiff>[] = [
-  { key: "object", header: "object", cell: (d) => d.object },
-  { key: "expected", header: "expected", cell: (d) => d.expected ?? "—" },
-  { key: "actual", header: "actual", cell: (d) => d.actual },
+  { key: "object", header: "대상", cell: (d) => d.object },
+  { key: "expected", header: "예상", cell: (d) => d.expected ?? "—" },
+  { key: "actual", header: "실제", cell: (d) => d.actual },
   {
     key: "match",
-    header: "match",
+    header: "일치",
     cell: (d) => (
-      <StatusBadge tone={d.match ? "ok" : "error"} value={d.match ? "ok" : "mismatch"} />
+      <StatusBadge tone={d.match ? "ok" : "error"} value={d.match ? "일치" : "다름"} />
     )
   }
 ];
@@ -38,7 +39,7 @@ const reconcileColumns: VirtualColumn<RestoreRowCountDiff>[] = [
 /**
  * Post-restore reconcile results (T-253): lists recent ``db_restore_log`` artifacts and, for
  * each, surfaces the T-233 row/MV/sppn/pt_source/source_set PASS/FAIL plus warnings. Restore
- * logs that predate T-233 (no row_count_verification) are shown as "reconcile 없음".
+ * logs that predate T-233 (no row_count_verification) are shown as "대조 기록 없음".
  */
 export function RestoreReconcilePanel() {
   const [rows, setRows] = useState<OpsArtifact[]>([]);
@@ -74,7 +75,7 @@ export function RestoreReconcilePanel() {
       {error ? (
         <Alert role="alert" variant="destructive">
           <XCircle aria-hidden="true" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
       {loading ? (
@@ -115,10 +116,10 @@ function RestoreReconcileCard({
         {reconcile ? (
           <StatusBadge
             tone={reconcile.ok ? "ok" : "error"}
-            value={reconcile.ok ? "PASS" : "FAIL"}
+            value={reconcile.ok ? "통과" : "실패"}
           />
         ) : (
-          <StatusBadge tone="warn" value="reconcile 없음" />
+          <StatusBadge tone="warn" value="대조 기록 없음" />
         )}
       </div>
       <p className="wizard-hint">
@@ -155,7 +156,7 @@ function ReconcileVerification({ reconcile }: { reconcile: RestoreReconcileResul
         <JsonDetails summary="pt_source 분포" value={reconcile.pt_source_distribution} />
       ) : null}
       {reconcile.warnings && reconcile.warnings.length > 0 ? (
-        <IssueList items={reconcile.warnings} title="warnings" tone="warn" />
+        <IssueList items={reconcile.warnings} title="주의할 점" tone="warn" />
       ) : null}
     </>
   );

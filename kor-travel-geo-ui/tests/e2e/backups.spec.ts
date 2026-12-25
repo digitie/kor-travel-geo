@@ -100,7 +100,7 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
     await page.goto("/admin/backups");
 
     await expect(page.getByRole("tablist", { name: "백업/복원 관리 탭" })).toBeVisible();
-    for (const name of ["개요", "백업", "복원", "Hot-swap", "작업"]) {
+    for (const name of ["개요", "백업", "복원", "DB 교체", "작업"]) {
       await expect(page.getByRole("tab", { name })).toBeVisible();
     }
     await expect(page.getByText("백업/복원 다음 액션")).toBeVisible();
@@ -111,11 +111,11 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
     await page.goto("/admin/backups");
     await page.getByRole("tab", { name: "백업" }).click();
 
-    await expect(page.getByRole("heading", { name: "DB Backup", exact: true })).toBeVisible();
-    await expect(page.getByText("Backup Artifacts")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "DB 백업", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "백업본", exact: true })).toBeVisible();
     // VirtualTable 행이 실제 브라우저 레이아웃에서 렌더된다(만료/검증 컬럼 포함).
     await expect(page.getByText("kor_travel_geo-20260616.tar.zst")).toBeVisible();
-    await expect(page.getByText("scheduled")).toBeVisible();
+    await expect(page.getByText("정기", { exact: true })).toBeVisible();
     // source 인벤토리 검증 실패 → '불일치' 배지.
     await expect(page.getByText("불일치").first()).toBeVisible();
   });
@@ -171,7 +171,7 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
       if (req.url().includes("/delete") && req.method() === "POST") deleteRequested = true;
     });
     await page.getByTitle("삭제").click();
-    const dialog = page.getByRole("alertdialog", { name: "백업본 삭제" });
+    const dialog = page.getByRole("alertdialog", { name: "백업본을 삭제할까요?" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "취소" }).click();
     await expect(dialog).toBeHidden();
@@ -183,7 +183,7 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
       (req) => req.url().includes("/delete") && req.method() === "POST"
     );
     await page
-      .getByRole("alertdialog", { name: "백업본 삭제" })
+      .getByRole("alertdialog", { name: "백업본을 삭제할까요?" })
       .getByRole("button", { name: "삭제" })
       .click();
     await deleteRequest;
@@ -210,14 +210,14 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
     await page.goto("/admin/backups");
     await page.getByRole("tab", { name: "작업" }).click();
 
-    await expect(page.getByText("Backup / Restore Jobs")).toBeVisible();
+    await expect(page.getByText("백업·복원 작업")).toBeVisible();
     // JobProgress 카드(폴링 fallback row 기준): kind + job id prefix + 단계/퍼센트.
-    await expect(page.getByText(/db_backup · job-runn/)).toBeVisible();
+    await expect(page.getByText(/DB 백업 · job-runn/)).toBeVisible();
     await expect(page.getByText(/dump · 42%/)).toBeVisible();
 
     // 취소는 확인 다이얼로그를 거친다.
     await page.getByTitle("취소").click();
-    const dialog = page.getByRole("alertdialog", { name: "작업 취소" });
+    const dialog = page.getByRole("alertdialog", { name: "작업을 취소할까요?" });
     await expect(dialog).toBeVisible();
     const cancelRequest = page.waitForRequest(
       (req) => req.url().includes("/cancel") && req.method() === "POST"
@@ -235,7 +235,41 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
     await page.goto("/admin/backups");
     await page.getByRole("tab", { name: "작업" }).click();
 
-    await expect(page.getByText("Backup / Restore Jobs")).toBeVisible();
+    await expect(page.getByText("백업·복원 작업")).toBeVisible();
     await expect(page.getByText("진행 중이거나 완료된 백업/복원 작업이 없습니다.")).toBeVisible();
+  });
+
+  test("백업 탭: Enter와 제출 단추를 이어 눌러도 백업은 한 번만 시작한다", async ({ page }) => {
+    await mockBackupsApi(page);
+    let finish = () => {};
+    const answered = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let posts = 0;
+    await page.route("**/api/proxy/v1/admin/backups", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      posts += 1;
+      await answered;
+      await route.fulfill(jsonRoute(RUNNING_JOB));
+    });
+    await page.goto("/admin/backups");
+    await page.getByRole("tab", { name: "백업" }).click();
+
+    const url = page.getByLabel("완료 알림 URL", { exact: true });
+    await url.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    const submit = page.getByRole("button", { name: "백업 시작" });
+    await expect(submit).toHaveAttribute("aria-busy", "true");
+    await expect(url).toBeFocused();
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await submit.dispatchEvent("click");
+    await expect(submit).toBeFocused();
+    expect(posts).toBe(1);
+
+    finish();
+    await expect(submit).not.toHaveAttribute("aria-busy", "true");
+    expect(posts).toBe(1);
   });
 });

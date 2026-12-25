@@ -5270,19 +5270,6 @@
         "title": "GroupValidationResult",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "LegacyErrorBody": {
         "additionalProperties": false,
         "properties": {
@@ -6972,6 +6959,11 @@
               }
             ]
           },
+          "overlap_pending": {
+            "default": false,
+            "title": "Overlap Pending",
+            "type": "boolean"
+          },
           "problem": {
             "anyOf": [
               {
@@ -6997,6 +6989,11 @@
               }
             ],
             "title": "Recent Together"
+          },
+          "recent_together_pending": {
+            "default": false,
+            "title": "Recent Together Pending",
+            "type": "boolean"
           },
           "recommended": {
             "$ref": "#/components/schemas/OpsRecommendedCron"
@@ -7163,6 +7160,21 @@
             ],
             "title": "Before"
           },
+          "overlap": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlap"
+          },
           "reason": {
             "anyOf": [
               {
@@ -7269,6 +7281,11 @@
               }
             ],
             "title": "Recommended Crowded Runs"
+          },
+          "recommended_pending": {
+            "default": false,
+            "title": "Recommended Pending",
+            "type": "boolean"
           },
           "usual": {
             "items": {
@@ -7653,6 +7670,16 @@
               }
             ],
             "title": "Day Reason"
+          },
+          "overlap": {
+            "default": "done",
+            "enum": [
+              "done",
+              "pending",
+              "failed"
+            ],
+            "title": "Overlap",
+            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -20076,44 +20103,23 @@
         "title": "VWorldService",
         "type": "object"
       },
-      "ValidationError": {
+      "VersionResponse": {
+        "additionalProperties": false,
         "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
+          "service": {
+            "title": "Service",
             "type": "string"
           },
-          "type": {
-            "title": "Error Type",
+          "version": {
+            "title": "Version",
             "type": "string"
           }
         },
         "required": [
-          "loc",
-          "msg",
-          "type"
+          "service",
+          "version"
         ],
-        "title": "ValidationError",
+        "title": "VersionResponse",
         "type": "object"
       },
       "ZipSource": {
@@ -20255,6 +20261,38 @@
         "title": "ZipcodeResultItem",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "KtgActor": {
+        "description": "관리 화면 서버가 넣는 사용자.",
+        "in": "header",
+        "name": "X-KTG-Actor",
+        "type": "apiKey"
+      },
+      "KtgAdminProxySecret": {
+        "description": "관리 화면 서버와 API가 나누는 비밀값.",
+        "in": "header",
+        "name": "X-KTG-Admin-Proxy-Secret",
+        "type": "apiKey"
+      },
+      "KtgApiKey": {
+        "description": "공개 API 인증키.",
+        "in": "header",
+        "name": "X-KTG-API-Key",
+        "type": "apiKey"
+      },
+      "KtgApiKeyQuery": {
+        "description": "VWorld 호환 공개 API 인증키. 새 호출은 헤더를 쓴다.",
+        "in": "query",
+        "name": "key",
+        "type": "apiKey"
+      },
+      "KtgRoles": {
+        "description": "관리 화면 서버가 넣는 역할. 쉼표로 나눈다.",
+        "in": "header",
+        "name": "X-KTG-Roles",
+        "type": "apiKey"
+      }
     }
   },
   "info": {
@@ -20263,6 +20301,54 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/health": {
+      "get": {
+        "operationId": "healthz_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Healthz Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "Healthz",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "Readyz",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/v1/address/geocode": {
       "get": {
         "operationId": "geocode_v1_address_geocode_get",
@@ -20444,6 +20530,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Geocode",
         "tags": [
           "address"
@@ -20617,6 +20716,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Pobox",
         "tags": [
           "pobox"
@@ -20815,6 +20927,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Reverse Geocode",
         "tags": [
           "address"
@@ -20982,6 +21107,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Search",
         "tags": [
           "search"
@@ -21143,6 +21281,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Zipcode",
         "tags": [
           "zipcode"
@@ -21185,6 +21336,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Admin Check",
         "tags": [
           "admin"
@@ -21226,6 +21384,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Record Admin Auth Event",
         "tags": [
           "admin"
@@ -21308,6 +21473,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Backups",
         "tags": [
           "admin"
@@ -21347,6 +21519,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Submit Backup",
         "tags": [
           "admin"
@@ -21368,6 +21547,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Backup Allowed Dirs",
         "tags": [
           "admin"
@@ -21410,6 +21596,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Backup Retention Janitor",
         "tags": [
           "admin"
@@ -21432,6 +21625,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Due Scheduled Backup",
         "tags": [
           "admin"
@@ -21454,6 +21654,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Scheduled Backup Status",
         "tags": [
           "admin"
@@ -21496,6 +21703,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Backup",
         "tags": [
           "admin"
@@ -21549,6 +21763,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Copy Backup",
         "tags": [
           "admin"
@@ -21591,6 +21812,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Delete Backup",
         "tags": [
           "admin"
@@ -21642,6 +21870,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Download Backup",
         "tags": [
           "admin"
@@ -21695,6 +21930,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Verify Backup",
         "tags": [
           "admin"
@@ -21738,6 +21980,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Cache Metrics",
         "tags": [
           "admin"
@@ -21806,6 +22055,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Consistency",
         "tags": [
           "admin"
@@ -21831,6 +22087,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Consistency Case Definitions",
         "tags": [
           "admin"
@@ -21872,6 +22135,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Consistency",
         "tags": [
           "admin"
@@ -21914,6 +22184,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Consistency Report",
         "tags": [
           "admin"
@@ -22208,6 +22485,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Consistency Case Samples",
         "tags": [
           "admin"
@@ -22269,6 +22553,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Bulk Update Consistency Sample Decisions",
         "tags": [
           "admin"
@@ -22339,6 +22630,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Update Consistency Sample Decision",
         "tags": [
           "admin"
@@ -22399,6 +22697,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Recheck Consistency Sample",
         "tags": [
           "admin"
@@ -22450,6 +22755,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Consistency Case Summary",
         "tags": [
           "admin"
@@ -22472,6 +22784,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Db Capabilities",
         "tags": [
           "admin"
@@ -22513,6 +22832,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Explain",
         "tags": [
           "admin"
@@ -22592,6 +22918,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Jobs",
         "tags": [
           "admin"
@@ -22634,6 +22967,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Job Status",
         "tags": [
           "admin"
@@ -22676,6 +23016,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Cancel Job",
         "tags": [
           "admin"
@@ -22716,6 +23063,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Job Events",
         "tags": [
           "admin"
@@ -22795,6 +23149,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Loads",
         "tags": [
           "admin"
@@ -22834,6 +23195,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Submit Load",
         "tags": [
           "admin"
@@ -22876,6 +23244,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Load Status",
         "tags": [
           "admin"
@@ -22918,6 +23293,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Cancel Load",
         "tags": [
           "admin"
@@ -22967,6 +23349,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Recent Logs",
         "tags": [
           "admin"
@@ -23024,6 +23413,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Refresh Mv",
         "tags": [
           "admin"
@@ -23065,6 +23461,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Normalize",
         "tags": [
           "admin"
@@ -23146,6 +23549,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Artifacts",
         "tags": [
           "admin"
@@ -23227,6 +23637,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Audit Events",
         "tags": [
           "admin"
@@ -23269,6 +23686,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Register Benchmark Artifact",
         "tags": [
           "admin"
@@ -23334,6 +23758,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Maintenance Windows",
         "tags": [
           "admin"
@@ -23373,6 +23804,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Create Ops Maintenance Window",
         "tags": [
           "admin"
@@ -23425,6 +23863,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "End Ops Maintenance Window",
         "tags": [
           "admin"
@@ -23484,6 +23929,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Pg Stat Statements",
         "tags": [
           "admin"
@@ -23533,6 +23985,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Capture Ops Pg Stat Statements",
         "tags": [
           "admin"
@@ -23598,6 +24057,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Releases",
         "tags": [
           "admin"
@@ -23651,6 +24117,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Rollback Serving Release",
         "tags": [
           "admin"
@@ -23693,6 +24166,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Rollback Plan",
         "tags": [
           "admin"
@@ -23758,6 +24238,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Snapshots",
         "tags": [
           "admin"
@@ -23823,6 +24310,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Ops Table Stats",
         "tags": [
           "admin"
@@ -23888,6 +24382,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Capture Ops Table Stats",
         "tags": [
           "admin"
@@ -23937,6 +24438,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Public Api Keys",
         "tags": [
           "admin"
@@ -23977,6 +24485,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Issue Public Api Key",
         "tags": [
           "admin"
@@ -24019,6 +24534,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Revoke Public Api Key",
         "tags": [
           "admin"
@@ -24070,6 +24592,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Update Public Api Key",
         "tags": [
           "admin"
@@ -24117,6 +24646,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Public Api Key Usage",
         "tags": [
           "admin"
@@ -24158,6 +24694,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Submit Restore",
         "tags": [
           "admin"
@@ -24200,6 +24743,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Restore Dry Run",
         "tags": [
           "admin"
@@ -24242,6 +24792,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Restore Hot Swap Execute",
         "tags": [
           "admin"
@@ -24283,6 +24840,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Restore Hot Swap Plan",
         "tags": [
           "admin"
@@ -24325,6 +24889,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Restore Hot Swap Rollback",
         "tags": [
           "admin"
@@ -24347,6 +24918,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Restore Hot Swap Source Verify",
         "tags": [
           "admin"
@@ -24369,6 +24947,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Provider Key Settings",
         "tags": [
           "admin"
@@ -24409,6 +24994,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Update Provider Key Settings",
         "tags": [
           "admin"
@@ -24431,6 +25023,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Source File Categories",
         "tags": [
           "admin"
@@ -24474,6 +25073,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Relink Restored Source File Group",
         "tags": [
           "admin"
@@ -24517,6 +25123,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Restore Source File Group",
         "tags": [
           "admin"
@@ -24570,6 +25183,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Soft Delete Source File Group",
         "tags": [
           "admin"
@@ -24613,6 +25233,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Validate Source File Group",
         "tags": [
           "admin"
@@ -24655,6 +25282,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Bulk Hard Delete Source Files",
         "tags": [
           "admin"
@@ -24677,6 +25311,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Source Files Capacity",
         "tags": [
           "admin"
@@ -24719,6 +25360,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Fetch Epost Source",
         "tags": [
           "admin"
@@ -24741,6 +25389,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Source Upload Janitor",
         "tags": [
           "admin"
@@ -24791,6 +25446,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Source Reconcile Runs",
         "tags": [
           "admin"
@@ -24831,6 +25493,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Source Reconcile",
         "tags": [
           "admin"
@@ -24884,6 +25553,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Resolve Source Reconcile Item",
         "tags": [
           "admin"
@@ -24927,6 +25603,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Source Reconcile Run",
         "tags": [
           "admin"
@@ -25014,6 +25697,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Source Reconcile Items",
         "tags": [
           "admin"
@@ -25129,6 +25819,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Upload Sessions",
         "tags": [
           "admin"
@@ -25169,6 +25866,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Create Upload Session",
         "tags": [
           "admin"
@@ -25211,6 +25915,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Upload Session",
         "tags": [
           "admin"
@@ -25252,6 +25963,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Upload Session Events",
         "tags": [
           "admin"
@@ -25314,6 +26032,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Abort Multipart Upload",
         "tags": [
           "admin"
@@ -25364,6 +26089,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Initiate Multipart Upload",
         "tags": [
           "admin"
@@ -25436,6 +26168,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Complete Multipart Upload",
         "tags": [
           "admin"
@@ -25507,6 +26246,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Upload Multipart Part",
         "tags": [
           "admin"
@@ -25559,6 +26305,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Replace Upload Slot",
         "tags": [
           "admin"
@@ -25602,6 +26355,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Preview Validate Upload Session",
         "tags": [
           "admin"
@@ -25655,6 +26415,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Register Upload Session",
         "tags": [
           "admin"
@@ -25721,6 +26488,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Source Match Sets",
         "tags": [
           "admin"
@@ -25761,6 +26535,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Create Source Match Set",
         "tags": [
           "admin"
@@ -25803,6 +26584,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Create Restored From Backup Match Set",
         "tags": [
           "admin"
@@ -25846,6 +26634,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Source Match Set",
         "tags": [
           "admin"
@@ -25889,6 +26684,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Activate Source Match Set",
         "tags": [
           "admin"
@@ -25942,6 +26744,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Rebuild Source Match Set Db",
         "tags": [
           "admin"
@@ -25985,6 +26794,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Retire Source Match Set",
         "tags": [
           "admin"
@@ -26038,6 +26854,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Run Source Match Set Validation",
         "tags": [
           "admin"
@@ -26081,6 +26904,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Validate Source Match Set",
         "tags": [
           "admin"
@@ -26187,6 +27017,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "List Storage Files",
         "tags": [
           "admin"
@@ -26230,6 +27067,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Get Storage File Source Group",
         "tags": [
           "admin"
@@ -26251,6 +27095,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Check Rustfs Storage",
         "tags": [
           "admin"
@@ -26272,6 +27123,13 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Rustfs Storage Config",
         "tags": [
           "admin"
@@ -26311,6 +27169,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Patch Rustfs Storage Config",
         "tags": [
           "admin"
@@ -26352,6 +27217,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Import Rustfs Prefix",
         "tags": [
           "admin"
@@ -26393,6 +27265,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Sync Local To Rustfs Storage",
         "tags": [
           "admin"
@@ -26442,6 +27321,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Table Stats",
         "tags": [
           "admin"
@@ -26502,6 +27388,13 @@
             "description": "Legacy validation error envelope"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Upload Sido Zip",
         "tags": [
           "admin"
@@ -26527,6 +27420,7 @@
             "description": "Successful Response"
           }
         },
+        "security": [],
         "summary": "Healthz",
         "tags": [
           "health"
@@ -26620,6 +27514,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Action"
       }
     },
@@ -26685,13 +27586,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OpsProblem"
                 }
-              }
+              },
+              "application/problem+json": {}
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Action Status"
       }
     },
@@ -26757,13 +27666,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OpsProblem"
                 }
-              }
+              },
+              "application/problem+json": {}
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Action Recover"
       }
     },
@@ -26907,6 +27824,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Calls Inbound"
       }
     },
@@ -26948,6 +27872,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Calls Outbound"
       }
     },
@@ -26977,6 +27908,13 @@
             "description": "Forbidden"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "운영 콘솔 제공 화면·topic·동작"
       }
     },
@@ -27028,6 +27966,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "수집 목록"
       }
     },
@@ -27079,6 +28024,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "지금 도는 수집"
       }
     },
@@ -27130,6 +28082,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "하루 시간표"
       }
     },
@@ -27181,6 +28140,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "수집 상세"
       }
     },
@@ -27232,6 +28198,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "주기를 바꾸기 전 확인"
       }
     },
@@ -27261,6 +28234,13 @@
             "description": "Forbidden"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Catalog"
       }
     },
@@ -27315,13 +28295,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OpsProblem"
                 }
-              }
+              },
+              "application/problem+json": {}
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Job"
       }
     },
@@ -27424,6 +28412,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Runs"
       }
     },
@@ -27478,13 +28473,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OpsProblem"
                 }
-              }
+              },
+              "application/problem+json": {}
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Run"
       }
     },
@@ -27617,6 +28620,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Run Events"
       }
     },
@@ -27646,6 +28656,13 @@
             "description": "Forbidden"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Schedules"
       }
     },
@@ -27675,6 +28692,13 @@
             "description": "Forbidden"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Datasets"
       }
     },
@@ -27772,6 +28796,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Failures"
       }
     },
@@ -27826,13 +28857,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/OpsProblem"
                 }
-              }
+              },
+              "application/problem+json": {}
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Failure"
       }
     },
@@ -27901,6 +28940,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Live Events"
       }
     },
@@ -27941,6 +28987,13 @@
             "description": "Too Many Requests"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Live Ticket"
       }
     },
@@ -28073,6 +29126,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Logs"
       }
     },
@@ -28102,6 +29162,13 @@
             "description": "Forbidden"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Overview"
       }
     },
@@ -28142,6 +29209,13 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Resources"
       }
     },
@@ -28194,6 +29268,13 @@
             "description": "Unprocessable Content"
           }
         },
+        "security": [
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Ops Timeline"
       }
     },
@@ -28212,6 +29293,7 @@
             "description": "Successful Response"
           }
         },
+        "security": [],
         "summary": "Readyz",
         "tags": [
           "health"
@@ -28305,6 +29387,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Dataset History",
         "tags": [
           "v2-dataset"
@@ -28398,6 +29493,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Dataset Version",
         "tags": [
           "v2-dataset"
@@ -28491,6 +29599,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Geocode V2",
         "tags": [
           "v2"
@@ -28584,6 +29705,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Regions Within Radius V2",
         "tags": [
           "v2"
@@ -28677,6 +29811,19 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Reverse V2",
         "tags": [
           "v2"
@@ -28770,9 +29917,44 @@
             "description": "공개 API key 인증 실패"
           }
         },
+        "security": [
+          {
+            "KtgApiKey": []
+          },
+          {
+            "KtgApiKeyQuery": []
+          },
+          {
+            "KtgActor": [],
+            "KtgAdminProxySecret": [],
+            "KtgRoles": []
+          }
+        ],
         "summary": "Search V2",
         "tags": [
           "v2"
+        ]
+      }
+    },
+    "/version": {
+      "get": {
+        "operationId": "version_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "Version",
+        "tags": [
+          "health"
         ]
       }
     }

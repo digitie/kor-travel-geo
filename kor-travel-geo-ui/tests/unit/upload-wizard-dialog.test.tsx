@@ -279,6 +279,28 @@ describe("UploadWizardDialog (#201)", () => {
     expect(multipartMocks.uploadSlotFile).toHaveBeenCalledTimes(1);
   });
 
+  it("업로드 실패는 한 번만 보이고 기준월을 바꾸면 앞 진행 막대가 사라진다", async () => {
+    apiMocks.postJson.mockResolvedValue(SESSION);
+    multipartMocks.uploadSlotFile.mockImplementation(async ({ onProgress }: { onProgress: (next: object) => void }) => {
+      onProgress({ slot: "archive", uploadedBytes: 0, totalBytes: 1, partsDone: 0, partsTotal: 1, state: "error", error: "저장소 오류" });
+      throw new apiMocks.ApiError("저장소 오류", 500);
+    });
+    renderDialog();
+    fireEvent.click(screen.getByRole("option", { name: /도로명주소 한글 전체분/ }));
+    fireEvent.change(await screen.findByLabelText("기준년월"), { target: { value: "202605" } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    fireEvent.change(screen.getByLabelText("업로드할 파일 선택"), {
+      target: { files: [new File(["x"], "rnaddrkor.zip", { type: "application/zip" })] }
+    });
+    expect(await screen.findAllByText("저장소 오류")).toHaveLength(1);
+    expect(screen.getByText("업로드 실패")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "이전" }));
+    fireEvent.change(screen.getByLabelText("기준년월"), { target: { value: "202606" } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    expect(screen.queryByText("업로드 실패")).toBeNull();
+  });
+
   it("shows a clear message on a 409 duplicate-session conflict", async () => {
     apiMocks.postJson.mockRejectedValue(new apiMocks.ApiError("conflict", 409));
 

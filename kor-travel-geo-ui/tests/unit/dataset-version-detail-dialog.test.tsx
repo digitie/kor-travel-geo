@@ -45,7 +45,7 @@ describe("DatasetVersionDetailDialog (T-291d)", () => {
     render(<DatasetVersionDetailDialog release={ACTIVE_RELEASE} onClose={onClose} />);
 
     const dialog = screen.getByRole("dialog", { name: "데이터셋 버전 상세" });
-    expect(within(dialog).getByText("full")).toBeTruthy();
+    expect(within(dialog).getByText("전체")).toBeTruthy();
     expect(within(dialog).getByText("juso")).toBeTruthy();
     expect(within(dialog).getByText("혼합")).toBeTruthy();
     // curl 스니펫은 이 release 자신의 version_token을 known_version으로 담는다.
@@ -119,7 +119,7 @@ describe("DatasetVersionDetailDialog (T-291d)", () => {
   });
   it("데이터 지문과 릴리스 관측 토큰을 구분하고 없는 지문을 동일로 보지 않는다", () => {
     render(<DatasetVersionDetailDialog release={LEGACY_RELEASE} onClose={vi.fn()} />);
-    expect(screen.getByText("data_token")).toBeTruthy();
+    expect(screen.getByText("데이터 지문")).toBeTruthy();
     expect(screen.getByText("지문 없음")).toBeTruthy();
     expect(screen.queryByText(/선택 릴리스와 데이터 동일/)).toBeNull();
   });

@@ -109,15 +109,15 @@ test.describe("LIVE admin read-only", () => {
     });
     await expectNoErrorScreen(page);
 
-    // Reports panel (ReportsPanelSection -> Panel title="Reports").
-    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible({
+    // Reports panel (ReportsPanelSection -> Panel title="검증 보고서").
+    await expect(page.getByRole("heading", { name: "검증 보고서", exact: true })).toBeVisible({
       timeout: TIMEOUT
     });
 
     // Robust: if reports exist, the workbench renders the case tablist (aria-label "정합성 케이스");
     // otherwise the Reports panel still renders gracefully. Pass on EITHER, never fail on zero.
     const caseTabs = page.getByRole("tablist", { name: "정합성 케이스" });
-    const reportsHeading = page.getByRole("heading", { name: "Reports", exact: true });
+    const reportsHeading = page.getByRole("heading", { name: "검증 보고서", exact: true });
     await expect(caseTabs.or(reportsHeading).first()).toBeVisible({ timeout: TIMEOUT });
 
     // Still must not have an error screen after the report/cases queries settle.

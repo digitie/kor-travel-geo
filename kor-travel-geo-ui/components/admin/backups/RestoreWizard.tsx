@@ -1,9 +1,11 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
-import { useCallback, useEffect, useMemo, useReducer } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -170,7 +172,11 @@ export function RestoreWizard({
     }
   }, [artifactId, archivePath, mode, targetDatabase]);
 
+  // 화면이 다시 그려지기 전에 온 두 번째 누르기도 막는다.
+  const submittingRef = useRef(false);
   const submitRestore = useCallback(async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     dispatchState({ busy: true, error: null });
     try {
       const result = await postJson<LoadJobStatus>("/admin/restores", restoreBody);
@@ -182,6 +188,7 @@ export function RestoreWizard({
       dispatchState({ error: message });
       toast.error("복원 시작 실패", message);
     } finally {
+      submittingRef.current = false;
       dispatchState({ busy: false });
     }
   }, [restoreBody, onSubmitted]);
@@ -200,7 +207,7 @@ export function RestoreWizard({
   // warn), otherwise the wizard would bypass its own blockers. Codex H1 review of #235.
   // T-312: dry-run(archive 검증)은 그대로 허용하되, 지원하지 않는 instance면 제출만 막는다.
   const canSubmit =
-    confirmationValid && !busy && dryRun?.can_restore === true && !dbLifecycleBlocked(lifecycle);
+    confirmationValid && dryRun?.can_restore === true && !dbLifecycleBlocked(lifecycle);
 
   const controller = {
     artifacts,
@@ -239,7 +246,7 @@ export function RestoreWizard({
       {error ? (
         <Alert role="alert" variant="destructive">
           <XCircle aria-hidden="true" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
 
@@ -323,15 +330,15 @@ function ManifestPreview({
     <div className="wizard-manifest">
       <KeyValueGrid
         items={[
-          { label: "profile", value: textValue(backup?.profile) ?? "-" },
+          { label: "백업 구성", value: textValue(backup?.profile) ?? "-" },
           { label: "PostgreSQL", value: textValue(database?.postgres_version) ?? "-" },
           { label: "PostGIS", value: textValue(database?.postgis_version) ?? "-" },
-          { label: "size", value: formatBytes(artifact.size_bytes) }
+          { label: "크기", value: formatBytes(artifact.size_bytes) }
         ]}
       />
       {rowCounts ? (
         <div className="wizard-rowcounts">
-          <strong>row_counts</strong>
+          <strong>표별 행 수</strong>
           <JsonBlock value={rowCounts} />
         </div>
       ) : (
@@ -352,9 +359,9 @@ function DryRunReport({
     return <p className="wizard-hint">아직 dry-run을 실행하지 않았습니다.</p>;
   }
   const checks: { label: string; ok: boolean | null | undefined }[] = [
-    { label: "archive sha256", ok: result.archive_sha256_ok },
-    { label: "internal checksums", ok: result.internal_checksums_ok },
-    { label: "manifest", ok: result.manifest_ok }
+    { label: "압축 파일 SHA-256", ok: result.archive_sha256_ok },
+    { label: "내부 체크섬", ok: result.internal_checksums_ok },
+    { label: "백업 명세(manifest)", ok: result.manifest_ok }
   ];
   return (
     <div className="wizard-dryrun-report">
@@ -385,10 +392,10 @@ function DryRunReport({
         </p>
       ) : null}
       {result.blockers && result.blockers.length > 0 ? (
-        <IssueList items={result.blockers} title="blockers" tone="error" />
+        <IssueList items={result.blockers} title="막는 문제" tone="error" />
       ) : null}
       {result.warnings && result.warnings.length > 0 ? (
-        <IssueList items={result.warnings} title="warnings" tone="warn" />
+        <IssueList items={result.warnings} title="주의할 점" tone="warn" />
       ) : null}
     </div>
   );
@@ -545,9 +552,9 @@ function RestorePreviewStep({ controller }: { controller: RestoreStepController 
         <Button onClick={() => dispatchState({ step: 1 })} type="button" variant="outline">
           <ArrowLeft aria-hidden="true" size={15} /> 이전
         </Button>
-        <Button disabled={busy} onClick={runDryRun} type="button">
+        <AdminButton loading={busy} onClick={runDryRun} type="button">
           dry-run 실행 <ArrowRight aria-hidden="true" size={15} />
-        </Button>
+        </AdminButton>
       </div>
     </div>
   );
@@ -573,6 +580,7 @@ function RestoreDryRunStep({ controller }: { controller: RestoreStepController }
 function RestoreConfirmStep({ controller }: { controller: RestoreStepController }) {
   const {
     mode,
+    busy,
     confirmation,
     dryRun,
     expectedConfirmation,
@@ -592,7 +600,7 @@ function RestoreConfirmStep({ controller }: { controller: RestoreStepController 
       {mode === "replace_current" && expectedConfirmation ? (
         <TypedConfirmField
           heading="운영 DB 교체 확인"
-          label="typed confirmation"
+          label="복원 확인 문구"
           onChange={(value) => dispatchState({ confirmation: value })}
           phrase={expectedConfirmation}
           value={confirmation}
@@ -602,9 +610,9 @@ function RestoreConfirmStep({ controller }: { controller: RestoreStepController 
         <Button onClick={() => dispatchState({ step: 3 })} type="button" variant="outline">
           <ArrowLeft aria-hidden="true" size={15} /> 이전
         </Button>
-        <Button disabled={!canSubmit} onClick={submitRestore} type="button">
+        <AdminButton disabled={!canSubmit} loading={busy} onClick={submitRestore} type="button">
           <RotateCcw aria-hidden="true" size={15} /> 복원 시작
-        </Button>
+        </AdminButton>
       </div>
     </div>
   );

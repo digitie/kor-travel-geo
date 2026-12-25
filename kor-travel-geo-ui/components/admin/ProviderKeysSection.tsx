@@ -1,5 +1,7 @@
 "use client";
 
+import { withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { providerKeyField, SecretSettingsForm, SettingsSection } from "@kor-travel/ui/settings";
 import { useCallback, useEffect, useState } from "react";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
@@ -19,10 +21,12 @@ import {
 const PATH = "/admin/settings";
 const REJECTION_CODES = ["INVALID_PROVIDER_KEY", "SECRET_KEY_MISSING", "PROVIDER_KEYS_BUSY"];
 
-/** 서버가 저장을 거절한 이유. 모르는 오류면 null이고 공용 폼의 안내만 남는다. 입력한 값은 들어 있지 않다. */
+/** 서버가 저장을 거절한 이유. 모르는 오류는 서버 원문 대신 고정 문구와 요청 번호만 보인다. 입력한 값은 들어 있지 않다. */
 function rejectionReason(error: unknown): string | null {
   const fields = error instanceof ApiError ? parseApiErrorEnvelope(error.body) : null;
-  return fields?.code && REJECTION_CODES.includes(fields.code) ? fields.message : null;
+  if (fields?.code && REJECTION_CODES.includes(fields.code)) return fields.message;
+  const requestId = error instanceof ApiError ? error.requestId : null;
+  return requestId ? withRequestId("서버가 요청을 처리하지 못했습니다. 다시 시도해 주세요.", requestId) : null;
 }
 
 /**
@@ -59,7 +63,7 @@ export function ProviderKeysSection() {
         {error ? (
           <Alert role="alert" variant="destructive">
             <AlertDescription className="flex flex-wrap items-center gap-2">
-              {error}
+              <ErrorText>{error}</ErrorText>
               <Button size="sm" type="button" variant="outline" onClick={() => void load()}>
                 다시 시도
               </Button>

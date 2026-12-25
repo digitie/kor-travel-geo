@@ -52,7 +52,7 @@
    `prefers-reduced-motion: reduce`에서는 animation과 transition을 사실상 비활성화한다.
 
 10. 새 UI는 semantic token부터 확인한다.
-    새 컴포넌트에서 hardcoded hex를 추가하기 전에 `app/globals.css`와 `tailwind.config.ts`의
+    새 컴포넌트에서 hardcoded hex를 추가하기 전에 `app/colors.css`, `app/globals.css`와 `tailwind.config.ts`의
     `surface`, `text`, `brand`, `success`, `warn`, `danger` 토큰으로 표현할 수 있는지 먼저 본다.
 
 ## 금지
@@ -67,6 +67,7 @@
 
 ## 현재 코드 적용 지점
 
+- `app/colors.css`: 이 앱의 색과 그림자 색. 색 값은 이 파일에만 적는다
 - `app/globals.css`: surface/text/status/motion/shadow token과 기존 class 기반 UI 규칙
 - `tailwind.config.ts`: 새 UI에서 사용할 semantic color token
 - `components/ui/button.tsx`, `input.tsx`, `checkbox.tsx`, `label.tsx`, `card.tsx`:

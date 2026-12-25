@@ -1,14 +1,16 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, Upload, Wand2 } from "lucide-react";
-import { useMemo, useReducer, useState } from "react";
+import { useMemo, useReducer, useRef, useState } from "react";
 import { ActionResultPanel } from "@/components/admin/shared/ActionResultPanel";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
 import { UploadWizardDialog } from "@/components/admin/source-files/UploadWizardDialog";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -104,6 +106,8 @@ function uploadViewReducer(
   }
 }
 
+const EMPTY_UPLOADING: ReadonlySet<string> = new Set();
+
 export function UploadTab() {
   const queryClient = useQueryClient();
   const [viewState, dispatchView] = useReducer(uploadViewReducer, INITIAL_UPLOAD_VIEW_STATE);
@@ -155,6 +159,22 @@ export function UploadTab() {
     [activeDetail]
   );
 
+  // 세션을 만들 때부터 파일을 다 올리고 등록할 때까지 그 카테고리를 진행 중으로 본다.
+  const uploadingRef = useRef(new Set<string>());
+  const [uploading, setUploading] = useState<ReadonlySet<string>>(EMPTY_UPLOADING);
+
+  async function whileUploading(category: string, upload: () => Promise<void>) {
+    if (uploadingRef.current.has(category)) return;
+    uploadingRef.current.add(category);
+    setUploading(new Set(uploadingRef.current));
+    try {
+      await upload();
+    } finally {
+      uploadingRef.current.delete(category);
+      setUploading(new Set(uploadingRef.current));
+    }
+  }
+
   function onSlotProgress(next: SlotUploadProgress) {
     dispatchView({ type: "slot-progress", progress: next });
   }
@@ -180,7 +200,7 @@ export function UploadTab() {
               category: variables.category as SourceFileCategoryInfo["category"],
               userYyyymm: variables.userYyyymm,
               existing: conflictSessionFromError(error),
-              message: error.message
+              message: getErrorMessage(error)
             }
           }
         });
@@ -327,7 +347,9 @@ export function UploadTab() {
                   userYyyymm: yyyymm
                 })
               }
-              onUpload={(yyyymm, file) => void startUpload(category, yyyymm, file)}
+              onUpload={(yyyymm, file) =>
+                void whileUploading(category.category, () => startUpload(category, yyyymm, file))
+              }
               progress={progress}
               fetchingEpost={
                 epostFetch.isPending && epostFetch.variables?.category === category.category
@@ -335,7 +357,8 @@ export function UploadTab() {
               epostError={
                 epostError?.category === category.category ? epostError.message : null
               }
-              uploading={createSession.isPending}
+              uploading={uploading.has(category.category)}
+              uploadBlocked={createSession.isPending}
             />
           ))}
           {categories.length === 0 ? (
@@ -398,7 +421,8 @@ function CategoryCard({
   onSelect,
   onUpload,
   progress,
-  uploading
+  uploading,
+  uploadBlocked
 }: {
   category: SourceFileCategoryInfo;
   fetchingEpost: boolean;
@@ -415,6 +439,8 @@ function CategoryCard({
   onUpload: (userYyyymm: string, file: File) => void;
   progress: Record<string, SlotUploadProgress>;
   uploading: boolean;
+  /** 다른 카테고리의 업로드 세션을 만드는 중이라 막는다. */
+  uploadBlocked: boolean;
 }) {
   const [userYyyymm, setUserYyyymm] = useState(() => suggestYyyymm());
   const [file, setFile] = useState<File | null>(null);
@@ -478,6 +504,7 @@ function CategoryCard({
           setUserYyyymm={setUserYyyymm}
           yyyymmValid={yyyymmValid}
           uploading={uploading}
+          uploadBlocked={uploadBlocked}
           onUpload={onUpload}
           slotProgress={slotProgress}
         />
@@ -510,7 +537,7 @@ function SlotProgressBar({ progress }: { progress: SlotUploadProgress }) {
         </span>
       </div>
       <Progress value={progress.state === "done" ? 100 : pct} />
-      {progress.error ? <p className="form-note warn">{progress.error}</p> : null}
+      {progress.error ? <p className="form-note warn"><ErrorText>{progress.error}</ErrorText></p> : null}
     </div>
   );
 }
@@ -544,18 +571,19 @@ function EpostFetchControls({
           </>
         }
       />
-      <Button
-        disabled={!yyyymmValid || fetching}
+      <AdminButton
+        disabled={!yyyymmValid}
+        loading={fetching}
         onClick={onFetch}
         type="button"
         variant="outline"
       >
         <Download aria-hidden="true" />
-        {fetching ? "받는 중" : "epost 받기"}
-      </Button>
+        epost 받기
+      </AdminButton>
       {error ? (
         <p className="form-note warn" role="alert">
-          epost 서버 fetch 실패: {error}
+          <ErrorText>{`epost 서버 fetch 실패: ${error}`}</ErrorText>
         </p>
       ) : null}
     </div>
@@ -703,17 +731,17 @@ function DuplicateSessionDialog({
             ]}
           />
         ) : (
-          <pre className="json-box compact-json">{conflict.message}</pre>
+          <p className="form-note warn"><ErrorText>{conflict.message}</ErrorText></p>
         )}
         <DialogFooter>
+          <Button onClick={onClose} type="button" variant="outline">
+            닫기
+          </Button>
           {conflict.existing ? (
             <Button onClick={() => onResume(conflict.existing!)} type="button">
               기존 세션 재개
             </Button>
           ) : null}
-          <Button onClick={onClose} type="button" variant="outline">
-            닫기
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -780,6 +808,7 @@ function CategoryUploadControls({
   setUserYyyymm,
   yyyymmValid,
   uploading,
+  uploadBlocked,
   onUpload,
   slotProgress
 }: {
@@ -792,6 +821,8 @@ function CategoryUploadControls({
   setUserYyyymm: (value: string) => void;
   yyyymmValid: boolean;
   uploading: boolean;
+  /** 다른 카테고리의 업로드 세션을 만드는 중이라 막는다. */
+  uploadBlocked: boolean;
   onUpload: (userYyyymm: string, file: File) => void;
   slotProgress: SlotUploadProgress[];
 }) {
@@ -823,14 +854,15 @@ function CategoryUploadControls({
           <FieldError>파일이 크기 한도 {formatBytes(maxBytes)}를 초과합니다.</FieldError>
         ) : null}
       </Field>
-      <Button
-        disabled={!file || !yyyymmValid || uploading || oversize}
+      <AdminButton
+        disabled={!file || !yyyymmValid || oversize || uploadBlocked}
+        loading={uploading}
         onClick={() => file && onUpload(userYyyymm, file)}
         type="button"
       >
         <Upload aria-hidden="true" />
         업로드
-      </Button>
+      </AdminButton>
       {slotProgress.length > 0 ? (
         <div className="source-progress-list">
           {slotProgress.map((item) => (

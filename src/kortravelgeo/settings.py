@@ -86,7 +86,9 @@ class Settings(BaseSettings):
     geoip_gate_mode: Literal["strict", "permissive", "off"] = "strict"
     geoip_allow_cidrs: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
     geoip_deny_cidrs: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
-    geoip_open_paths: Annotated[tuple[str, ...], NoDecode] = ("/v1/healthz", "/metrics")
+    geoip_open_paths: Annotated[tuple[str, ...], NoDecode] = (
+        "/health", "/v1/healthz", "/metrics",
+    )
     geoip_trusted_proxies: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = ()
     geoip_audit_denials: bool = True
 
@@ -100,6 +102,11 @@ class Settings(BaseSettings):
     #: 실행 환경. ``production``(또는 ``prod``)이면 ``admin_proxy_secret``이 없을 때 관리 요청을
     #: 신뢰하지 않는다(fail-closed, kor-travel-common AC-15). 기본은 개발 환경이다.
     environment: str = "development"
+    #: 문서 화면(``/v1/docs``, ``/v1/redoc``)을 여는가. ``/v1/openapi.json``은 늘 준다.
+    api_docs_enabled: bool = False
+    #: ``/metrics``를 읽는 쪽이 보내는 Bearer 토큰(공백 없는 ASCII 32자 이상). 없거나 형식이
+    #: 맞지 않으면 ``/metrics``는 404다.
+    metrics_token: SecretStr | None = None
 
     juso_api_key: SecretStr | None = None
     juso_search_url: str = "https://business.juso.go.kr/addrlink/addrLinkApi.do"

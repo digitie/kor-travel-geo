@@ -24,6 +24,14 @@ describe("공통 Toast의 기존 라이브러리 동작", () => {
     expect(useToastStore.getState().toasts).toHaveLength(0);
   });
 
+  it("오류의 요청 번호를 문구와 나눠 복사 단추와 함께 보인다", () => {
+    render(<Toaster />);
+    act(() => toast.error("저장 실패", "DB 오류 (요청 번호 req-1)"));
+    expect(screen.getByRole("button", { name: "요청 번호 복사" })).toBeInTheDocument();
+    expect(screen.getByText("req-1")).toBeInTheDocument();
+    expect(screen.getByText("DB 오류")).toBeInTheDocument();
+  });
+
   it("자동 만료는 새 타이머 없이 Radix Root의 onOpenChange가 처리한다", async () => {
     render(<Toaster />);
     act(() => useToastStore.getState().push({ tone: "info", title: "만료 알림", duration: 40 }));

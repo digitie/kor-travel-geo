@@ -348,7 +348,20 @@ function resolveBody(pathname: string, method: string, url: URL, opts: Required_
 
   // --- match sets ---
   if (/\/source-match-sets\/[^/]+\/(validate|activate|retire|rebuild-db|run-validation)$/.test(pathname)) {
-    return { ...(opts.matchSetDetail as Json).match_set as Json, ok: true };
+    const set = (opts.matchSetDetail as Json).match_set as Json;
+    if (pathname.endsWith("/validate")) return { ...set, action: "validate_draft", ok: true, reasons: [] };
+    if (pathname.endsWith("/run-validation")) {
+      return {
+        source_match_set_id: set.source_match_set_id,
+        validator_version: "test",
+        quarantined_group_ids: [],
+        affected_match_set_ids: [],
+        runnable_count: 1,
+        skipped_count: 0,
+        failed_count: 0
+      };
+    }
+    return { ...set, ok: true };
   }
   if (/\/source-match-sets\/[^/]+$/.test(pathname)) {
     return opts.matchSetDetail;
@@ -359,12 +372,18 @@ function resolveBody(pathname: string, method: string, url: URL, opts: Required_
 
   // --- source-file groups ---
   if (/\/source-file-groups\/[^/]+\/(soft-delete|restore|relink|validate)$/.test(pathname)) {
-    return { ok: true };
+    return {
+      source_file_group_id: "grp_1",
+      state: pathname.endsWith("/soft-delete") ? "soft_deleted" : "available",
+      validation_state: "passed",
+      reasons: [],
+      affected_match_set_ids: []
+    };
   }
 
   // --- reconcile ---
   if (pathname.includes("/reconcile/items/") && pathname.endsWith("/resolve")) {
-    return { resolved: true };
+    return { state: "resolved", outcome: "marked_missing", affected_match_set_ids: [] };
   }
   if (pathname.includes("/reconcile/") && pathname.includes("/items")) {
     return opts.reconcileItems;

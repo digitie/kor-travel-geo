@@ -6,7 +6,7 @@ import { Radar } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { JsonBlock } from "@/components/ui/JsonBlock";
-import { Button } from "@/components/ui/button";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import {
   Card,
   CardContent,
@@ -24,7 +24,7 @@ import {
   FieldSet
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { postPublicJson } from "@/lib/api";
+import { apiErrorResult, postPublicJson } from "@/lib/api";
 import { regionsWithinRadiusFormSchema } from "@/lib/schemas";
 import {
   type RegionWithinRadiusLevel,
@@ -39,9 +39,9 @@ type RegionsWithinRadiusFormInput = z.input<typeof regionsWithinRadiusFormSchema
 type RegionsWithinRadiusFormValues = z.output<typeof regionsWithinRadiusFormSchema>;
 
 const LEVEL_OPTIONS: { value: RegionWithinRadiusLevel; label: string }[] = [
-  { value: "sido", label: "sido" },
-  { value: "sigungu", label: "sigungu" },
-  { value: "emd", label: "emd" }
+  { value: "sido", label: "시도" },
+  { value: "sigungu", label: "시군구" },
+  { value: "emd", label: "읍면동" }
 ];
 
 export function RegionsWithinRadiusDebugger() {
@@ -82,7 +82,7 @@ export function RegionsWithinRadiusDebugger() {
       void queryClient.invalidateQueries({ queryKey: ["regions-within-radius"] });
     },
     onError: (error) => {
-      setResult({ error: error.message });
+      setResult(apiErrorResult(error));
     }
   });
 
@@ -170,10 +170,10 @@ export function RegionsWithinRadiusDebugger() {
               </FieldSet>
             )}
           />
-          <Button disabled={mutation.isPending} type="submit">
+          <AdminButton loading={mutation.isPending} type="submit">
             <Radar data-icon="inline-start" />
             반경 조회
-          </Button>
+          </AdminButton>
         </form>
         <JsonBlock value={result ?? { status: "READY" }} />
       </CardContent>

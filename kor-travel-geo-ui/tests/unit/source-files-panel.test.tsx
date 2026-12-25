@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SourceFilesPanel } from "@/components/admin/source-files/SourceFilesPanel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api";
+import { useToastStore } from "@/lib/toast";
 import { renderAs } from "./helpers/render-as";
 
 const apiMocks = vi.hoisted(() => ({
@@ -225,6 +226,7 @@ function renderPanel(initialTab?: Parameters<typeof SourceFilesPanel>[0]["initia
 }
 
 beforeEach(() => {
+  useToastStore.setState({ toasts: [] });
   apiMocks.postJson.mockReset();
   apiMocks.requestJson.mockReset();
   mockApi();
@@ -404,6 +406,51 @@ describe("SourceFilesPanel", () => {
     expect(errorDt.parentElement?.querySelector("dd")).toHaveTextContent("1");
   });
 
+  it("다른 세트를 고르면 진행 중 표시 없이 막기만 한다", async () => {
+    const other = { ...MATCH_SETS[0], source_match_set_id: "ms_other", name: "다른 세트", state: "validated", integrity_alert: false };
+    const base = apiMocks.requestJson.getMockImplementation()!;
+    apiMocks.requestJson.mockImplementation(async (path: string) => {
+      if (path.endsWith("/ms_other")) return { ...MATCH_SET_DETAIL, match_set: other };
+      if (path === "/admin/source-match-sets") return [...MATCH_SETS, other];
+      return base(path);
+    });
+    let finish!: (value: unknown) => void;
+    apiMocks.postJson.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderPanel("match");
+    fireEvent.click(await screen.findByRole("button", { name: "원천 검사" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "원천 검사" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "원천 검사" })).toHaveAttribute("aria-busy", "true"));
+
+    fireEvent.click(screen.getByTestId("source-match-set-ms_other"));
+    await screen.findByRole("heading", { name: /다른 세트/ });
+    const blocked = screen.getByRole("button", { name: "원천 검사" });
+    expect(blocked).not.toHaveAttribute("aria-busy", "true");
+    expect(blocked).toBeDisabled();
+
+    finish({ failed_count: 1, quarantined_group_ids: ["grp_1"] });
+    await waitFor(() => expect(blocked).toBeEnabled());
+    expect(useToastStore.getState().toasts.map((item) => item.tone)).toEqual(["error"]);
+  });
+
+  it("복원했는데 파일이 없으면 오류로 알린다", async () => {
+    apiMocks.postJson.mockResolvedValueOnce({ source_file_group_id: "grp_1", state: "missing" });
+    renderPanel("list");
+    fireEvent.click(await screen.findByRole("button", { name: "복원" }));
+    fireEvent.click(await screen.findByRole("button", { name: "복원 실행" }));
+    await waitFor(() => expect(useToastStore.getState().toasts).toMatchObject([
+      { tone: "error", description: "그룹 상태: 저장소에 없음" }
+    ]));
+  });
+
+  it("처리하지 않은 이슈는 까닭을 알린다", async () => {
+    apiMocks.postJson.mockResolvedValueOnce({ state: "ignored", outcome: "대상이 바뀌었습니다" });
+    renderPanel("reconcile");
+    fireEvent.click((await screen.findAllByRole("button", { name: "저장소에 없음으로 표시" }))[0]);
+    await waitFor(() => expect(useToastStore.getState().toasts).toMatchObject([
+      { tone: "error", description: "대상이 바뀌었습니다" }
+    ]));
+  });
+
   it("RustFS 정합성 탭에 실행/이슈/용량을 표시한다", async () => {
     renderPanel("reconcile");
     await screen.findByText("정합성 실행");
@@ -415,8 +462,8 @@ describe("SourceFilesPanel", () => {
 
   it.each([["admin", true], ["operator", false]] as const)("%s에게 삭제로 바꾸는 해결을 보이는가: %s", async (role, shown) => {
     renderPanel("reconcile", role);
-    expect((await screen.findAllByRole("button", { name: "mark_db_missing" })).length).toBeGreaterThan(0);
-    expect(screen.queryAllByRole("button", { name: "soft_delete_db_row" }).length > 0).toBe(shown);
+    expect((await screen.findAllByRole("button", { name: "저장소에 없음으로 표시" })).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: "삭제 표시" }).length > 0).toBe(shown);
   });
 
   it("영구 삭제 확인란으로 진입하고 취소 시 스크롤 이동 없이 호출 버튼으로 돌아간다", async () => {

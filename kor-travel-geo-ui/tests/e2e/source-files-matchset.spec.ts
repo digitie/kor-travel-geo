@@ -50,7 +50,7 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await expect(alertBox).toContainText("hash_mismatch");
   });
 
-  test("검증: invalid 세트 run-validation이 revalidatable 판정을 노출한다", async ({ page }) => {
+  test("원천 검사: 격리한 원천이 있으면 성공이 아니라 오류로 알린다", async ({ page }) => {
     const invalid = {
       ...ACTIVE,
       source_match_set_id: "ms_inv",
@@ -66,19 +66,26 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
       responses: {
         "/run-validation": {
           source_match_set_id: "ms_inv",
-          state: "revalidatable",
-          message: "재검증 가능: 누락 원천 재업로드 후 재검증하세요"
+          validator_version: "test",
+          quarantined_group_ids: ["grp_1"],
+          affected_match_set_ids: ["ms_inv", "ms_active"],
+          runnable_count: 0,
+          skipped_count: 0,
+          failed_count: 1
         }
       }
     });
     await page.goto("/admin/source-files");
     await page.getByRole("tab", { name: "매칭 세트" }).click();
 
-    await page.getByRole("button", { name: "run-validation", exact: true }).click();
+    await page.getByRole("button", { name: "원천 검사", exact: true }).click();
+    const dialog = page.getByRole("alertdialog", { name: "‘무효 세트’ 세트의 원천 파일을 검사할까요?" });
+    await dialog.getByRole("button", { name: "원천 검사", exact: true }).click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
-    await expect(result.locator("pre")).toContainText('"state": "revalidatable"');
-    await expect(result.locator("pre")).toContainText("재검증 가능");
+    await expect(result.locator("pre")).toContainText('"quarantined_group_ids"');
+    await expect(page.getByText("원천 검사에서 문제를 찾았습니다", { exact: true })).toBeVisible();
+    await expect(page.getByText("격리한 원천 1개 · 다시 검증할 세트 2개", { exact: true })).toBeVisible();
   });
 
   test("활성화: activate가 active 전이를 노출한다", async ({ page }) => {
@@ -101,10 +108,48 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await page.goto("/admin/source-files");
     await page.getByRole("tab", { name: "매칭 세트" }).click();
 
-    await page.getByRole("button", { name: "activate", exact: true }).click();
+    await page.getByRole("button", { name: "활성화", exact: true }).click();
+    const dialog = page.getByRole("alertdialog", { name: "‘검증 세트’ 세트를 활성화할까요?" });
+    await dialog.getByRole("button", { name: "활성화", exact: true }).click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
     await expect(result.locator("pre")).toContainText('"state": "active"');
     await expect(result.locator("pre")).toContainText('"activated": true');
+  });
+
+  test("네 동작은 확인한 뒤에만 실행하고 취소하면 단추로 돌아온다", async ({ page }) => {
+    await installSourceFilesMock(page, {
+      matchSets: [ACTIVE],
+      matchSetDetail: makeMatchSetDetail(ACTIVE)
+    });
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      const action = /\/source-match-sets\/[^/]+\/([a-z-]+)$/.exec(new URL(request.url()).pathname);
+      if (request.method() === "POST" && action) sent.push(action[1]);
+    });
+    await page.goto("/admin/source-files");
+    await page.getByRole("tab", { name: "매칭 세트" }).click();
+
+    for (const [label, action, note] of [
+      ["구성 검증", "validate", "이 화면에서는 이전 상태로 되돌릴 수 없습니다"],
+      ["활성화", "activate", "이 화면에서는 다시 활성화할 수 없습니다"],
+      ["원천 검사", "run-validation", "같은 원천을 쓰는 모든 세트에 경보가 붙거나"],
+      ["은퇴", "retire", "활성 세트가 없는 상태가 됩니다"]
+    ]) {
+      const trigger = page.getByRole("button", { name: label, exact: true });
+      const dialog = page.getByRole("alertdialog");
+      sent.length = 0;
+      await trigger.click();
+      await expect(dialog).toContainText(note);
+      await dialog.getByRole("button", { name: "취소", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+      expect(sent).toEqual([]);
+
+      await trigger.click();
+      await dialog.getByRole("button", { name: label, exact: true }).click();
+      await expect.poll(() => sent).toEqual([action]);
+      await expect(trigger).toBeEnabled();
+    }
   });
 });

@@ -25,8 +25,8 @@ describe("관리자 입력 안내", () => {
       disconnect = vi.fn();
     });
     renderAs("admin", <SettingsPanel />);
-    const endpoint = await screen.findByLabelText("Endpoint URL");
-    const bucket = screen.getByLabelText("Bucket");
+    const endpoint = await screen.findByLabelText("접속 주소");
+    const bucket = screen.getByLabelText("버킷");
     expect(endpoint).not.toHaveAttribute("aria-describedby");
     fireEvent.submit(endpoint.closest("form")!);
     expect(endpoint).toHaveAccessibleDescription(/.+/);
@@ -35,13 +35,13 @@ describe("관리자 입력 안내", () => {
     fireEvent.change(endpoint, { target: { value: "https://example.invalid" } });
     expect(endpoint).not.toHaveAttribute("aria-describedby");
     // 공용 SecretField: 저장된 값은 렌더하지 않고 설정 상태만 설명으로 연결한다.
-    const secret = screen.getByLabelText("Secret key");
+    const secret = screen.getByLabelText("비밀 키");
     expect(secret).toHaveAttribute("type", "password");
     expect(secret).toHaveValue("");
     expect(secret).toHaveAccessibleDescription("미설정");
     fireEvent.click(screen.getByLabelText("RustFS 업로드 저장소 사용"));
     expect(endpoint).toBeDisabled();
-    expect(screen.getByLabelText("Access key")).toBeDisabled();
+    expect(screen.getByLabelText("접근 키")).toBeDisabled();
   });
 
   it("기준년월 오류만 설명으로 연결하고 숫자 필터와 기본 자동 완성을 유지한다", () => {

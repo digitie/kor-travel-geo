@@ -218,7 +218,7 @@ describe("RestoreWizard (T-249)", () => {
     // submit disabled until the exact confirmation is typed
     const submit = screen.getByRole("button", { name: /복원 시작/ });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("typed confirmation"), {
+    fireEvent.change(screen.getByLabelText("복원 확인 문구"), {
       target: { value: "RESTORE kor_travel_geo" }
     });
     expect(screen.getByText("확인 문구가 일치합니다.")).toBeTruthy();

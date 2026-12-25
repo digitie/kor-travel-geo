@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GeocodeDebugger } from "@/components/debug/GeocodeDebugger";
@@ -32,7 +32,7 @@ const TIMEOUT_ENVELOPE = {
 describe("디버그 화면 오류 표시 (T-309)", () => {
   beforeEach(() => {
     apiMocks.postPublicJson.mockReset();
-    apiMocks.postPublicJson.mockRejectedValue(new ApiError(504, JSON.stringify(TIMEOUT_ENVELOPE)));
+    apiMocks.postPublicJson.mockRejectedValue(new ApiError(504, JSON.stringify(TIMEOUT_ENVELOPE), "req-1"));
   });
 
   it("Geocode는 v2 오류 envelope를 코드·힌트가 담긴 알림으로 표시한다", async () => {
@@ -43,6 +43,8 @@ describe("디버그 화면 오류 표시 (T-309)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("DB 쿼리 시간 초과 [E0504]: database query timed out");
     expect(alert).toHaveTextContent("힌트: the query exceeded the DB statement timeout");
+    expect(within(alert).getByRole("button", { name: "요청 번호 복사" })).toBeInTheDocument();
+    expect(within(alert).getByText("req-1")).toBeInTheDocument();
     // 원본 envelope는 JSON 패널에 그대로 남는다.
     expect(screen.getByText(/"query_id"/)).toBeInTheDocument();
   });

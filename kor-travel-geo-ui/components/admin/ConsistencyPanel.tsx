@@ -22,6 +22,7 @@ import { JsonDetails } from "@/components/admin/shared/JsonDetails";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
 import { Badge } from "@/components/ui/badge";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -213,7 +214,6 @@ function useConsistencyPanelController(initialReportId: string | null) {
     onSuccess: () => {
       setDecisionForm(null);
       clearSelection();
-      toast.success("판정을 저장했습니다.");
       void queryClient.invalidateQueries({ queryKey: ["consistency-samples"] });
       void queryClient.invalidateQueries({ queryKey: ["consistency-summary"] });
       void queryClient.invalidateQueries({ queryKey: ["consistency-report"] });
@@ -307,11 +307,11 @@ function useConsistencyPanelController(initialReportId: string | null) {
     onSelectReport: (reportId: string) => setSelectedReportId(reportId),
     reportCases,
     reports,
-    reportTitle: report?.report_id ?? "Report",
+    reportTitle: report?.report_id ?? "보고서",
     recheckDisabled:
       effectiveSelectedSampleId === null ||
-      effectiveSelectedCaseCode === null ||
-      recheckMutation.isPending,
+      effectiveSelectedCaseCode === null,
+    recheckPending: recheckMutation.isPending,
     sampleCountForDecision: decisionForm?.target === "bulk" ? effectiveSelectedSampleIds.length : 1,
     sampleColumns,
     samples,
@@ -351,7 +351,7 @@ function ConsistencyPanelLayout({ controller }: { controller: ConsistencyPanelCo
 function ReportsPanelSection({ controller }: { controller: ConsistencyPanelController }) {
   return (
     <Panel
-      title="Reports"
+      title="검증 보고서"
       actions={
         <>
           <RefreshButton iconOnly onClick={() => void controller.onRefreshReports()} />
@@ -360,7 +360,7 @@ function ReportsPanelSection({ controller }: { controller: ConsistencyPanelContr
             description="전체 검증을 다시 실행합니다. 새 정합성 리포트가 생성되며 데이터 양에 따라 시간이 걸릴 수 있습니다."
             destructive={false}
             onConfirm={controller.onRun}
-            title="전체 검증 실행"
+            title="전체 검증을 실행할까요?"
             trigger={
               <Button size="sm" type="button">
                 <Play aria-hidden="true" />
@@ -474,6 +474,7 @@ function ConsistencyAnalysisSection({ controller }: { controller: ConsistencyPan
             }}
             onRecheck={controller.onRecheck}
             recheckDisabled={controller.recheckDisabled}
+            recheckPending={controller.recheckPending}
             sample={controller.selectedSample}
           />
           <div className="flex items-center gap-1">
@@ -837,18 +838,20 @@ function MapPreview({ sample }: { sample: ConsistencyCaseSample | null }) {
 function DecisionPanel({
   sample,
   recheckDisabled,
+  recheckPending,
   onAction,
   onRecheck
 }: {
   sample: ConsistencyCaseSample | null;
   recheckDisabled: boolean;
+  recheckPending: boolean;
   onAction: (state: ActionState, trigger: HTMLButtonElement) => void;
   onRecheck: () => void;
 }) {
   return (
     <div className="decision-panel">
       <div>
-        <strong>{sample ? `#${sample.sample_rank + 1}` : "sample 없음"}</strong>
+        <strong>{sample ? `#${sample.sample_rank + 1}` : "선택한 표본 없음"}</strong>
         <DecisionBadge value={sample?.decision_state ?? "unreviewed"} />
       </div>
       <div className="button-row">
@@ -882,16 +885,17 @@ function DecisionPanel({
           <X aria-hidden="true" />
           거절
         </Button>
-        <Button
+        <AdminButton
           aria-label="이 표본 다시 확인"
           disabled={recheckDisabled}
+          loading={recheckPending}
           onClick={onRecheck}
           size="icon-sm"
           type="button"
           variant="outline"
         >
           <RotateCw aria-hidden="true" />
-        </Button>
+        </AdminButton>
       </div>
       {sample?.case_metric && Object.keys(sample.case_metric).length > 0 ? (
         <div className="case-metric">
@@ -990,12 +994,12 @@ function DecisionModal({
           </Field>
         </div>
         <DialogFooter>
-          <Button disabled={pending || !form.reasonCode} onClick={onSubmit} type="button">
-            저장
-          </Button>
           <Button disabled={pending} onClick={onClose} type="button" variant="outline">
             닫기
           </Button>
+          <AdminButton disabled={!form.reasonCode} loading={pending} onClick={onSubmit} type="button">
+            저장
+          </AdminButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -18,7 +18,7 @@ const RELEASES = [
 const SNAPSHOTS = [
   {
     dataset_snapshot_id: "snap-1",
-    state: "ready",
+    state: "released",
     row_counts: { mv_geocode_target: 6_419_795, mv_geocode_text_search: 6_419_795 },
     created_at: "2026-06-16T00:00:00Z"
   }
@@ -27,7 +27,7 @@ const WINDOWS = [
   {
     maintenance_window_id: "win-1",
     kind: "full_load",
-    state: "open",
+    state: "active",
     reason: "전국 재적재 운영 점검",
     created_at: "2026-06-16T00:00:00Z"
   }
@@ -37,7 +37,7 @@ const TABLE_STATS = [
     table_stats_snapshot_id: "ts-1",
     schema_name: "public",
     object_name: "mv_geocode_target",
-    object_kind: "matview",
+    object_kind: "materialized_view",
     estimated_rows: 6_419_795,
     total_bytes: 1_234_567_890,
     captured_at: "2026-06-16T00:00:00Z"
@@ -70,7 +70,7 @@ const AUDIT_EVENTS = [
     audit_event_id: "aud-1",
     occurred_at: "2026-06-16T00:00:00Z",
     action: "maintenance_window.open",
-    outcome: "success"
+    outcome: "succeeded"
   }
 ];
 
@@ -132,7 +132,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     // 각 테이블은 caption으로 접근 가능한 이름을 갖는다(semantic 전환 a11y 개선).
     const releasesTable = page.getByRole("table", { name: "서빙 릴리스 목록" });
     await expect(releasesTable).toBeVisible();
-    await expect(releasesTable.getByRole("columnheader", { name: "release" })).toBeVisible();
+    await expect(releasesTable.getByRole("columnheader", { name: "릴리스" })).toBeVisible();
     await expect(releasesTable.getByRole("cell", { name: "rel-1" })).toBeVisible();
 
     await expect(
@@ -140,7 +140,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     ).toBeVisible();
 
     const windowsTable = page.getByRole("table", { name: "유지보수 윈도우 목록" });
-    await expect(windowsTable.getByRole("cell", { name: "full_load" })).toBeVisible();
+    await expect(windowsTable.getByRole("cell", { name: "전체 적재" })).toBeVisible();
     await expect(windowsTable.getByRole("cell", { name: "전국 재적재 운영 점검" })).toBeVisible();
 
     await expect(
@@ -182,6 +182,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
       await route.fulfill({
         status: 503,
         contentType: "application/json",
+        headers: { "x-request-id": "req-pg-stat" },
         body: JSON.stringify({ detail: "pg_stat_statements unavailable" })
       });
     });
@@ -204,7 +205,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     ).toBeVisible();
     await expect(
       page.getByRole("alert").filter({ hasText: "일부 ops 데이터 로드 실패" })
-    ).toBeVisible();
+    ).toContainText("req-pg-stat");
   });
 
   test("유지보수 윈도우 등록은 사유 입력과 CONFIRM 확인 문구로 게이트된다", async ({ page }) => {
@@ -218,7 +219,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
           jsonRoute({
             maintenance_window_id: "win-new",
             kind: "full_load",
-            state: "open",
+            state: "active",
             reason: "202606 전국 재적재 사전 점검",
             created_at: "2026-06-16T00:00:00Z"
           })
@@ -238,7 +239,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     await trigger.click();
 
     // 확인 다이얼로그에서 CONFIRM을 직접 입력해야 실행 버튼이 열린다(기본값 없음).
-    const dialog = page.getByRole("alertdialog", { name: "유지보수 윈도우 등록" });
+    const dialog = page.getByRole("alertdialog", { name: "유지보수 윈도우를 등록할까요?" });
     await expect(dialog).toBeVisible();
     const confirmButton = dialog.getByRole("button", { name: "윈도우 등록" });
     await expect(confirmButton).toBeDisabled();
@@ -246,9 +247,10 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
     await expect(confirmButton).toBeEnabled();
     await confirmButton.click();
 
-    // 성공 toast + 서버 계약 body(confirmation/kind/reason) 그대로 전송.
+    // 서버 계약 body(confirmation/kind/reason) 그대로 전송.
     // 화면 읽기 프로그램용 알림에도 같은 문장이 있어 정확히 일치하는 것만 본다.
-    await expect(page.getByText("유지보수 윈도우를 등록했습니다.", { exact: true })).toBeVisible();
+    // 등록하면 목록을 다시 읽으므로 성공을 따로 알리지 않는다. 여기서는 입력이 비워지는 것만 본다.
+    await expect(page.getByLabel("사유", { exact: true })).toHaveValue("");
     expect(postBody).not.toBeNull();
     expect(postBody).toMatchObject({
       confirmation: "CONFIRM",

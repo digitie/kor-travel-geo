@@ -13,8 +13,8 @@ export function triState(ok: boolean | null | undefined): {
   tone: "ok" | "error" | "warn";
   label: string;
 } {
-  if (ok === true) return { tone: "ok", label: "OK" };
-  if (ok === false) return { tone: "error", label: "FAIL" };
+  if (ok === true) return { tone: "ok", label: "정상" };
+  if (ok === false) return { tone: "error", label: "실패" };
   return { tone: "warn", label: "—" };
 }
 

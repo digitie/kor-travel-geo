@@ -49,7 +49,7 @@ Prometheus scrape 대상은 이 저장소의 API `/metrics`와 `kor-travel-geo-u
 
 | 표면 | host 포트 | compose 내부 대상 | 비고 |
 |------|-----------|-------------------|------|
-| `kor-travel-geo` API metrics | `12501` | `kor-travel-geo-api:12501/metrics` | Docker manager compose 기준 scrape target |
+| `kor-travel-geo` API metrics | `12501` | `kor-travel-geo-api:12501/metrics` | Docker manager compose 기준 scrape target. `Authorization: Bearer`로 `KTG_METRICS_TOKEN`을 보낸다 |
 | `kor-travel-geo-ui` metrics | `12505` | `kor-travel-geo-ui:12505/api/metrics` | Docker manager compose 기준 scrape target |
 
 ```bash

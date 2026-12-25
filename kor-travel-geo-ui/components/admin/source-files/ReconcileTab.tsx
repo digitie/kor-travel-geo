@@ -21,6 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle
 } from "@/components/ui/alert-dialog";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -34,6 +35,8 @@ import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import { useIsAdmin } from "@/lib/admin-runtime";
 import { getErrorMessage, postJson, requestJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
+import { statusLabel } from "@/lib/status-labels";
+import { resolveFeedback, showFeedback } from "@/lib/source-action-feedback";
 import { toast } from "@/lib/toast";
 import {
   HARD_DELETE_CONFIRMATION,
@@ -41,6 +44,7 @@ import {
   reconcileIssueLabels,
   sourceFilesPaths,
   type ReconcileResolveAction,
+  type ReconcileResolveResponse,
   type SourceBulkHardDeleteRequest,
   type SourceBulkHardDeleteResponse,
   type SourceCapacityUsage,
@@ -63,6 +67,16 @@ const SIMPLE_RESOLVE_ACTIONS: ReconcileResolveAction[] = [
   "soft_delete_db_row",
   "restore_soft_deleted"
 ];
+const RESOLVE_ACTION_LABELS: Record<ReconcileResolveAction, string> = {
+  mark_db_missing: "저장소에 없음으로 표시",
+  soft_delete_db_row: "삭제 표시",
+  restore_soft_deleted: "삭제 표시 취소",
+  import_object: "객체 등록",
+  delete_object: "객체 삭제",
+  extend_registration_deadline: "등록 기한 연장",
+  retry_delete_object: "객체 삭제 다시 시도",
+  update_hash_after_verify: "해시 갱신"
+};
 // 원천 파일을 삭제 상태로 바꾸는 해결은 관리자만 한다.
 const OPERATOR_RESOLVE_ACTIONS = SIMPLE_RESOLVE_ACTIONS.filter((action) => action !== "soft_delete_db_row");
 
@@ -174,9 +188,10 @@ export function ReconcileTab() {
 
   const resolveItem = useMutation({
     mutationFn: ({ itemId, action }: { itemId: string; action: ReconcileResolveAction }) =>
-      postJson(sourceFilesPaths.reconcileItemResolve(itemId), { action }),
+      postJson<ReconcileResolveResponse>(sourceFilesPaths.reconcileItemResolve(itemId), { action }),
     onSuccess: (data) => {
-      toast.success("이슈를 처리했습니다");
+      const feedback = resolveFeedback(data);
+      if (feedback) showFeedback(feedback);
       dispatchView({ type: "set-last-result", result: data });
       void queryClient.invalidateQueries({ queryKey: ["reconcile-items"] });
     },
@@ -186,7 +201,7 @@ export function ReconcileTab() {
       dispatchView({ type: "set-last-result", result: { error: message } });
     }
   });
-  const { isPending: resolvePending, mutate: resolveMutate } = resolveItem;
+  const { isPending: resolvePending, mutate: resolveMutate, variables: resolveTarget } = resolveItem;
 
   // 정리 대상(미등록 stored object) — 관리자만 하는 수동 일괄 영구 삭제 (T-212, ADR-052).
   const isAdmin = useIsAdmin();
@@ -266,6 +281,7 @@ export function ReconcileTab() {
         onToggleAllTargets={toggleAllTargets}
         onToggleKey={toggleKey}
         resolvePending={resolvePending}
+        resolveTarget={resolveTarget}
         selectedKeys={selectedKeys}
         selectedTargets={selectedTargets}
       />
@@ -366,10 +382,10 @@ function ReconcileRunsPanel({
               <option value="deep">deep — 전체 rehash (느림)</option>
             </NativeSelect>
           </div>
-          <Button disabled={pending} onClick={onRun} type="button">
+          <AdminButton loading={pending} onClick={onRun} type="button">
             <Play aria-hidden="true" />
             실행
-          </Button>
+          </AdminButton>
           <RefreshButton iconOnly onClick={onRefresh} />
         </div>
       }
@@ -398,6 +414,7 @@ function ReconcileItemsPanel({
   onToggleAllTargets,
   onToggleKey,
   resolvePending,
+  resolveTarget,
   selectedKeys,
   selectedTargets
 }: {
@@ -409,6 +426,8 @@ function ReconcileItemsPanel({
   onToggleAllTargets: (checked: boolean) => void;
   onToggleKey: (objectKey: string) => void;
   resolvePending: boolean;
+  /** 지금 처리 중인 이슈와 동작. */
+  resolveTarget?: { itemId: string; action: ReconcileResolveAction };
   selectedKeys: ReadonlySet<string>;
   selectedTargets: SourceReconcileItem[];
 }) {
@@ -462,7 +481,7 @@ function ReconcileItemsPanel({
         header: "심각도",
         cell: (item) => <StatusBadge value={item.severity} />
       },
-      { key: "state", header: "상태", cell: (item) => item.state },
+      { key: "state", header: "상태", cell: (item) => statusLabel(item.state) },
       {
         key: "object_key",
         header: "객체 키",
@@ -485,20 +504,30 @@ function ReconcileItemsPanel({
           item.state === "open" ? (
             <div className="button-row">
               {resolveActions.map((action) => (
-                <Button
+                <AdminButton
                   disabled={resolvePending}
+                  loading={
+                    resolvePending &&
+                    resolveTarget?.itemId === item.source_storage_reconcile_item_id &&
+                    resolveTarget.action === action
+                  }
                   key={action}
                   onClick={() => onResolve(item.source_storage_reconcile_item_id, action)}
                   size="xs"
                   type="button"
                   variant="outline"
                 >
-                  {action}
-                </Button>
+                  {RESOLVE_ACTION_LABELS[action]}
+                </AdminButton>
               ))}
             </div>
           ) : (
-            <span className="form-note">{item.resolution_action ?? "-"}</span>
+            <span className="form-note">
+              {item.resolution_action
+                ? (RESOLVE_ACTION_LABELS[item.resolution_action as ReconcileResolveAction] ??
+                  item.resolution_action)
+                : "-"}
+            </span>
           )
       }
     ],
@@ -509,6 +538,7 @@ function ReconcileItemsPanel({
       onToggleKey,
       resolveActions,
       resolvePending,
+      resolveTarget,
       selectedKeys,
       selectedTargets.length
     ]
@@ -523,16 +553,17 @@ function ReconcileItemsPanel({
             <span className="form-note">
               정리 대상 {cleanupTargets.length}건 · 선택 {selectedTargets.length}건
             </span>
-            <Button
+            <AdminButton
               data-hard-delete-trigger=""
-              disabled={selectedTargets.length === 0 || bulkPending}
+              disabled={selectedTargets.length === 0}
+              loading={bulkPending}
               onClick={onOpenHardDelete}
               type="button"
               variant="destructive"
             >
               <Trash2 aria-hidden="true" />
               선택 항목 영구 삭제
-            </Button>
+            </AdminButton>
           </div>
         ) : null
       }
@@ -601,7 +632,7 @@ function BulkHardDeleteDialog({
         {...focusReturn}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>정리 대상 {objectKeys.length}건 영구 삭제</AlertDialogTitle>
+          <AlertDialogTitle>정리 대상 {objectKeys.length}건을 영구 삭제할까요?</AlertDialogTitle>
           <AlertDialogDescription>
             선택한 미등록 저장 객체를 RustFS에서 영구 삭제합니다. 되돌릴 수 없습니다. 활성 정본이
             참조하는 객체는 백엔드 가드가 자동 제외(skip)합니다.
@@ -655,7 +686,7 @@ function BulkHardDeleteDialog({
           />
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>취소</AlertDialogCancel>
+          <AlertDialogCancel>취소</AlertDialogCancel>
           <AlertDialogAction
             disabled={!confirmationOk || !manifestAck || objectKeys.length === 0 || pending}
             onClick={() =>
@@ -683,7 +714,7 @@ const CAPACITY_COLUMNS: VirtualColumn<SourceCategoryCapacity>[] = [
   { key: "total_bytes", header: "용량", cell: (row) => formatBytes(row.total_bytes) },
   {
     key: "soft_deleted_bytes",
-    header: "soft-delete",
+    header: "삭제 표시",
     cell: (row) => formatBytes(row.soft_deleted_bytes)
   }
 ];

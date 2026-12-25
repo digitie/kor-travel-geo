@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
@@ -29,6 +30,7 @@ import {
   type SourceMatchSet,
   sourceFilesPaths
 } from "@/lib/source-files";
+import { kindLabel } from "@/lib/status-labels";
 
 /**
  * T-222: read-only 성능·검증 artifact 요약. benchmark run(T-265)의 latest-vs-baseline
@@ -47,10 +49,10 @@ const EMPTY: SummaryState = { benchmarks: [], reports: [], matchSets: [], error:
 const BENCHMARK_COLUMNS: VirtualColumn<BenchmarkSummaryRow>[] = [
   {
     key: "benchmark",
-    header: "benchmark",
+    header: "측정",
     cell: (row) => (
       <div className="perf-bench-name">
-        <span>{row.kind}</span>
+        <span title={row.kind}>{kindLabel(row.kind)}</span>
         {row.profile ? <small className="form-note">{row.profile}</small> : null}
         {row.baselineUnavailable ? (
           <small className="form-note warn">
@@ -67,15 +69,15 @@ const BENCHMARK_COLUMNS: VirtualColumn<BenchmarkSummaryRow>[] = [
   { key: "p99", header: "p99 (ms)", cell: (row) => <MetricCell metric="p99_ms" row={row} /> },
   {
     key: "error_rate",
-    header: "error_rate",
+    header: "오류율",
     cell: (row) => <MetricCell digits={4} metric="error_rate" row={row} />
   },
-  { key: "qps", header: "qps", cell: (row) => <MetricCell metric="qps" row={row} /> },
+  { key: "qps", header: "초당 요청", cell: (row) => <MetricCell metric="qps" row={row} /> },
   {
     // storage_uri는 서버 로컬 경로라 클릭 가능한 link가 아니다 — id 축약을 보여 주고
     // 전체 id·경로는 Tooltip으로 노출한다(키보드/터치 접근 가능, Codex #282 후속).
     key: "artifact",
-    header: "artifact",
+    header: "기록",
     cell: (row) => (
       <Tooltip>
         <TooltipTrigger className="perf-artifact-id cursor-help border-0 bg-transparent p-0">
@@ -132,7 +134,7 @@ export function PerfValidationSummary() {
     >
       {state.error ? (
         <Alert role="alert" variant="destructive">
-          <AlertDescription>{state.error}</AlertDescription>
+          <AlertDescription><ErrorText>{state.error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
 

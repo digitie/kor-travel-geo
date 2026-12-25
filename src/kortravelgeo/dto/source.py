@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from .common import FrozenModel
 
@@ -680,7 +680,7 @@ class ReconcileResolveRequest(FrozenModel):
     action: ReconcileResolveAction
     category: SourceFileCategory | None = None
     user_yyyymm: str | None = Field(default=None, pattern=r"^\d{6}$")
-    registration_deadline_at: datetime | None = None
+    registration_deadline_at: AwareDatetime | None = None
     typed_confirmation: str | None = None
 
 

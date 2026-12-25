@@ -1,4 +1,5 @@
-import { API_BASE, ApiError, backendPath, postJson } from "@/lib/api";
+import { readRequestId } from "@kor-travel/ui/request-id";
+import { API_BASE, ApiError, backendPath, getErrorMessage, postJson } from "@/lib/api";
 import type {
   MultipartCompleteRequest,
   MultipartInitiateResponse,
@@ -91,14 +92,15 @@ export async function uploadSlotFile({
     );
     if (!response.ok) {
       const text = await response.text();
-      report({ state: "error", error: text, uploadedBytes, partsDone: completedParts });
-      throw new ApiError(response.status, text || `${response.status} part upload failed`);
+      const failure = new ApiError(response.status, text || `${response.status} part upload failed`, readRequestId(text, response.headers));
+      report({ state: "error", error: getErrorMessage(failure), uploadedBytes, partsDone: completedParts });
+      throw failure;
     }
     const part = (await response.json()) as UploadPartResponse;
     if (part.received_bytes !== blob.size) {
       const error = `파트 ${partNumber} 수신 크기가 원본과 다릅니다 (${part.received_bytes}/${blob.size})`;
       report({ state: "error", error, uploadedBytes, partsDone: completedParts });
-      throw new ApiError(response.status, error);
+      throw new ApiError(response.status, error, response.headers.get("x-request-id"));
     }
     uploadedBytes += blob.size;
     completedParts += 1;
@@ -126,8 +128,9 @@ export async function uploadSlotFile({
   );
   if (!session.ok) {
     const text = await session.text();
-    report({ state: "error", error: text, uploadedBytes, partsDone: partsTotal });
-    throw new ApiError(session.status, text || "multipart complete failed");
+    const failure = new ApiError(session.status, text || "multipart complete failed", readRequestId(text, session.headers));
+    report({ state: "error", error: getErrorMessage(failure), uploadedBytes, partsDone: partsTotal });
+    throw failure;
   }
   report({ state: "done", uploadedBytes, partsDone: partsTotal });
   return (await session.json()) as UploadSessionStatus;

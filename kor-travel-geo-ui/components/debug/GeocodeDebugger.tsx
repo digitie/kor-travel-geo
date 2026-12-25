@@ -1,6 +1,8 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { LocateFixed } from "lucide-react";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { FormEvent, useEffect, useReducer, useRef } from "react";
 import { LazyCoordinateMap as CoordinateMap } from "@/components/vworld/LazyCoordinateMap";
@@ -14,7 +16,7 @@ import { extractCandidates } from "@/lib/candidate-addresses";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
-import { TypedInput } from "@/components/ui/TypedInput";
+import { TypedInput, TypedSelect } from "@/components/ui/TypedInput";
 import { apiErrorResult, postPublicJson, resultErrorMessage } from "@/lib/api";
 import { geocodeFormSchema } from "@/lib/schemas";
 import { useVWorldApiKey } from "@/lib/vworld-key";
@@ -137,7 +139,7 @@ export function GeocodeDebugger() {
             <div className="form-field-grid two">
               <div className="field">
                 <label htmlFor="type">type</label>
-                <select
+                <TypedSelect
                   id="type"
                   disabled={loading}
                   value={type}
@@ -145,11 +147,11 @@ export function GeocodeDebugger() {
                 >
                   <option value="road">road</option>
                   <option value="parcel">parcel</option>
-                </select>
+                </TypedSelect>
               </div>
               <div className="field">
                 <label htmlFor="fallback">fallback</label>
-                <select
+                <TypedSelect
                   id="fallback"
                   disabled={loading}
                   value={fallback}
@@ -158,11 +160,11 @@ export function GeocodeDebugger() {
                   <option value="none">none</option>
                   <option value="auto">auto</option>
                   <option value="api">api</option>
-                </select>
+                </TypedSelect>
               </div>
             </div>
             <label className="checkbox-row" htmlFor="include-geometry">
-              <input
+              <TypedInput
                 checked={includeGeometry}
                 disabled={loading}
                 id="include-geometry"
@@ -171,10 +173,10 @@ export function GeocodeDebugger() {
               />
               <span>include_geometry</span>
             </label>
-            <Button disabled={loading} size="lg" type="submit">
+            <AdminButton loading={loading} size="lg" type="submit">
               <LocateFixed aria-hidden="true" />
               실행
-            </Button>
+            </AdminButton>
             {loading ? <Button onClick={cancel} size="lg" type="button" variant="outline">취소</Button> : null}
           </form>
         </Panel>
@@ -182,7 +184,7 @@ export function GeocodeDebugger() {
           {notice ? <p role="status">{notice}</p> : null}
           {errorMessage ? (
             <Alert role="alert" variant="destructive">
-              <AlertDescription>{errorMessage}</AlertDescription>
+              <AlertDescription><ErrorText>{errorMessage}</ErrorText></AlertDescription>
             </Alert>
           ) : null}
           <CandidateAddressSummary candidates={extractCandidates(result)} />

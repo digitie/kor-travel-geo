@@ -294,7 +294,9 @@ async def run_benchmark(
 
 
 async def capture_prometheus_snapshot(client: httpx.AsyncClient, output_path: Path) -> None:
-    response = await client.get("/metrics")
+    token = os.environ.get("KTG_METRICS_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    response = await client.get("/metrics", headers=headers)
     response.raise_for_status()
     await anyio.Path(output_path).write_bytes(response.content)
 

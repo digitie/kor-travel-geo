@@ -8,6 +8,8 @@ describe("consistency helpers", () => {
     expect(severityRank("WARN")).toBeLessThan(severityRank("ERROR"));
     expect(severityClass("ERROR")).toBe("error");
     expect(severityClass("WARN")).toBe("warn");
+    expect(severityClass("warning")).toBe("warn");
+    expect(severityClass("failed_upload")).toBe("error");
     expect(severityClass("INFO")).toBe("ok");
     expect(severityClass("failed")).toBe("error");
     expect(severityClass("cancelled")).toBe("warn");

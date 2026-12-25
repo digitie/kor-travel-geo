@@ -12,11 +12,14 @@ test("등록 그룹을 명시적으로 선택하고 혼합 기준월을 확인�
   const sessions = sources.map(([category,,user_yyyymm]) => makeUploadSession({category,user_yyyymm,upload_session_id:category,state:"registered",registration_state:"registered"}));
   const notRegistered = makeUploadSession({upload_session_id:"unregistered",source_file_group_id:"forbidden-group",state:"uploading"});
   await installSourceFilesMock(page,{catalog:makeCategoryCatalog(categories),uploadSessions:[...sessions,notRegistered]});
+  let posts = 0;
   let created: Record<string, unknown> | null = null;
   await page.route("**/api/proxy/v1/admin/source-match-sets**",async(route)=>{
     const request = route.request();
     if (request.method()==="POST" && new URL(request.url()).pathname.endsWith("/source-match-sets")) {
       const body=request.postDataJSON();
+      posts += 1;
+      await new Promise((resolve) => setTimeout(resolve, 500));
       created={match_set:{source_match_set_id:"ms_new",...body,state:"draft",mixed_yyyymm:true,integrity_alert:false,created_at:"2026-10-29T00:00:00Z",updated_at:"2026-10-29T00:00:00Z"},items:body.items};
       return route.fulfill({json:created});
     }
@@ -35,11 +38,16 @@ test("등록 그룹을 명시적으로 선택하고 혼합 기준월을 확인�
   await expect(submit).toBeDisabled();
   await page.getByRole("checkbox",{name:/자료별 기준월이 다른 구성을 확인했습니다/}).check();
   const request=page.waitForRequest(r=>r.method()==="POST"&&new URL(r.url()).pathname.endsWith("/source-match-sets"));
-  await submit.click();
+  await submit.focus();
+  await page.keyboard.press("Enter");
+  await expect(submit).toHaveAttribute("aria-busy","true");
+  await expect(submit).toBeFocused();
+  await page.keyboard.press("Enter");
   const body=(await request).postDataJSON();
   expect(body.profile).toBe("serving_minimal");
   expect(body.items.map((item:{source_file_group_id:string})=>item.source_file_group_id)).toEqual(sources.map(([category])=>`grp_${category}`));
   expect(body.items.map((item:{effective_yyyymm:string})=>item.effective_yyyymm)).toEqual(sources.map((source)=>source[2]));
   expect(body.metadata.mixed_yyyymm_acknowledged).toBe(true);
   await expect(page.getByRole("heading",{name:"202610 원천 업데이트",exact:true})).toBeVisible();
+  expect(posts).toBe(1);
 });

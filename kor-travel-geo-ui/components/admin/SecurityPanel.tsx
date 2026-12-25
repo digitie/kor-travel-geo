@@ -4,6 +4,7 @@ import { AdminPasswordSection, ApiCheckSection, SettingsBoundary, SettingsSectio
 import { AdminAccountsSection } from "@kor-travel/ui/settings-accounts";
 import type { ReactNode } from "react";
 import { GeoOpsSession } from "@/components/admin/ops/GeoOpsSession";
+import { SettingsLoadError } from "@/components/admin/shared/SettingsLoadError";
 import { LoginHistorySection } from "@/components/admin/SettingsPanel";
 import { useAdminRuntime } from "@/lib/admin-runtime";
 import { requestJson, type AuditEvent } from "@/lib/api";
@@ -20,7 +21,8 @@ function Actions({ sessionKey }: { sessionKey: string }) {
   return (
     <SettingsSection title="관리자 행위" description="최근 감사 이벤트 50건 중 로그인·로그아웃을 제외한 기록입니다.">
       <SettingsBoundary sessionKey={sessionKey} state={query.state} onRetry={query.retry}
-        retryLabel="다시 조회" loadingMessage="기록을 불러오는 중" errorMessage="기록을 불러오지 못했습니다.">
+        loadingMessage="기록을 불러오는 중"
+        errorFallback={<SettingsLoadError error={query.error} message="기록을 불러오지 못했습니다." onRetry={query.retry} retryLabel="다시 조회" />}>
       {rows?.length === 0 ? <p>관리자 행위 기록이 없습니다.</p> : null}
       {rows?.map(row => (
         <div className="flex flex-wrap items-center gap-3 border-b py-3 text-sm" key={row.audit_event_id}>

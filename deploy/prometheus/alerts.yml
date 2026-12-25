@@ -59,9 +59,9 @@ groups:
 
       - alert: GeoApi5xxRatio
         expr: |
-          (sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz",status_code=~"5.."}[5m])) / sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz"}[5m]))) > 0.05
-          and on() sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz"}[5m])) > 0.05
-          and on() sum(increase(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/v1/healthz|/v1/readyz",status_code=~"5.."}[10m])) >= 5
+          (sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/health|/readyz|/version|/v1/healthz|/v1/readyz",status_code=~"5.."}[5m])) / sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/health|/readyz|/version|/v1/healthz|/v1/readyz"}[5m]))) > 0.05
+          and on() sum(rate(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/health|/readyz|/version|/v1/healthz|/v1/readyz"}[5m])) > 0.05
+          and on() sum(increase(ktg_api_requests_total{job="kor-travel-geo-api",route!~"/metrics|/health|/readyz|/version|/v1/healthz|/v1/readyz",status_code=~"5.."}[10m])) >= 5
         for: 10m
         labels:
           severity: critical

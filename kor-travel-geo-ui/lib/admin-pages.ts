@@ -76,7 +76,7 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageMeta> = {
     title: "백업/복원",
     // 공통 메뉴 표준 이름(AC-3 `백업`). 화면 제목은 그대로 둔다.
     navLabel: "백업",
-    description: "DB 백업 생성 · 복원 · 운영 교체(Hot-swap)"
+    description: "DB 백업 생성 · 복원 · 운영 DB 교체"
   },
   // 공용 운영 콘솔(common ops-console §3.1 IA를 /admin 접두에 맞춤).
   opsOverview: {

@@ -136,7 +136,7 @@ test.describe("백업/복원 접근성·회복성 /admin/backups (T-258)", () =>
 
     await page.getByRole("tab", { name: "백업" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "DB Backup", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "DB 백업", exact: true })).toBeVisible();
   });
 
   test("회복성: 백업 목록 API 오류여도 콘솔이 죽지 않고 오류를 노출한다", async ({ page }) => {
@@ -144,13 +144,13 @@ test.describe("백업/복원 접근성·회복성 /admin/backups (T-258)", () =>
     await page.goto("/admin/backups");
 
     // 5개 탭이 여전히 렌더되고(앱이 죽지 않음), 개요 '최근 결과'에 오류가 노출된다.
-    for (const name of ["개요", "백업", "복원", "Hot-swap", "작업"]) {
+    for (const name of ["개요", "백업", "복원", "DB 교체", "작업"]) {
       await expect(page.getByRole("tab", { name })).toBeVisible();
     }
     await expect(page.getByText(/mock 500/)).toBeVisible();
     // 오류 이후에도 탭 전환 등 상호작용이 가능하다.
     await page.getByRole("tab", { name: "백업" }).click();
-    await expect(page.getByText("Backup Artifacts")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "백업본", exact: true })).toBeVisible();
   });
 
   test("회복성: SSE(/events) 끊겨도 작업 카드가 폴링 스냅샷으로 렌더된다", async ({ page }) => {
@@ -159,7 +159,7 @@ test.describe("백업/복원 접근성·회복성 /admin/backups (T-258)", () =>
     await page.getByRole("tab", { name: "작업" }).click();
 
     // SSE 실패(onerror→close) 후에도 폴링한 job 스냅샷으로 카드가 보인다.
-    await expect(page.getByText(/db_backup · job-runn/)).toBeVisible();
+    await expect(page.getByText(/DB 백업 · job-runn/)).toBeVisible();
     await expect(page.getByText(/dump · 42%/)).toBeVisible();
   });
 

@@ -1,3 +1,4 @@
+import { readRequestId, withRequestId } from "@kor-travel/ui/request-id";
 import type { ProviderKeyItem } from "@kor-travel/ui/settings";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/proxy";
@@ -7,11 +8,14 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/proxy";
 
 export class ApiError extends Error {
   status: number;
+  /** 서버 로그와 잇는 요청 번호. 서버까지 가지 못했거나 헤더가 없으면 null이다. */
+  requestId: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, requestId: string | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.requestId = requestId;
   }
 
   /** message(=raw 응답 본문)가 JSON이면 파싱해 반환하고, 아니면 null. */
@@ -121,23 +125,25 @@ export function formatApiError(fields: ApiErrorFields): string {
 /**
  * 오류를 사용자에게 보여줄 한 줄 문자열로 정리한다. ApiError는 raw JSON 본문 대신
  * v1/v2 오류 envelope의 코드·메시지·힌트를 우선 노출하고, 그 밖에는 detail/error/message
- * 필드를 노출한다.
+ * 필드를 노출한다. 요청 번호가 있으면 끝에 붙이고, 화면은 `ErrorText`로 번호를 나눠 그린다.
  */
 export function getErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    const body = error.body;
-    const envelope = parseApiErrorEnvelope(body);
-    if (envelope) return formatApiError(envelope);
-    if (body && typeof body === "object") {
-      const record = body as Record<string, unknown>;
-      const candidate = record.detail ?? record.error ?? record.message;
-      if (typeof candidate === "string" && candidate) return candidate;
-      if (candidate != null) return JSON.stringify(candidate);
-    }
-    return error.message;
-  }
+  if (error instanceof ApiError) return withRequestId(apiErrorText(error), error.requestId);
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function apiErrorText(error: ApiError): string {
+  const body = error.body;
+  const envelope = parseApiErrorEnvelope(body);
+  if (envelope) return formatApiError(envelope);
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    const candidate = record.detail ?? record.error ?? record.message;
+    if (typeof candidate === "string" && candidate) return candidate;
+    if (candidate != null) return JSON.stringify(candidate);
+  }
+  return error.message;
 }
 
 /**
@@ -193,7 +199,11 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
       window.location.assign(`/login?next=${next}`);
     }
     const text = await response.text();
-    throw new ApiError(response.status, text || `${response.status} ${response.statusText}`);
+    throw new ApiError(
+      response.status,
+      text || `${response.status} ${response.statusText}`,
+      readRequestId(text, response.headers)
+    );
   }
   return (await response.json()) as T;
 }

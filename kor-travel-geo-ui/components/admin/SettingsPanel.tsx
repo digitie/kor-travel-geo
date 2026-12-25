@@ -1,5 +1,7 @@
 "use client";
 
+import { SettingsLoadError } from "@/components/admin/shared/SettingsLoadError";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { createFormFields } from "@kor-travel/ui/shared-fields";
 import {
   AuthEventSection,
@@ -19,6 +21,7 @@ import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { RetentionDaysField } from "@kor-travel/ui/storage";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -57,7 +60,7 @@ export function SettingsPanel() {
   const { apiKey, envApiKey, loading, resetApiKey, saveApiKey, source } = useVWorldApiKey();
   const [rustfsConfig, setRustfsConfig] = useState<RustfsStorageConfig | null>(null);
   const [rustfsDraft, setRustfsDraft] = useState<RustfsDraft | null>(null);
-  const [rustfsBusy, setRustfsBusy] = useState(false);
+  const [rustfsBusy, setRustfsBusy] = useState<"save" | "check" | null>(null);
   const [rustfsLoadError, setRustfsLoadError] = useState<string | null>(null);
   const [rustfsNotice, setRustfsNotice] = useState<SettingsNotice | null>(null);
   const isAdmin = useIsAdmin();
@@ -78,7 +81,7 @@ export function SettingsPanel() {
 
   async function saveRustfsConfig() {
     if (!effectiveRustfsDraft) return;
-    setRustfsBusy(true);
+    setRustfsBusy("save");
     setRustfsNotice(null);
     try {
       const patch: RustfsStorageConfigPatch = {
@@ -100,18 +103,17 @@ export function SettingsPanel() {
       setRustfsConfig(config);
       setRustfsDraft(rustfsConfigToDraft(config));
       setRustfsNotice({ tone: "success", message: "RustFS 설정을 저장했습니다." });
-      toast.success("RustFS 설정을 저장했습니다.");
     } catch (error) {
       const message = getErrorMessage(error);
-      setRustfsNotice({ tone: "error", message });
+      setRustfsNotice({ tone: "error", message: <ErrorText>{message}</ErrorText> });
       toast.error("RustFS 설정 저장 실패", message);
     } finally {
-      setRustfsBusy(false);
+      setRustfsBusy(null);
     }
   }
 
   async function checkRustfsConfig() {
-    setRustfsBusy(true);
+    setRustfsBusy("check");
     setRustfsNotice(null);
     try {
       const result = await postJson<RustfsConnectionCheck>("/admin/storage/rustfs/check", {});
@@ -120,9 +122,9 @@ export function SettingsPanel() {
         message: result.ok ? result.message ?? "연결되었습니다." : result.message ?? "연결 실패"
       });
     } catch (error) {
-      setRustfsNotice({ tone: "error", message: getErrorMessage(error) });
+      setRustfsNotice({ tone: "error", message: <ErrorText>{getErrorMessage(error)}</ErrorText> });
     } finally {
-      setRustfsBusy(false);
+      setRustfsBusy(null);
     }
   }
 
@@ -175,7 +177,8 @@ export function SettingsPanel() {
               ? {
                   onSave: () => undefined,
                   formId: RUSTFS_FORM_ID,
-                  pending: rustfsBusy,
+                  pending: rustfsBusy === "save",
+                  disabled: rustfsBusy === "check",
                   notice: rustfsNotice
                 }
               : undefined
@@ -193,7 +196,7 @@ export function SettingsPanel() {
             />
           ) : rustfsLoadError ? (
             <Alert role="alert" variant="destructive">
-              <AlertDescription>{rustfsLoadError}</AlertDescription>
+              <AlertDescription><ErrorText>{rustfsLoadError}</ErrorText></AlertDescription>
             </Alert>
           ) : (
             <div aria-busy="true" className="form-grid">
@@ -257,7 +260,8 @@ export function LoginHistorySection({ sessionKey }: { sessionKey: string }) {
   });
   return (
     <SettingsBoundary sessionKey={sessionKey} state={history.state} onRetry={history.retry}
-      loadingMessage="로그인 기록을 불러오는 중입니다." errorMessage="로그인 기록을 불러오지 못했습니다.">
+      loadingMessage="로그인 기록을 불러오는 중입니다."
+      errorFallback={<SettingsLoadError error={history.error} message="로그인 기록을 불러오지 못했습니다." onRetry={history.retry} retryLabel="다시 시도" />}>
       <AuthEventSection
         sessionKey={sessionKey}
         rowsSessionKey={history.data?.sessionKey ?? null}
@@ -347,9 +351,9 @@ function VWorldKeyForm({
         </Button>
       </div>
       {saved ? (
-        <Alert role="status" variant="success">
-          <AlertDescription>지도 설정을 저장했습니다.</AlertDescription>
-        </Alert>
+        <p className="form-note" role="status">
+          지도 설정을 저장했습니다.
+        </p>
       ) : null}
     </form>
   );
@@ -383,7 +387,7 @@ function RustfsConfigForm({
   onSubmit,
   readOnly
 }: {
-  busy: boolean;
+  busy: "save" | "check" | null;
   config: RustfsStorageConfig | null;
   draft: RustfsDraft;
   onCheck: () => Promise<void>;
@@ -432,7 +436,7 @@ function RustfsConfigForm({
         <FormField
           {...fieldProps}
           id="rustfs-endpoint"
-          label="Endpoint URL"
+          label="접속 주소"
           error={visibleErrors.endpointUrl}
           placeholder="http://127.0.0.1:12101"
           value={draft.endpointUrl}
@@ -441,7 +445,7 @@ function RustfsConfigForm({
         <FormField
           {...fieldProps}
           id="rustfs-bucket"
-          label="Bucket"
+          label="버킷"
           error={visibleErrors.bucket}
           value={draft.bucket}
           onChange={(event) => patch({ bucket: event.target.value })}
@@ -449,7 +453,7 @@ function RustfsConfigForm({
         <FormField
           {...fieldProps}
           id="rustfs-prefix"
-          label="Prefix"
+          label="저장 경로 앞부분"
           placeholder="예: uploads/"
           value={draft.prefix}
           onChange={(event) => patch({ prefix: event.target.value })}
@@ -457,7 +461,7 @@ function RustfsConfigForm({
         <FormField
           {...fieldProps}
           id="rustfs-region"
-          label="Region"
+          label="지역"
           placeholder="기본값: us-east-1"
           value={draft.region}
           onChange={(event) => patch({ region: event.target.value })}
@@ -465,7 +469,7 @@ function RustfsConfigForm({
         <SecretField
           disabled={fieldsDisabled}
           id="rustfs-access-key"
-          label="Access key"
+          label="접근 키"
           name="access_key"
           status={config?.access_key ?? { configured: false }}
           value={draft.accessKey}
@@ -474,7 +478,7 @@ function RustfsConfigForm({
         <SecretField
           disabled={fieldsDisabled}
           id="rustfs-secret-key"
-          label="Secret key"
+          label="비밀 키"
           name="secret_key"
           status={config?.secret_key ?? { configured: false }}
           value={draft.secretKey}
@@ -489,14 +493,15 @@ function RustfsConfigForm({
         />
       </div>
       <div className="button-row">
-        <Button
-          disabled={busy || !draft.enabled}
+        <AdminButton
+          disabled={!draft.enabled || busy === "save"}
+          loading={busy === "check"}
           type="button"
           variant="outline"
           onClick={() => void onCheck()}
         >
           연결 테스트
-        </Button>
+        </AdminButton>
         <HelpTip label="연결 테스트 도움말">
           연결 테스트는 서버에 저장된 설정 기준으로 실행됩니다. 값을 바꿨다면 먼저 저장하세요.
         </HelpTip>

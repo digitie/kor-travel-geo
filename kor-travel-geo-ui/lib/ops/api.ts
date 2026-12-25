@@ -4,6 +4,7 @@
  * 응답은 common 계약 그대로다(`{data, meta}` envelope, 오류는 problem+json). 브라우저는 항상 BFF
  * `/api/proxy`를 거친다. 실시간 WebSocket만 API 공개 origin에 직접 붙는다(`useOpsScreenLive`).
  */
+import { readRequestId, withRequestId } from "@kor-travel/ui/request-id";
 import { createOpsActionAdapter, createOpsLiveReaders } from "@kor-travel/ui/ops";
 import type {
   OpsActionHandlers,
@@ -39,6 +40,7 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
   SIGNATURE_NOT_FOUND: "실패 서명을 찾을 수 없습니다.",
   RUN_NOT_FOUND: "실행을 찾을 수 없습니다.",
   JOB_NOT_FOUND: "job을 찾을 수 없습니다.",
+  DATABASE_TIMEOUT: "DB가 제때 답하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
   DAGSTER_UNAVAILABLE: "Dagster에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   DAGSTER_REPOSITORY_UNAVAILABLE: "Dagster 코드 위치를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   CURSOR_TAMPERED: "목록 위치가 바뀌었습니다. 처음부터 다시 불러와 주세요.",
@@ -54,10 +56,10 @@ export function opsErrorMessage(status: number, code: string | null): string {
   return code ? `요청에 실패했습니다(HTTP ${status}, ${code}).` : `요청에 실패했습니다(HTTP ${status}).`;
 }
 
-/** 오류 객체 → 화면 문구. */
+/** 오류 객체 → 화면 문구. 요청 번호가 있으면 끝에 붙이고, 공용 화면이 나눠 그린다. */
 export function opsErrorText(error: unknown): string | null {
   if (!error) return null;
-  if (error instanceof OpsRequestError) return error.message;
+  if (error instanceof OpsRequestError) return withRequestId(error.message, error.requestId);
   return "서버에 연결하지 못했습니다.";
 }
 
@@ -104,8 +106,7 @@ async function failure(response: Response): Promise<OpsRequestError> {
     redirectToLogin();
   }
   const body = await readJson(response);
-  const requestId = response.headers.get("x-request-id") ?? asProblem(body).request_id ?? null;
-  return new OpsRequestError(response.status, problemCode(body), requestId);
+  return new OpsRequestError(response.status, problemCode(body), readRequestId(body, response.headers));
 }
 
 /** 운영 스냅샷 조회(`GET {ops}/…`). 실패는 `OpsRequestError`. */

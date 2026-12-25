@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Youn-sok Choi (digitie)
 import { expectCallTimeline, expectInboundCall, expectCallLayout } from "@kor-travel/ui/ops-browser-test";
 import { expect, test, type Page } from "@playwright/test";

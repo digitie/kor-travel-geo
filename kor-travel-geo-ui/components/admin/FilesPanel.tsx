@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
@@ -38,6 +39,7 @@ import {
 } from "@/lib/file-inventory";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { formatTimestamp } from "@/lib/format";
+import { statusLabel } from "@/lib/status-labels";
 
 const KIND_OPTIONS = [
   { value: "all", label: "전체" },
@@ -233,7 +235,7 @@ export function FilesPanel() {
           <Alert role="alert" variant="destructive">
             <AlertTitle>파일 목록을 불러오지 못했습니다</AlertTitle>
             <AlertDescription>
-              <p>{getErrorMessage(error)}</p>
+              <p><ErrorText>{getErrorMessage(error)}</ErrorText></p>
               <Button size="sm" variant="outline" onClick={() => void refetch()}>
                 다시 시도
               </Button>
@@ -304,7 +306,7 @@ function FileDetailDialog({
             ) : detailError ? (
               <Alert role="alert" variant="destructive">
                 <AlertTitle>연결 상세를 불러오지 못했습니다</AlertTitle>
-                <AlertDescription>{getErrorMessage(detailErrorValue)}</AlertDescription>
+                <AlertDescription><ErrorText>{getErrorMessage(detailErrorValue)}</ErrorText></AlertDescription>
               </Alert>
             ) : detailData ? (
               <SourceGroupLinkage detail={detailData} />
@@ -375,7 +377,7 @@ function SourceGroupLinkage({ detail }: { detail: FileInventorySourceDetail }) {
           <ul className="m-0 grid list-none gap-1 p-0 text-sm">
             {detail.sessions.map((session) => (
               <li key={session.source_upload_session_id} className="flex flex-wrap items-center gap-2">
-                <Badge tone="neutral">{session.state}</Badge>
+                <Badge tone="neutral" title={session.state}>{statusLabel(session.state)}</Badge>
                 <span className="text-xs text-muted-foreground">
                   시작 {formatTimestamp(session.created_at)} · 등록{" "}
                   {formatTimestamp(session.registered_at)}

@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { FormEvent, useState } from "react";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
-import { postJson } from "@/lib/api";
+import { TypedInput, TypedTextarea } from "@/components/ui/TypedInput";
+import { apiErrorResult, postJson } from "@/lib/api";
 import { explainFormSchema } from "@/lib/schemas";
 
 export function ExplainDebugger() {
@@ -24,7 +25,7 @@ export function ExplainDebugger() {
     try {
       setResult(await postJson("/admin/explain", parsed.data));
     } catch (error) {
-      setResult({ error: error instanceof Error ? error.message : String(error) });
+      setResult(apiErrorResult(error));
     }
   }
 
@@ -34,10 +35,10 @@ export function ExplainDebugger() {
         <form className="form-grid" onSubmit={submit}>
           <div className="field">
             <label htmlFor="sql">SELECT / WITH</label>
-            <textarea id="sql" value={sql} onChange={(e) => setSql(e.target.value)} />
+            <TypedTextarea id="sql" value={sql} onChange={(e) => setSql(e.target.value)} />
           </div>
           <label>
-            <input
+            <TypedInput
               checked={analyze}
               onChange={(e) => setAnalyze(e.target.checked)}
               type="checkbox"
@@ -45,7 +46,7 @@ export function ExplainDebugger() {
             ANALYZE(관리자만)
           </label>
           <label>
-            <input
+            <TypedInput
               checked={buffers}
               onChange={(e) => setBuffers(e.target.checked)}
               type="checkbox"
@@ -58,7 +59,7 @@ export function ExplainDebugger() {
           </Button>
         </form>
       </Panel>
-      <Panel title="Plan JSON">
+      <Panel title="실행 계획(JSON)">
         <JsonBlock value={result ?? { status: "READY" }} />
       </Panel>
     </div>

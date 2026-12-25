@@ -118,6 +118,16 @@ describe("외부 주소 서비스 API 키", () => {
     expect(screen.queryByRole("button", { name: /저장한 값 지우기/ })).toBeNull();
   });
 
+  it("모르는 오류는 서버 원문 대신 고정 문구와 요청 번호를 보인다", async () => {
+    api.requestJson.mockResolvedValue(settings(VWORLD));
+    api.patchJson.mockRejectedValueOnce(new ApiError(500, JSON.stringify({ detail: "database internal" }), "req-1"));
+    renderAs("destructive_admin");
+    fireEvent.change(await screen.findByLabelText("VWorld 주소 조회"), { target: { value: "example-value" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(/요청 번호 req-1/)).toHaveTextContent("서버가 요청을 처리하지 못했습니다.");
+    expect(document.body).not.toHaveTextContent("database internal");
+  });
+
   it("암호화 키가 없으면 저장은 막고 저장한 키는 지울 수 있다", async () => {
     api.requestJson.mockResolvedValue({
       writable: false,

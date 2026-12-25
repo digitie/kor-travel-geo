@@ -6,7 +6,7 @@ import { FormEvent, useState } from "react";
 import { JsonBlock } from "@/components/ui/JsonBlock";
 import { Panel } from "@/components/ui/Panel";
 import { TypedInput } from "@/components/ui/TypedInput";
-import { postJson } from "@/lib/api";
+import { apiErrorResult, postJson } from "@/lib/api";
 import { normalizeFormSchema } from "@/lib/schemas";
 
 export function NormalizeDebugger() {
@@ -23,7 +23,7 @@ export function NormalizeDebugger() {
     try {
       setResult(await postJson("/admin/normalize", parsed.data));
     } catch (error) {
-      setResult({ error: error instanceof Error ? error.message : String(error) });
+      setResult(apiErrorResult(error));
     }
   }
 

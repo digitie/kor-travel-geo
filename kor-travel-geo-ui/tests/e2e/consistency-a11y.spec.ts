@@ -157,7 +157,7 @@ test.describe("정합성 콘솔 접근성·회복성 /admin/consistency (T-227)"
     await expect(approve).toBeFocused();
   });
 
-  test("회복성: 모든 정합성 엔드포인트 500이어도 콘솔이 죽지 않고 Reports 패널이 보인다", async ({
+  test("회복성: 모든 정합성 엔드포인트 500이어도 콘솔이 죽지 않고 검증 보고서 패널이 보인다", async ({
     page
   }) => {
     await mockConsistencyApi(page, { errors: [/\/admin\/consistency/] });
@@ -167,7 +167,7 @@ test.describe("정합성 콘솔 접근성·회복성 /admin/consistency (T-227)"
     await expect(
       page.getByRole("heading", { name: adminPageHeading(ADMIN_PAGES.consistency.title) })
     ).toBeVisible();
-    await expect(page.getByText("Reports").first()).toBeVisible();
+    await expect(page.getByText("검증 보고서").first()).toBeVisible();
   });
 
   test("회복성: 표본 페이지네이션(대용량)으로 다음 페이지로 이동한다", async ({ page }) => {
