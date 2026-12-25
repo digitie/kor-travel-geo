@@ -83,8 +83,8 @@ ktgctl backup restore-drill --artifact-id <id> --base-db kor_travel_geo --jobs 4
 
 `ops.dataset_snapshots.data_fingerprint`(Alembic `0029_t325a_data_fingerprint`)가 없는 백업을 서빙에 올릴 때:
 
-- **hot-swap**: preflight가 restore DB의 `alembic_version`이 serving DB와 다르면 rename 전에 거부한다. restore DB에
-  `KTG_PG_DSN=<restore DB DSN> alembic upgrade head`를 먼저 돌린다(`allow_version_mismatch`는 마지막 수단).
+- **hot-swap**: preflight가 restore DB의 `alembic_version`이 serving DB와 다르면 rename 전에 거부한다. `new_database` 복원은
+  옛 백업을 head까지 올리므로 보통 같다. 직접 복원한 DB는 `KTG_PG_DSN=<restore DB DSN> alembic upgrade head`를 먼저 돌린다.
 - **replace_current 복원**: 열 없이 릴리스를 기록하고 `notes`에 `data_fingerprint_failed: schema_missing`을 남긴다
   (`data_token` 없음 = 소비자 판정 불가). `alembic upgrade head` 뒤 `ktgctl serving fingerprint-active`로 복구한다.
 
@@ -93,4 +93,4 @@ ktgctl backup restore-drill --artifact-id <id> --base-db kor_travel_geo --jobs 4
 - 라이브 round-trip(backup→restore→reconcile) 통합 검증: **T-244**.
 - 무결성 온디맨드 검증: **T-231**(`backup verify`). 복원 dry-run preflight: **T-232**. 버전 hard-fail: **T-234**.
 - hot-swap(서빙 DB 교체) 실행: **T-241**(드릴과 달리 라이브 serving을 바꾸므로 maintenance window+typed confirmation 필요).
-- 드릴이 아니라 복원본을 serving으로 올릴 때는 swap 전에 복원본을 대상으로 `alembic upgrade head`를 돌린다 — 복원·hot-swap은 migration을 돌리지 않고, T-319 이전 백업(`0026`/`0027`)에는 `0028` 원천 기준월 manifest 행이 없다(`docs/t046-db-backup-restore.md` "복원 뒤 `alembic upgrade head`").
+- 드릴과 `new_database` 복원은 옛 백업을 head까지 올린 뒤 확인한다. `pg_restore`로 직접 복원한 DB는 swap 전에 `alembic upgrade head`를 돌린다(`docs/t046-db-backup-restore.md`).

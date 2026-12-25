@@ -252,6 +252,7 @@ jobs:
             tests/integration/test_serving_release_lineage_race.py \
             tests/integration/test_dataset_version_projection.py \
             tests/integration/test_backup_restore_hot_swap_roundtrip.py \
+            tests/integration/test_t312_shared_instance_restore.py \
             tests/integration/test_maintenance_statement_timeout.py \
             tests/integration/test_polygon_address_links.py \
             tests/integration/test_full_road_address_search.py \
@@ -294,12 +295,13 @@ jobs:
               "test_ops_console_live": 5,
               "test_ops_console_bridge": 5,
               "test_ops_console_rest": 6,
-              "test_ops_console_runtime_role": 4,
+              "test_ops_console_runtime_role": 5,
               "test_ops_collections": 4,
               "test_public_api_keys": 8,
               "test_serving_release_lineage_race": 2,
               "test_dataset_version_projection": 3,
               "test_backup_restore_hot_swap_roundtrip": 3,
+              "test_t312_shared_instance_restore": 3,
               "test_maintenance_statement_timeout": 4,
               "test_polygon_address_links": 1,
               "test_full_road_address_search": 11,

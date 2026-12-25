@@ -15,6 +15,7 @@ from anyio.from_thread import start_blocking_portal
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.testclient import TestClient
 
 import kortravelgeo.settings as settings_mod
@@ -27,6 +28,13 @@ from kortravelgeo.infra.ops_console import (
     reset_ops_console_after_restore,
 )
 from kortravelgeo.infra.ops_console_runtime_sql import RUNTIME_ROLE
+from tests.integration._backup_roundtrip import (
+    drop_database,
+    make_backup,
+    missing_requirement,
+    restore_into_new_database,
+    roundtrip_settings,
+)
 from tests.integration._pg_guard import require_disposable_database
 
 if TYPE_CHECKING:
@@ -251,6 +259,66 @@ async def test_ops_restore_reinstates_runtime_acl(owner: AsyncEngine) -> None:
             text("SELECT has_table_privilege(:r, 'ops.ops_event', 'SELECT')"),
             {"r": RUNTIME_ROLE},
         )
+
+
+async def _alembic(verb: str, revision: str) -> None:
+    await asyncio.to_thread(
+        subprocess.run, [sys.executable, "-m", "alembic", verb, revision], check=True
+    )
+
+
+@pytest.mark.asyncio
+async def test_backup_older_than_the_collection_tables_restores_with_this_image(
+    owner: AsyncEngine, tmp_path: Path
+) -> None:
+    """0044 표가 없는 백업도 새 DB에 복원하고 head까지 올린 뒤 권한을 준다."""
+    reason = missing_requirement()
+    if reason:
+        pytest.skip(reason)
+    dsn = os.environ["KTG_TEST_PG_DSN"]
+    settings = roundtrip_settings(dsn, tmp_path)
+    target = "ktg_restore_older_revision"
+    key = f"older-{uuid.uuid4().hex}"
+    async with owner.begin() as conn:
+        await conn.execute(
+            text("SELECT ops.emit_event('x.geo.test', :key, 'probe', '{}'::jsonb)"), {"key": key}
+        )
+    await owner.dispose()
+    await _alembic("downgrade", "0039_ops_action_resolution")
+    try:
+        async with owner.connect() as conn:
+            assert await conn.scalar(text("SELECT to_regclass('ops.collection_run_load')")) is None
+        artifact_id = await make_backup(owner, settings)
+    finally:
+        await owner.dispose()
+        await _alembic("upgrade", "head")
+    try:
+        await restore_into_new_database(
+            owner, settings, artifact_id=artifact_id, target_database=target
+        )
+        restored = create_async_engine(
+            make_url(dsn).set(database=target).render_as_string(hide_password=False)
+        )
+        revision = text("SELECT version_num FROM public.alembic_version")
+        try:
+            async with owner.connect() as source, restored.connect() as conn:
+                assert await conn.scalar(revision) == await source.scalar(revision)
+                assert await conn.scalar(
+                    text("SELECT count(*) FROM ops.ops_event WHERE key = :key"), {"key": key}
+                ) == 1
+                allowed = (await conn.execute(
+                    text(
+                        "SELECT has_table_privilege(:r, 'ops.collection_run_load', 'SELECT'), "
+                        "has_table_privilege(:r, 'ops.ops_event', 'SELECT'), "
+                        "has_column_privilege(:r, 'ops.ops_action', 'effect', 'INSERT')"
+                    ),
+                    {"r": RUNTIME_ROLE},
+                )).one()
+                assert tuple(allowed) == (True, True, True)
+        finally:
+            await restored.dispose()
+    finally:
+        await drop_database(dsn, target)
 
 
 @pytest.mark.asyncio
