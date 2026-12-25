@@ -39,7 +39,7 @@ export function Toaster() {
           >
             <Icon aria-hidden="true" className={cn("mt-0.5 size-4", toneClass[item.tone])} />
             <div className="grid gap-0.5">
-              <ToastPrimitive.Title className="font-semibold text-foreground">
+              <ToastPrimitive.Title className="wrap-anywhere font-semibold text-foreground">
                 {item.title}
               </ToastPrimitive.Title>
               {item.description ? (

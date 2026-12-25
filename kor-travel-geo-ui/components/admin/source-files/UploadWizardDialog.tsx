@@ -3,7 +3,7 @@
 import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Upload, XCircle } from "lucide-react";
-import { useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { HelpTip } from "@/components/admin/shared/HelpTip";
 import { WizardSteps } from "@kor-travel/ui/wizard-steps";
 import { YyyymmField } from "@/components/admin/shared/YyyymmField";
@@ -25,6 +25,7 @@ import { ApiError, getErrorMessage, postJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { uploadSlotFile, type SlotUploadProgress } from "@/lib/multipart-upload";
 import { statusLabel } from "@/lib/status-labels";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   isValidYyyymm,
@@ -194,6 +195,33 @@ function UploadWizard({
     }
   });
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /** 창 안에 실패를 보인다. 그사이 창을 닫았으면 볼 곳이 없으므로 알림으로 띄운다. */
+  function fail(title: string, message: string) {
+    // 응답만 잃었으면 서버에서는 끝났을 수 있으므로 실제 상태를 다시 읽는다.
+    void queryClient.invalidateQueries({ queryKey: ["upload-sessions"] });
+    if (mounted.current) dispatch({ busy: false, error: message });
+    else toast.error(title, message);
+  }
+
+  async function runPreview(sessionId: string, label: string) {
+    try {
+      const result = await previewValidate.mutateAsync(sessionId);
+      if (mounted.current) dispatch({ busy: false, preview: result });
+      else if (result.outcome === "failed")
+        toast.error(`${label} 사전 점검 실패`, "올린 파일이 점검을 통과하지 못했습니다. 업로드 창을 다시 열어 고친 파일을 올리세요.");
+    } catch (err) {
+      fail(`${label} 사전 점검 실패`, getErrorMessage(err));
+    }
+  }
+
   async function openSession(displayName: string): Promise<UploadSessionStatus> {
     if (session && session.category === categoryKey && session.user_yyyymm === userYyyymm)
       return session;
@@ -226,7 +254,7 @@ function UploadWizard({
     try {
       dispatch({ session: await openSession(category!.label), busy: false });
     } catch (err) {
-      dispatch({ busy: false, error: getErrorMessage(err) });
+      fail(`${category!.label} 업로드 세션 열기 실패`, getErrorMessage(err));
     }
   }
 
@@ -247,7 +275,7 @@ function UploadWizard({
         ? newSession.file_slots.find((item) => item.slot === slotId)
         : newSession.file_slots[0];
       if (!slot) {
-        dispatch({ busy: false, error: "세션에 업로드 슬롯이 없습니다" });
+        fail(`${category.label} 업로드 실패: ${selectedFile.name}`, "세션에 업로드 슬롯이 없습니다");
         return;
       }
       // Clear this slot even when the last attempt failed before local state refreshed.
@@ -270,26 +298,20 @@ function UploadWizard({
         dispatch({ busy: false });
         return;
       }
-      const result = await previewValidate.mutateAsync(newSession.upload_session_id);
-      dispatch({ busy: false, preview: result });
+      await runPreview(newSession.upload_session_id, category.label);
     } catch (err) {
       const message =
         err instanceof ApiError && err.status === 409
           ? "이미 같은 카테고리·기준월의 업로드 세션이 진행 중입니다 — 세션 정보를 확인할 수 없어 재개하지 못했습니다."
           : getErrorMessage(err);
-      dispatch({ busy: false, error: message });
+      fail(`${category.label} 업로드 실패: ${selectedFile.name}`, message);
     }
   }
 
   async function handleRetryPreview() {
     if (!session) return;
     dispatch({ busy: true, error: null });
-    try {
-      const result = await previewValidate.mutateAsync(session.upload_session_id);
-      dispatch({ busy: false, preview: result });
-    } catch (err) {
-      dispatch({ busy: false, error: getErrorMessage(err) });
-    }
+    await runPreview(session.upload_session_id, category?.label ?? "원천 파일");
   }
 
   const [handleRegister] = useSingleRun(async () => {
@@ -303,7 +325,7 @@ function UploadWizard({
       dispatch({ busy: false, registered: result });
       onRegistered();
     } catch (err) {
-      dispatch({ busy: false, error: getErrorMessage(err) });
+      fail("원천 파일 등록 실패", getErrorMessage(err));
     }
   });
 
