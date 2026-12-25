@@ -14,7 +14,7 @@ lock = [
   ["requirements", "docker/constraints-shared-python.txt", "docker"],
 ]
 palette = [
-  ["kor-travel-geo-ui/app/globals.css", "light", "color-ink-soft", "color-muted", "color-paper"],
+  ["kor-travel-geo-ui/app/colors.css", "light", "color-ink-soft", "color-muted", "color-paper"],
 ]
 ux = ["kor-travel-geo-ui"]
 

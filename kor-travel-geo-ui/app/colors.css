@@ -1,0 +1,55 @@
+/* 이 앱의 색은 이 파일에서만 정한다. 다른 파일은 여기 변수나 공용 토큰을 쓴다. */
+:root {
+  --color-paper: oklch(0.975 0.008 262.9);
+  --color-paper-raised: oklch(0.992 0.004 262.9);
+  --color-paper-muted: oklch(0.95 0.014 262.9);
+  --color-paper-strong: oklch(0.916 0.021 262.9);
+  --color-paper-row: oklch(0.985 0.006 262.9);
+  --color-brand-tint: oklch(0.932 0.032 255.6);
+  --color-ink: oklch(0.235 0.023 244);
+  --color-ink-soft: oklch(0.35 0.025 244);
+  --color-muted: oklch(0.51 0.018 244);
+  --color-muted-soft: oklch(0.6 0.014 244);
+  --color-disabled: oklch(0.67 0.012 244);
+  --color-rule: oklch(0.84 0.014 210);
+  --color-rule-strong: oklch(0.72 0.02 210);
+  --color-accent: oklch(0.546 0.215 262.9);
+  --color-brand-ink: oklch(0.488 0.217 264.4);
+  --color-info: oklch(0.5 0.14 255);
+  --color-warning: oklch(0.55 0.135 68);
+  --color-danger: oklch(0.51 0.175 28);
+  --color-success: oklch(0.48 0.13 151);
+  --color-success-surface: oklch(0.94 0.04 151);
+  --color-warning-surface: oklch(0.95 0.05 85);
+  --color-danger-surface: oklch(0.95 0.042 28);
+  --color-code: oklch(0.22 0.028 244);
+  --color-code-ink: oklch(0.9 0.014 210);
+  --color-overlay: oklch(0.22 0.024 244 / 0.42);
+  --shadow-card: 0 1px 2px oklch(0.22 0.024 244 / 0.04);
+  --shadow-card-hover: 0 5px 15px oklch(0.22 0.024 244 / 0.08);
+  --shadow-button: 0 1px 2px oklch(0.22 0.024 244 / 0.12);
+  --shadow-modal: 0 18px 42px oklch(0.22 0.024 244 / 0.18);
+  /* 한 화면에서만 쓰는 색. 공용 토큰에 같은 값이 없어 여기서 한 번만 정한다. */
+  --neutral-surface: #eef2f6;
+  --confirm-line: #f59e0b;
+  --json-surface: #101828;
+  --json-ink: #d7e0ef;
+  --json-button: color-mix(in oklab, #fff 10%, transparent);
+  --json-button-hover: color-mix(in oklab, #fff 20%, transparent);
+  --json-button-ink: color-mix(in oklab, #fff 70%, transparent);
+  --map-grid-x: rgb(37 99 235 / 8%);
+  --map-grid-y: rgb(29 78 216 / 8%);
+  --map-surface: #f4f7fe;
+  --map-veil: rgb(255 255 255 / 82%);
+  --card-plain: #fff;
+  --case-tab-ink: #344054;
+  --row-active: #f6f9fe;
+  --approved-surface: #dcfce7;
+  --approved-line: #bbf7d0;
+  --rejected-surface: #fee4e2;
+  --rejected-line: #fecaca;
+  --caution-surface: #fef3c7;
+  --caution-surface-soft: #fffbeb;
+  --caution-line: #fde68a;
+  --guide-line: rgba(148, 163, 184, 0.4);
+}
