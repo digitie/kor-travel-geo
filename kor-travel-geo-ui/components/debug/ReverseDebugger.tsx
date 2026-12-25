@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { MousePointer2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormEvent, useState } from "react";
@@ -78,7 +79,7 @@ export function ReverseDebugger() {
         <Panel title="응답">
           {errorMessage ? (
             <Alert role="alert" variant="destructive">
-              <AlertDescription>{errorMessage}</AlertDescription>
+              <AlertDescription><ErrorText>{errorMessage}</ErrorText></AlertDescription>
             </Alert>
           ) : null}
           <CandidateAddressSummary candidates={extractCandidates(result)} />

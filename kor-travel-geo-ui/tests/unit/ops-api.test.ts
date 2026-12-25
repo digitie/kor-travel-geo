@@ -6,6 +6,7 @@ import {
   checkOpsAction,
   createOpsActionHandlers,
   fetchOpsLiveTicket,
+  opsErrorText,
   opsGet,
   pollOpsLive,
   submitOpsAction
@@ -140,6 +141,7 @@ describe("운영 조회·실시간", () => {
     expect(error).toBeInstanceOf(OpsRequestError);
     expect((error as OpsRequestError).message).toContain("ops:logs");
     expect((error as OpsRequestError).requestId).toBe("rid-1");
+    expect(opsErrorText(error)).toMatch(/ \(요청 번호 rid-1\)$/);
   });
 
   it("빈 query 값은 보내지 않는다", async () => {

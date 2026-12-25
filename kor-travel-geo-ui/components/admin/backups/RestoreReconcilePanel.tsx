@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -74,7 +75,7 @@ export function RestoreReconcilePanel() {
       {error ? (
         <Alert role="alert" variant="destructive">
           <XCircle aria-hidden="true" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
       {loading ? (

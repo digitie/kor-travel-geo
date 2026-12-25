@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { AdminButton } from "@kor-travel/ui/admin-feedback";
@@ -69,7 +70,7 @@ export function CreateMatchSetPanel({ onCreated }: { onCreated: (detail: SourceM
               disabled={create.isPending} onChange={(value) => { setSelected({ ...selected, [category.category]: value }); setMixedAcknowledged(false); }} />)}
           </div>
           {months.length > 1 ? <label><input type="checkbox" checked={mixedAcknowledged} disabled={create.isPending} onChange={(event) => setMixedAcknowledged(event.target.checked)} />자료별 기준월이 다른 구성을 확인했습니다 ({months.join(", ")})</label> : null}
-          {error ? <p role="alert">{getErrorMessage(error)}</p> : null}
+          {error ? <p role="alert"><ErrorText>{getErrorMessage(error)}</ErrorText></p> : null}
           <AdminButton type="submit" loading={create.isPending} disabled={!name.trim() || !chosen.length || missing || !catalog.data || !!catalog.error || !!sessions.error || (months.length > 1 && !mixedAcknowledged)}>초안 생성</AdminButton>
         </form>
       ) : <p>원천 그룹을 선택해 새 매칭 세트를 만들 수 있습니다.</p>}

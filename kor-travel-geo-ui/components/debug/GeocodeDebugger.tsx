@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { LocateFixed } from "lucide-react";
 import { AdminButton } from "@kor-travel/ui/admin-feedback";
 import { Button } from "@/components/ui/button";
@@ -183,7 +184,7 @@ export function GeocodeDebugger() {
           {notice ? <p role="status">{notice}</p> : null}
           {errorMessage ? (
             <Alert role="alert" variant="destructive">
-              <AlertDescription>{errorMessage}</AlertDescription>
+              <AlertDescription><ErrorText>{errorMessage}</ErrorText></AlertDescription>
             </Alert>
           ) : null}
           <CandidateAddressSummary candidates={extractCandidates(result)} />

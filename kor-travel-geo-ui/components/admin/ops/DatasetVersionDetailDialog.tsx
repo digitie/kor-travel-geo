@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useState } from "react";
 import { KeyValueGrid } from "@/components/admin/shared/KeyValueGrid";
 import { Badge } from "@/components/ui/badge";
@@ -182,7 +183,7 @@ export function DatasetVersionDetailDialog({
               "이 release는 version_token이 없어 known_version 없이 호출합니다 — 아래 current는 항상 현재 활성 릴리스이며, 이 release와 무관할 수 있습니다."
             )}
           </p>
-          {previewError ? <p className="form-note warn">{previewError}</p> : null}
+          {previewError ? <p className="form-note warn"><ErrorText>{previewError}</ErrorText></p> : null}
           <DatasetVersionPreviewResult preview={preview} selectedToken={release.data_token} />
         </section>
 

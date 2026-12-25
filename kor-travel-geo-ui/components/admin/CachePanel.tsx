@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { StatStrip } from "@/components/admin/shared/StatStrip";
@@ -63,7 +64,7 @@ export function CachePanel() {
     >
       {error ? (
         <Alert role="alert" variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
       <CacheMetricTiles metrics={metrics} loading={loading} />

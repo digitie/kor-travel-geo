@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -245,7 +246,7 @@ export function RestoreWizard({
       {error ? (
         <Alert role="alert" variant="destructive">
           <XCircle aria-hidden="true" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
 

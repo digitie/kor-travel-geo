@@ -282,4 +282,17 @@ describe("요청 번호", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
     await expect(requestJson("/admin/jobs")).rejects.toMatchObject({ requestId: null });
   });
+
+  it("본문의 request_id를 헤더보다 먼저 쓴다", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ request_id: "req-body" }, { status: 500, headers: { "x-request-id": "req-1" } }))
+    );
+    await expect(requestJson("/admin/jobs")).rejects.toMatchObject({ requestId: "req-body" });
+  });
+
+  it("화면 문구 끝에 번호를 붙인다", () => {
+    const body = JSON.stringify({ detail: "epost 서버 응답 없음" });
+    expect(getErrorMessage(new ApiError(502, body, "req-1"))).toBe("epost 서버 응답 없음 (요청 번호 req-1)");
+  });
 });

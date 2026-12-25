@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Upload, XCircle } from "lucide-react";
 import { useReducer, useState } from "react";
@@ -314,7 +315,7 @@ export function UploadWizardDialog({
         {error ? (
           <Alert role="alert" variant="destructive">
             <XCircle aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
           </Alert>
         ) : null}
 
@@ -495,7 +496,7 @@ function UploadProgressBar({ progress }: { progress: SlotUploadProgress }) {
         </span>
       </div>
       <Progress value={progress.state === "done" ? 100 : pct} />
-      {progress.error ? <p className="form-note warn">{progress.error}</p> : null}
+      {progress.error ? <p className="form-note warn"><ErrorText>{progress.error}</ErrorText></p> : null}
     </div>
   );
 }

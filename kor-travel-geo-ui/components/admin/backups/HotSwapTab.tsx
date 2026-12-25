@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
 import { useCallback, useEffect, useId, useReducer, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -266,7 +267,7 @@ function HotSwapPlanPanel(props: HotSwapLayoutProps) {
       {error ? (
         <Alert role="alert" variant="destructive">
           <XCircle aria-hidden="true" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
       <div className="form-grid">

@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { providerKeyField, SecretSettingsForm, SettingsSection } from "@kor-travel/ui/settings";
 import { useCallback, useEffect, useState } from "react";
 import { RoleRequirementNote } from "@/components/admin/RoleRequirementNote";
@@ -59,7 +60,7 @@ export function ProviderKeysSection() {
         {error ? (
           <Alert role="alert" variant="destructive">
             <AlertDescription className="flex flex-wrap items-center gap-2">
-              {error}
+              <ErrorText>{error}</ErrorText>
               <Button size="sm" type="button" variant="outline" onClick={() => void load()}>
                 다시 시도
               </Button>

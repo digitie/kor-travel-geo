@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, Upload, Wand2 } from "lucide-react";
 import { useMemo, useReducer, useRef, useState } from "react";
@@ -536,7 +537,7 @@ function SlotProgressBar({ progress }: { progress: SlotUploadProgress }) {
         </span>
       </div>
       <Progress value={progress.state === "done" ? 100 : pct} />
-      {progress.error ? <p className="form-note warn">{progress.error}</p> : null}
+      {progress.error ? <p className="form-note warn"><ErrorText>{progress.error}</ErrorText></p> : null}
     </div>
   );
 }
@@ -582,7 +583,7 @@ function EpostFetchControls({
       </AdminButton>
       {error ? (
         <p className="form-note warn" role="alert">
-          epost 서버 fetch 실패: {error}
+          <ErrorText>{`epost 서버 fetch 실패: ${error}`}</ErrorText>
         </p>
       ) : null}
     </div>

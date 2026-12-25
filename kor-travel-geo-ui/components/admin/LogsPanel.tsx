@@ -1,5 +1,7 @@
 "use client";
 
+import { withRequestId } from "@kor-travel/ui/request-id";
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useState } from "react";
 import { withOccurrenceKeys } from "@kor-travel/ui/admin-lists";
 import { prepareOpsStaticLog, useOpsQuery } from "@kor-travel/ui/ops";
@@ -22,7 +24,8 @@ export function LogsPanel() {
   );
   const lines = query.data;
   // 실패 본문과 오류 코드는 로그 원문을 포함할 수 있어 상태만 표시한다.
-  const error = query.failed ? opsErrorMessage(query.error instanceof ApiError ? query.error.status : 0, null) : null;
+  const failure = query.error instanceof ApiError ? query.error : null;
+  const error = query.failed ? withRequestId(opsErrorMessage(failure?.status ?? 0, null), failure?.requestId) : null;
 
   return (
     <Panel
@@ -48,7 +51,7 @@ export function LogsPanel() {
     >
       {error ? (
         <Alert role="alert" variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription><ErrorText>{error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
       {lines === undefined ? (

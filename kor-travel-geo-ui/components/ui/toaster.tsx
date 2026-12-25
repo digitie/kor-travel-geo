@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { Toast as ToastPrimitive } from "@kor-travel/toast";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
@@ -43,7 +44,7 @@ export function Toaster() {
               </ToastPrimitive.Title>
               {item.description ? (
                 <ToastPrimitive.Description className="break-all text-muted-foreground">
-                  {item.description}
+                  <ErrorText>{item.description}</ErrorText>
                 </ToastPrimitive.Description>
               ) : null}
             </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
@@ -234,7 +235,7 @@ export function FilesPanel() {
           <Alert role="alert" variant="destructive">
             <AlertTitle>파일 목록을 불러오지 못했습니다</AlertTitle>
             <AlertDescription>
-              <p>{getErrorMessage(error)}</p>
+              <p><ErrorText>{getErrorMessage(error)}</ErrorText></p>
               <Button size="sm" variant="outline" onClick={() => void refetch()}>
                 다시 시도
               </Button>
@@ -305,7 +306,7 @@ function FileDetailDialog({
             ) : detailError ? (
               <Alert role="alert" variant="destructive">
                 <AlertTitle>연결 상세를 불러오지 못했습니다</AlertTitle>
-                <AlertDescription>{getErrorMessage(detailErrorValue)}</AlertDescription>
+                <AlertDescription><ErrorText>{getErrorMessage(detailErrorValue)}</ErrorText></AlertDescription>
               </Alert>
             ) : detailData ? (
               <SourceGroupLinkage detail={detailData} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshButton } from "@kor-travel/ui/refresh-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -77,7 +78,7 @@ export function TableStatsPanel() {
         <Alert role="alert" variant="destructive">
           <AlertTitle>테이블 통계를 불러오지 못했습니다</AlertTitle>
           <AlertDescription>
-            <p>{getErrorMessage(error)}</p>
+            <p><ErrorText>{getErrorMessage(error)}</ErrorText></p>
             <Button onClick={() => void refetch()} size="sm" type="button" variant="outline">
               다시 시도
             </Button>

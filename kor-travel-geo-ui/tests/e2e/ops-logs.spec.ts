@@ -85,7 +85,7 @@ test("공용 로그 목록에서 필터·쪽 이동·요청 상세와 KST 타임
   expect(Object.fromEntries(queries.at(-1)!)).toEqual({ source: "all", minutes: "60", page_size: "9" });
 });
 
-test("모바일 요청 ID 링크는 타임라인을 바로 열고 닫아도 검색을 유지한다", async ({ page }) => {
+test("모바일 요청 번호 링크는 타임라인을 바로 열고 닫아도 검색을 유지한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLogs(page);
   await page.goto(`/admin/ops/logs?request_id=${requestId}`);

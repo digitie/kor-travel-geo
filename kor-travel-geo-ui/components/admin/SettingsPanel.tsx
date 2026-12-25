@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { createFormFields } from "@kor-travel/ui/shared-fields";
 import {
   AuthEventSection,
@@ -194,7 +195,7 @@ export function SettingsPanel() {
             />
           ) : rustfsLoadError ? (
             <Alert role="alert" variant="destructive">
-              <AlertDescription>{rustfsLoadError}</AlertDescription>
+              <AlertDescription><ErrorText>{rustfsLoadError}</ErrorText></AlertDescription>
             </Alert>
           ) : (
             <div aria-busy="true" className="form-grid">

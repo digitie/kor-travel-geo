@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorText } from "@kor-travel/ui/request-id-note";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DocumentNavLink } from "@/components/layout/DocumentNavLink";
@@ -133,7 +134,7 @@ export function PerfValidationSummary() {
     >
       {state.error ? (
         <Alert role="alert" variant="destructive">
-          <AlertDescription>{state.error}</AlertDescription>
+          <AlertDescription><ErrorText>{state.error}</ErrorText></AlertDescription>
         </Alert>
       ) : null}
 
