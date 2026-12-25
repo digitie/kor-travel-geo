@@ -50,7 +50,7 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await expect(alertBox).toContainText("hash_mismatch");
   });
 
-  test("검증: invalid 세트 run-validation이 revalidatable 판정을 노출한다", async ({ page }) => {
+  test("원천 검사: 격리한 원천이 있으면 성공이 아니라 오류로 알린다", async ({ page }) => {
     const invalid = {
       ...ACTIVE,
       source_match_set_id: "ms_inv",
@@ -66,8 +66,12 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
       responses: {
         "/run-validation": {
           source_match_set_id: "ms_inv",
-          state: "revalidatable",
-          message: "재검증 가능: 누락 원천 재업로드 후 재검증하세요"
+          validator_version: "test",
+          quarantined_group_ids: ["grp_1"],
+          affected_match_set_ids: ["ms_inv", "ms_active"],
+          runnable_count: 0,
+          skipped_count: 0,
+          failed_count: 1
         }
       }
     });
@@ -79,8 +83,9 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await dialog.getByRole("button", { name: "원천 검사", exact: true }).click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
-    await expect(result.locator("pre")).toContainText('"state": "revalidatable"');
-    await expect(result.locator("pre")).toContainText("재검증 가능");
+    await expect(result.locator("pre")).toContainText('"quarantined_group_ids"');
+    await expect(page.getByText("원천 검사에서 문제를 찾았습니다")).toBeVisible();
+    await expect(page.getByText("격리한 원천 1개 · 다시 검증할 세트 2개")).toBeVisible();
   });
 
   test("활성화: activate가 active 전이를 노출한다", async ({ page }) => {
@@ -126,9 +131,9 @@ test.describe("매칭 세트 /admin/source-files (T-262)", () => {
     await page.getByRole("tab", { name: "매칭 세트" }).click();
 
     for (const [label, action, note] of [
-      ["구성 검증", "validate", "이전으로 되돌릴 수 없습니다"],
-      ["활성화", "activate", "은퇴하며 다시 활성화할 수 없습니다"],
-      ["원천 검사", "run-validation", "원천을 바로잡고 다시 검증해야"],
+      ["구성 검증", "validate", "이 화면에서는 이전 상태로 되돌릴 수 없습니다"],
+      ["활성화", "activate", "이 화면에서는 다시 활성화할 수 없습니다"],
+      ["원천 검사", "run-validation", "같은 원천을 쓰는 모든 세트에 경보가 붙거나"],
       ["은퇴", "retire", "활성 세트가 없는 상태가 됩니다"]
     ]) {
       const trigger = page.getByRole("button", { name: label, exact: true });

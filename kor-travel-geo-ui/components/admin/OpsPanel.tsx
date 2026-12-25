@@ -302,6 +302,8 @@ export function OpsPanel() {
     setCapturing("stats");
     try {
       const result = await request<TableStatsSnapshot[]>("/admin/ops/table-stats/capture", {});
+      // 표에 캡처 시각이 없고 값이 그대로일 수 있어 따로 알린다.
+      toast.success("테이블 통계를 캡처했습니다");
       setLastResult(result.slice(0, 5));
       await loadAll();
     } catch (error) {
@@ -321,6 +323,7 @@ export function OpsPanel() {
         "/admin/ops/pg-stat-statements/capture?limit=20",
         {}
       );
+      toast.success("쿼리 통계를 캡처했습니다");
       setLastResult(result.slice(0, 5));
       await loadAll();
     } catch (error) {

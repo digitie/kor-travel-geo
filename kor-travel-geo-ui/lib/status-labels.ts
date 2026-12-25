@@ -44,6 +44,15 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
   available: "사용 가능",
   deleted: "삭제됨",
   soft_deleted: "삭제 표시됨",
+  hard_deleted: "영구 삭제됨",
+  delete_failed: "삭제 실패",
+  missing: "저장소에 없음",
+  validating: "확인 중",
+  // 검증 결과
+  unknown: "알 수 없음",
+  not_started: "시작 전",
+  passed: "통과",
+  skipped: "건너뜀",
   expired: "만료됨",
   registration_expired: "등록 기한 지남",
   failed_upload: "올리기 실패",
@@ -85,6 +94,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   bulk_load: "다량배달처 적재",
   mv_refresh: "조회용 표 갱신",
   consistency_check: "정합성 검증",
+  source_rebuild_db: "원천으로 DB 재구성",
   // 릴리스
   full_load: "전체 적재",
   daily_delta: "일일 변경분",

@@ -248,7 +248,7 @@ test.describe("운영 콘솔 테이블 /admin/ops (T-271 VirtualTable)", () => {
 
     // 서버 계약 body(confirmation/kind/reason) 그대로 전송.
     // 화면 읽기 프로그램용 알림에도 같은 문장이 있어 정확히 일치하는 것만 본다.
-    // 등록한 윈도우는 목록에 나타나므로 성공을 따로 알리지 않는다.
+    // 등록하면 목록을 다시 읽으므로 성공을 따로 알리지 않는다. 여기서는 입력이 비워지는 것만 본다.
     await expect(page.getByLabel("사유", { exact: true })).toHaveValue("");
     expect(postBody).not.toBeNull();
     expect(postBody).toMatchObject({

@@ -17,9 +17,19 @@ import { type VirtualColumn, VirtualTable } from "@/components/ui/VirtualTable";
 import { useIsAdmin } from "@/lib/admin-runtime";
 import { getErrorMessage, postJson, requestJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
+import {
+  type Feedback,
+  groupStateFeedback,
+  groupValidationFeedback,
+  showFeedback,
+  softDeleteFeedback
+} from "@/lib/source-action-feedback";
 import { toast } from "@/lib/toast";
 import {
   sourceFilesPaths,
+  type SourceGroupRelinkResponse,
+  type SourceGroupRestoreResponse,
+  type SourceGroupSoftDeleteResponse,
   type SourceMatchSet,
   type SourceMatchSetDetail,
   type SourceMatchSetItem,
@@ -37,6 +47,19 @@ const GROUP_ACTION_LABELS: Record<GroupAction, string> = {
   restore: "복원",
   "soft-delete": "soft-delete"
 };
+
+function groupActionFeedback(action: GroupAction, data: unknown): Feedback {
+  switch (action) {
+    case "soft-delete":
+      return softDeleteFeedback(data as SourceGroupSoftDeleteResponse);
+    case "restore":
+      return groupStateFeedback("복원", data as SourceGroupRestoreResponse);
+    case "relink":
+      return groupStateFeedback("재연결", data as SourceGroupRelinkResponse);
+    case "validate":
+      return groupValidationFeedback(data as Parameters<typeof groupValidationFeedback>[0]);
+  }
+}
 
 /**
  * There is no dedicated list-groups endpoint; registered source file groups are
@@ -115,10 +138,8 @@ export function ListTab() {
       }
     },
     onSuccess: (data, variables) => {
-      // 삭제 표시와 복원은 표의 상태가 바로 바뀐다. 나머지 둘은 표만 봐서는 끝났는지 알 수 없다.
-      if (variables.action === "validate" || variables.action === "relink") {
-        toast.success(`${GROUP_ACTION_LABELS[variables.action]} 요청 완료`);
-      }
+      // 표의 상태는 업로드 세션의 것이라 그룹을 바꿔도 그대로다. 네 동작 모두 결과를 알린다.
+      showFeedback(groupActionFeedback(variables.action, data));
       setLastResult(data);
       void queryClient.invalidateQueries({ queryKey: ["upload-sessions"] });
       void queryClient.invalidateQueries({ queryKey: ["source-match-sets"] });

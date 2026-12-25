@@ -36,6 +36,7 @@ import { useIsAdmin } from "@/lib/admin-runtime";
 import { getErrorMessage, postJson, requestJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { statusLabel } from "@/lib/status-labels";
+import { resolveFeedback, showFeedback } from "@/lib/source-action-feedback";
 import { toast } from "@/lib/toast";
 import {
   HARD_DELETE_CONFIRMATION,
@@ -43,6 +44,7 @@ import {
   reconcileIssueLabels,
   sourceFilesPaths,
   type ReconcileResolveAction,
+  type ReconcileResolveResponse,
   type SourceBulkHardDeleteRequest,
   type SourceBulkHardDeleteResponse,
   type SourceCapacityUsage,
@@ -66,7 +68,7 @@ const SIMPLE_RESOLVE_ACTIONS: ReconcileResolveAction[] = [
   "restore_soft_deleted"
 ];
 const RESOLVE_ACTION_LABELS: Record<ReconcileResolveAction, string> = {
-  mark_db_missing: "DB에 없음으로 표시",
+  mark_db_missing: "저장소에 없음으로 표시",
   soft_delete_db_row: "삭제 표시",
   restore_soft_deleted: "삭제 표시 취소",
   import_object: "객체 등록",
@@ -186,8 +188,10 @@ export function ReconcileTab() {
 
   const resolveItem = useMutation({
     mutationFn: ({ itemId, action }: { itemId: string; action: ReconcileResolveAction }) =>
-      postJson(sourceFilesPaths.reconcileItemResolve(itemId), { action }),
+      postJson<ReconcileResolveResponse>(sourceFilesPaths.reconcileItemResolve(itemId), { action }),
     onSuccess: (data) => {
+      const feedback = resolveFeedback(data);
+      if (feedback) showFeedback(feedback);
       dispatchView({ type: "set-last-result", result: data });
       void queryClient.invalidateQueries({ queryKey: ["reconcile-items"] });
     },

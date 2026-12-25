@@ -212,7 +212,7 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
 
     await expect(page.getByText("백업·복원 작업")).toBeVisible();
     // JobProgress 카드(폴링 fallback row 기준): kind + job id prefix + 단계/퍼센트.
-    await expect(page.getByText(/db_backup · job-runn/)).toBeVisible();
+    await expect(page.getByText(/DB 백업 · job-runn/)).toBeVisible();
     await expect(page.getByText(/dump · 42%/)).toBeVisible();
 
     // 취소는 확인 다이얼로그를 거친다.

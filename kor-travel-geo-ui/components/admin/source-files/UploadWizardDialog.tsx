@@ -22,6 +22,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ApiError, getErrorMessage, postJson } from "@/lib/api";
 import { formatBytes } from "@kor-travel/ui/ops";
 import { uploadSlotFile, type SlotUploadProgress } from "@/lib/multipart-upload";
+import { statusLabel } from "@/lib/status-labels";
 import { cn } from "@/lib/utils";
 import {
   isValidYyyymm,
@@ -687,7 +688,7 @@ function UploadRegisterStep({ controller }: { controller: UploadWizardController
       {registered ? (
         <div className="wizard-done">
           <p>
-            <CheckCircle2 size={16} /> 업로드가 등록됐습니다 — {registered.state}
+            <CheckCircle2 size={16} /> 업로드가 등록됐습니다 — {statusLabel(registered.state)}
           </p>
           <Button onClick={() => handleOpenChange(false)} type="button">
             닫기

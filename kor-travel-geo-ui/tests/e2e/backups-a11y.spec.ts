@@ -159,7 +159,7 @@ test.describe("백업/복원 접근성·회복성 /admin/backups (T-258)", () =>
     await page.getByRole("tab", { name: "작업" }).click();
 
     // SSE 실패(onerror→close) 후에도 폴링한 job 스냅샷으로 카드가 보인다.
-    await expect(page.getByText(/db_backup · job-runn/)).toBeVisible();
+    await expect(page.getByText(/DB 백업 · job-runn/)).toBeVisible();
     await expect(page.getByText(/dump · 42%/)).toBeVisible();
   });
 

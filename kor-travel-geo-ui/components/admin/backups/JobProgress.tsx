@@ -10,6 +10,7 @@ import {
   latestLogLine,
   progressPercent
 } from "@/lib/job-progress";
+import { kindLabel } from "@/lib/status-labels";
 import { type EventSourceFactory, useJobEvents } from "@/lib/use-job-events";
 
 /**
@@ -51,13 +52,13 @@ export function JobProgress({
     <div className="job-progress">
       <div className="progress-label">
         <strong>
-          {current.kind} · {current.job_id.slice(0, 8)}
+          {kindLabel(current.kind)} · {current.job_id.slice(0, 8)}
         </strong>
         <span>
           {stagePhase(current.current_stage)} · {pct}% · ETA {formatEta(eta)}
         </span>
       </div>
-      <Progress aria-label={`${current.kind} 진행률`} value={pct} />
+      <Progress aria-label={`${kindLabel(current.kind)} 진행률`} value={pct} />
       {log ? <small className="job-progress-log">{log}</small> : null}
     </div>
   );

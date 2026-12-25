@@ -51,8 +51,9 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
       responses: {
         "/validate": {
           source_file_group_id: "grp_warn",
-          state: "warning",
-          warnings: ["기준월 혼합: 202603/202604"]
+          state: "available",
+          validation_state: "warning",
+          reasons: ["기준월 혼합: 202603/202604"]
         }
       }
     });
@@ -67,7 +68,8 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
       .click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
-    await expect(result.locator("pre")).toContainText('"state": "warning"');
+    await expect(result.locator("pre")).toContainText('"validation_state": "warning"');
+    await expect(page.locator("body")).toContainText("재검증 결과: 주의");
     await expect(result.locator("pre")).toContainText("기준월 혼합: 202603/202604");
   });
 
@@ -84,8 +86,9 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
       responses: {
         "/validate": {
           source_file_group_id: "grp_fail",
-          state: "failed",
-          errors: ["필수 파일 누락: tl_locsum_entrc"]
+          state: "quarantined",
+          validation_state: "failed",
+          reasons: ["필수 파일 누락: tl_locsum_entrc"]
         }
       }
     });
@@ -99,7 +102,8 @@ test.describe("구조 검증 /admin/source-files (T-261)", () => {
       .click();
 
     const result = page.locator(".panel", { hasText: "최근 결과" });
-    await expect(result.locator("pre")).toContainText('"state": "failed"');
+    await expect(result.locator("pre")).toContainText('"validation_state": "failed"');
+    await expect(page.locator("body")).toContainText("재검증을 통과하지 못했습니다");
     await expect(result.locator("pre")).toContainText("필수 파일 누락: tl_locsum_entrc");
   });
 });
