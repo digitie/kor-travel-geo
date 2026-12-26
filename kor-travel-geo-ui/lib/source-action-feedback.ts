@@ -10,6 +10,7 @@ import { statusLabel } from "@/lib/status-labels";
 import { toast } from "@/lib/toast";
 
 type RunValidationResponse = components["schemas"]["ConsistencyRunValidationResponse"];
+type UnverifiedReason = components["schemas"]["UnverifiedSourceStorage"]["reason"];
 type GroupValidationResult = components["schemas"]["GroupValidationResult"];
 
 export type Feedback = { tone: "success" | "error" | "info"; title: string; description?: string };
@@ -33,20 +34,46 @@ export function validateFeedback(result: SourceMatchSetValidateResponse): Feedba
     : { tone: "error", title: "지금 상태에서는 구성을 검증할 수 없습니다" };
 }
 
+const UNVERIFIED_REASONS: Record<UnverifiedReason, string> = {
+  disabled: "RustFS 저장소가 꺼져 있습니다",
+  credentials_missing: "RustFS 저장소의 접속 키가 없습니다",
+  credentials_unreadable: "저장한 RustFS 비밀 키를 읽지 못했습니다",
+  invalid_config: "RustFS 저장소 설정이 잘못되었습니다",
+  unreachable: "RustFS 저장소가 답하지 않습니다"
+};
+const NAMED_GROUPS = 3;
+
+/** 세트의 원천 표에서 찾을 수 있게 그 표와 같은 카테고리와 줄인 ID로 적는다. */
+function recheckText(groups: NonNullable<RunValidationResponse["revalidation_groups"]>): string {
+  const names = groups
+    .slice(0, NAMED_GROUPS)
+    .map((group) => `${group.category}(${group.source_file_group_id.slice(0, 12)}…)`)
+    .join(", ");
+  const rest = groups.length - NAMED_GROUPS;
+  return `검증 기준이 바뀌어 재검증할 그룹: ${names}${rest > 0 ? ` 외 ${rest}개` : ""}`;
+}
+
 /** 원천 검사는 접수가 아니라 끝난 결과를 준다. 원천을 격리해도 200이다. */
 export function runValidationFeedback(result: RunValidationResponse): Feedback {
   const failed = result.failed_count ?? 0;
   const quarantined = result.quarantined_group_ids?.length ?? 0;
   const affected = result.affected_match_set_ids?.length ?? 0;
   // 검증기가 바뀌면 전에 통과한 그룹이 확인 중으로 돌아간다. 실패 수와 영향받은 세트에는 잡히지 않는다.
-  const recheck = (result.revalidated_case_codes?.length ?? 0) > 0
-    ? "검증 기준이 바뀐 원천 그룹을 목록에서 재검증해야 합니다"
-    : null;
+  const groups = result.revalidation_groups ?? [];
+  const recheck = groups.length > 0 ? recheckText(groups) : null;
+  const unverified = (result.unverified_storages ?? []).map(({ reason }) => UNVERIFIED_REASONS[reason]).join(" · ") || null;
   if (failed > 0 || quarantined > 0) {
     return {
       tone: "error",
       title: "원천 검사에서 문제를 찾았습니다",
-      description: [`격리한 원천 ${quarantined}개 · 다시 검증할 세트 ${affected}개`, recheck].filter(Boolean).join(" · ")
+      description: [`격리한 원천 ${quarantined}개 · 다시 검증할 세트 ${affected}개`, unverified, recheck].filter(Boolean).join(" · ")
+    };
+  }
+  if (unverified) {
+    return {
+      tone: "error",
+      title: "원천 파일을 확인하지 못했습니다",
+      description: [unverified, recheck].filter(Boolean).join(" · ")
     };
   }
   if (recheck) return { tone: "info", title: "원천 검사를 마쳤지만 할 일이 남았습니다", description: recheck };

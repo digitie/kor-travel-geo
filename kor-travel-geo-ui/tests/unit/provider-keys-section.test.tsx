@@ -124,7 +124,8 @@ describe("외부 주소 서비스 API 키", () => {
     renderAs("destructive_admin");
     fireEvent.change(await screen.findByLabelText("VWorld 주소 조회"), { target: { value: "example-value" } });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
-    expect(await screen.findByText(/요청 번호 req-1/)).toHaveTextContent("서버가 요청을 처리하지 못했습니다.");
+    expect(await screen.findByText("서버가 요청을 처리하지 못했습니다.", { exact: false })).toHaveTextContent("req-1");
+    expect(screen.getByRole("button", { name: "요청 번호 복사" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("database internal");
   });
 

@@ -1821,6 +1821,12 @@ async def run_source_match_set_validation(
             "failed": result.failed_count,
             "runnable": result.runnable_count,
             "revalidated": list(result.revalidated_case_codes),
+            "revalidation_groups": [
+                group.source_file_group_id for group in result.revalidation_groups
+            ],
+            "unverified_storages": [
+                item.model_dump() for item in result.unverified_storages
+            ],
         },
         resource_type="source_match_set",
         resource_id=source_match_set_id,

@@ -563,6 +563,26 @@ class ConsistencyCaseValidationResult(FrozenModel):
     metric: dict[str, Any] | None = None
 
 
+class RevalidationGroup(FrozenModel):
+    """검증 기준이 바뀌어 다시 검증해야 하는 원천 그룹."""
+
+    source_file_group_id: str
+    category: str
+
+
+class UnverifiedSourceStorage(FrozenModel):
+    """원천 파일을 확인하지 못한 저장소와 까닭."""
+
+    storage: Literal["rustfs"] = "rustfs"
+    reason: Literal[
+        "disabled",
+        "credentials_missing",
+        "credentials_unreadable",
+        "invalid_config",
+        "unreachable",
+    ]
+
+
 class ConsistencyRunValidationResponse(FrozenModel):
     """``run-validation`` result (doc ~1564-1578).
 
@@ -578,6 +598,14 @@ class ConsistencyRunValidationResponse(FrozenModel):
     dataset_snapshot_id: str | None = None
     cases: tuple[ConsistencyCaseValidationResult, ...] = ()
     revalidated_case_codes: tuple[str, ...] = ()
+    revalidation_groups: tuple[RevalidationGroup, ...] = Field(
+        default=(),
+        description="검증 기준이 바뀌어 이번에 되돌린 원천 그룹. 다시 검증해야 한다.",
+    )
+    unverified_storages: tuple[UnverifiedSourceStorage, ...] = Field(
+        default=(),
+        description="원천 파일을 확인하지 못한 저장소. 비어 있지 않으면 이상이 없다고 볼 수 없다.",
+    )
     quarantined_group_ids: tuple[str, ...] = ()
     affected_match_set_ids: tuple[str, ...] = ()
     skipped_count: int = Field(default=0, ge=0)

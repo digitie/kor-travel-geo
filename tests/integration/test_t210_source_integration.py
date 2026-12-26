@@ -37,7 +37,11 @@ import pytest
 from sqlalchemy import text
 
 from kortravelgeo.core.source_validation import GroupValidation, PartValidation
+from kortravelgeo.dto.admin import UnverifiedSourceStorage
 from kortravelgeo.dto.source import UploadSessionCreateRequest
+from kortravelgeo.infra.consistency_run_validation_service import (
+    ConsistencyRunValidationService,
+)
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.rustfs import (
     EffectiveRustfsConfig,
@@ -1352,6 +1356,45 @@ async def test_s13_revalidate_failed_marks_invalid_not_skipped(
             {"gid": group_id},
         )
     assert child_state == "quarantined"
+
+
+async def test_run_validation_names_groups_to_revalidate_and_unchecked_storage(
+    db: AsyncEngine, store: FakeS3Store
+) -> None:
+    """되돌린 그룹과 확인하지 못한 저장소를 응답에 담는다."""
+    _, group_id = await _register_single_file_group(db, store, category="locsum_full")
+    msid = await _build_validated_match_set(db, group_id=group_id)
+    service = ConsistencyRunValidationService(db)
+
+    async def lost(_group_id: str, _category: str) -> None:
+        raise httpx.ConnectError("refused")
+
+    same = await service.run_validation(
+        msid,
+        actor="tester",
+        cases=None,
+        integrity_verifier=lost,
+    )
+    assert [item.reason for item in same.unverified_storages] == ["unreachable"]
+    assert same.revalidation_groups == ()
+    assert same.quarantined_group_ids == ()
+    assert (await _group_state(db, group_id))[0] == "available"
+
+    # C12는 이 세트의 원천을 쓰지 않는다. 확인할 파일이 없으면 저장소를 탓하지 않는다.
+    # 되돌린 그룹은 고른 항목이 쓰지 않아도 알린다.
+    changed = await service.run_validation(
+        msid,
+        actor="tester",
+        cases=("C12",),
+        unverified=UnverifiedSourceStorage(reason="disabled"),
+        validator_version="next",
+    )
+    assert changed.unverified_storages == ()
+    assert changed.revalidated_case_codes == ()
+    assert [(g.source_file_group_id, g.category) for g in changed.revalidation_groups] == [
+        (group_id, "locsum_full")
+    ]
+    assert (await _group_state(db, group_id))[0] == "validating"
 
 
 # ===========================================================================

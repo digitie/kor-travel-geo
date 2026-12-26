@@ -32,7 +32,8 @@ describe("원천 동작의 결과 알림", () => {
     [{ failed_count: 1 }, "error"],
     [{ quarantined_group_ids: ["g"], affected_match_set_ids: ["a", "b"] }, "error"],
     [{ runnable_count: 3 }, "success"],
-    [{ runnable_count: 3, revalidated_case_codes: ["C11"] }, "info"]
+    [{ runnable_count: 3, revalidation_groups: [{ source_file_group_id: "g", category: "c" }] }, "info"],
+    [{ runnable_count: 3, unverified_storages: [{ storage: "rustfs", reason: "disabled" }] }, "error"]
   ])("원천 검사: %j는 %s", (over, tone) => {
     expect(run(over).tone).toBe(tone);
   });
@@ -41,6 +42,26 @@ describe("원천 동작의 결과 알림", () => {
     expect(run({ failed_count: 1, quarantined_group_ids: ["g"], affected_match_set_ids: ["a", "b"] }).description).toBe(
       "격리한 원천 1개 · 다시 검증할 세트 2개"
     );
+  });
+
+  it("원천 검사는 재검증할 그룹을 표와 같은 이름으로 셋까지 짚는다", () => {
+    const groups = ["a", "b", "c", "d", "e"].map((c) => ({ source_file_group_id: `${c}23456789012345`, category: `${c}_full` }));
+    expect(run({ revalidation_groups: groups.slice(0, 1) }).description).toBe(
+      "검증 기준이 바뀌어 재검증할 그룹: a_full(a23456789012…)"
+    );
+    expect(run({ revalidation_groups: groups }).description).toMatch(/c_full\(c23456789012…\) 외 2개$/);
+  });
+
+  it("원천 검사는 파일을 확인하지 못한 까닭을 다른 문제와 함께 알린다", () => {
+    const unverified_storages = [{ storage: "rustfs", reason: "unreachable" }];
+    expect(run({ unverified_storages })).toMatchObject({
+      title: "원천 파일을 확인하지 못했습니다",
+      description: "RustFS 저장소가 답하지 않습니다"
+    });
+    expect(run({ unverified_storages, quarantined_group_ids: ["g"] })).toMatchObject({
+      title: "원천 검사에서 문제를 찾았습니다",
+      description: expect.stringContaining("RustFS 저장소가 답하지 않습니다")
+    });
   });
 
   it.each([

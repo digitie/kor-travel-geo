@@ -3662,6 +3662,12 @@ export interface components {
              */
             revalidated_case_codes: string[];
             /**
+             * Revalidation Groups
+             * @description 검증 기준이 바뀌어 이번에 되돌린 원천 그룹. 다시 검증해야 한다.
+             * @default []
+             */
+            revalidation_groups: components["schemas"]["RevalidationGroup"][];
+            /**
              * Runnable Count
              * @default 0
              */
@@ -3673,6 +3679,12 @@ export interface components {
             skipped_count: number;
             /** Source Match Set Id */
             source_match_set_id: string;
+            /**
+             * Unverified Storages
+             * @description 원천 파일을 확인하지 못한 저장소. 비어 있지 않으면 이상이 없다고 볼 수 없다.
+             * @default []
+             */
+            unverified_storages: components["schemas"]["UnverifiedSourceStorage"][];
             /** Validator Version */
             validator_version: string;
         };
@@ -7646,6 +7658,16 @@ export interface components {
         };
         /** @enum {string} */
         ResultSource: "local" | "api_juso" | "api_vworld" | "cache";
+        /**
+         * RevalidationGroup
+         * @description 검증 기준이 바뀌어 다시 검증해야 하는 원천 그룹.
+         */
+        RevalidationGroup: {
+            /** Category */
+            category: string;
+            /** Source File Group Id */
+            source_file_group_id: string;
+        };
         /** ReverseExtension */
         ReverseExtension: {
             /** National Point Number */
@@ -9319,6 +9341,23 @@ export interface components {
             /** Total Bytes */
             total_bytes?: number | null;
         };
+        /**
+         * UnverifiedSourceStorage
+         * @description 원천 파일을 확인하지 못한 저장소와 까닭.
+         */
+        UnverifiedSourceStorage: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "disabled" | "credentials_missing" | "credentials_unreadable" | "invalid_config" | "unreachable";
+            /**
+             * Storage
+             * @default rustfs
+             * @constant
+             */
+            storage: "rustfs";
+        };
         /** UploadFileStatus */
         UploadFileStatus: {
             /**
@@ -9918,6 +9957,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+            /** @description 준비되지 않았다. DB에 연결하지 못하거나 연결 풀이 가득 찼다. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13889,6 +13937,16 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
         };
     };
     ops_read_collection_live_v1_ops_collections_live_get: {
@@ -13931,6 +13989,16 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13989,6 +14057,16 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
         };
     };
     ops_read_collection_v1_ops_collections__schedule__get: {
@@ -14039,6 +14117,16 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
         };
     };
     ops_read_collection_preview_v1_ops_collections__schedule__preview_get: {
@@ -14079,8 +14167,28 @@ export interface operations {
                     "application/problem+json": unknown;
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsProblem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14738,6 +14846,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+            /** @description 준비되지 않았다. DB에 연결하지 못하거나 연결 풀이 가득 찼다. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

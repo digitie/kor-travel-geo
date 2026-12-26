@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from fastapi import APIRouter, Request, Response
 from kortravelcommon import pool_status
@@ -24,6 +24,14 @@ from kortravelgeo.version import __version__, source_commit
 router = APIRouter(tags=["health"])
 #: 버전 접두가 없는 운영 경로. ``/v1/healthz``와 ``/v1/readyz``는 같은 답을 주는 별칭이다.
 root_router = APIRouter(tags=["health"])
+
+#: 준비되지 않아도 본문은 200과 같은 모양이다.
+_NOT_READY: Final[dict[int | str, dict[str, Any]]] = {
+    503: {
+        "model": ReadinessResponse,
+        "description": "준비되지 않았다. DB에 연결하지 못하거나 연결 풀이 가득 찼다.",
+    }
+}
 
 # Relations geocode/search read directly. When they are missing, unpopulated or empty (before
 # the first load, after a restore without MV data, mid refresh) requests return nothing or fall
@@ -54,11 +62,13 @@ async def version() -> VersionResponse:
     "/readyz",
     response_model=ReadinessResponse,
     response_model_exclude_none=True,
+    responses=_NOT_READY,
 )
 @router.get(
     "/readyz",
     response_model=ReadinessResponse,
     response_model_exclude_none=True,
+    responses=_NOT_READY,
 )
 async def readyz(request: Request, response: Response) -> ReadinessResponse:
     client = getattr(request.app.state, "client", None)

@@ -2627,6 +2627,15 @@
             "title": "Revalidated Case Codes",
             "type": "array"
           },
+          "revalidation_groups": {
+            "default": [],
+            "description": "검증 기준이 바뀌어 이번에 되돌린 원천 그룹. 다시 검증해야 한다.",
+            "items": {
+              "$ref": "#/components/schemas/RevalidationGroup"
+            },
+            "title": "Revalidation Groups",
+            "type": "array"
+          },
           "runnable_count": {
             "default": 0,
             "minimum": 0.0,
@@ -2642,6 +2651,15 @@
           "source_match_set_id": {
             "title": "Source Match Set Id",
             "type": "string"
+          },
+          "unverified_storages": {
+            "default": [],
+            "description": "원천 파일을 확인하지 못한 저장소. 비어 있지 않으면 이상이 없다고 볼 수 없다.",
+            "items": {
+              "$ref": "#/components/schemas/UnverifiedSourceStorage"
+            },
+            "title": "Unverified Storages",
+            "type": "array"
           },
           "validator_version": {
             "title": "Validator Version",
@@ -14946,6 +14964,26 @@
         ],
         "type": "string"
       },
+      "RevalidationGroup": {
+        "additionalProperties": false,
+        "description": "검증 기준이 바뀌어 다시 검증해야 하는 원천 그룹.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "source_file_group_id": {
+            "title": "Source File Group Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_file_group_id",
+          "category"
+        ],
+        "title": "RevalidationGroup",
+        "type": "object"
+      },
       "ReverseExtension": {
         "additionalProperties": false,
         "properties": {
@@ -18797,6 +18835,34 @@
         "title": "TableStatsSnapshot",
         "type": "object"
       },
+      "UnverifiedSourceStorage": {
+        "additionalProperties": false,
+        "description": "원천 파일을 확인하지 못한 저장소와 까닭.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "disabled",
+              "credentials_missing",
+              "credentials_unreadable",
+              "invalid_config",
+              "unreachable"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "storage": {
+            "const": "rustfs",
+            "default": "rustfs",
+            "title": "Storage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "UnverifiedSourceStorage",
+        "type": "object"
+      },
       "UploadFileStatus": {
         "additionalProperties": false,
         "properties": {
@@ -20353,6 +20419,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            },
+            "description": "준비되지 않았다. DB에 연결하지 못하거나 연결 풀이 가득 찼다."
           }
         },
         "security": [],
@@ -27977,6 +28053,17 @@
               "application/problem+json": {}
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -28035,6 +28122,17 @@
               "application/problem+json": {}
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -28093,6 +28191,17 @@
               "application/problem+json": {}
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -28151,6 +28260,17 @@
               "application/problem+json": {}
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -28199,6 +28319,17 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -28209,6 +28340,17 @@
               "application/problem+json": {}
             },
             "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsProblem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -29304,6 +29446,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            },
+            "description": "준비되지 않았다. DB에 연결하지 못하거나 연결 풀이 가득 찼다."
           }
         },
         "security": [],

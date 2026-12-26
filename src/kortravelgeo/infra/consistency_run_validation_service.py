@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -46,6 +47,8 @@ from kortravelgeo.dto.admin import (
     ConsistencyCaseValidationResult,
     ConsistencyRunValidationResponse,
     ConsistencyValidationInput,
+    RevalidationGroup,
+    UnverifiedSourceStorage,
 )
 from kortravelgeo.exceptions import NotFoundError
 from kortravelgeo.infra.consistency_registry_service import ConsistencyRegistryService
@@ -58,6 +61,7 @@ VALIDATOR_VERSION_CHANGE_TRIGGER = "validator_version_change"
 @dataclass(frozen=True, slots=True)
 class _RevertResult:
     case_codes: tuple[str, ...]
+    groups: tuple[RevalidationGroup, ...]
     affected_match_set_ids: tuple[str, ...]
 
 
@@ -74,6 +78,7 @@ class ConsistencyRunValidationService:
         actor: str | None,
         cases: tuple[str, ...] | None,
         integrity_verifier: Any | None = None,
+        unverified: UnverifiedSourceStorage | None = None,
         validator_version: str = VALIDATOR_VERSION,
     ) -> ConsistencyRunValidationResponse:
         """Decide + apply per-input states for the selected registry cases.
@@ -83,6 +88,11 @@ class ConsistencyRunValidationService:
         configured / tests), a present input is treated as integrity-ok so the
         decision still exercises absent→skipped and runnable paths; the api layer
         injects the real verifier for production.
+
+        ``unverified`` says why there is no verifier. It is reported in
+        ``unverified_storages`` only when an input was left unchecked. If the
+        storage stops answering midway, the remaining inputs are left unchecked and
+        reported as ``unreachable``.
         """
         registry = await ConsistencyRegistryService(self.engine).list_case_definitions()
         augment_cases = tuple(
@@ -99,6 +109,7 @@ class ConsistencyRunValidationService:
 
         results: list[ConsistencyCaseValidationResult] = []
         all_quarantine: set[str] = set()
+        unchecked = False
         for definition in augment_cases:
             input_facts: list[CaseInputFacts] = []
             for inp in definition.inputs:
@@ -106,10 +117,16 @@ class ConsistencyRunValidationService:
                 is_present = group_id is not None
                 integrity_ok = True
                 if is_present and integrity_verifier is not None:
-                    check: GroupArchiveCheck = await integrity_verifier(
-                        group_id, inp.category
-                    )
-                    integrity_ok = decide_integrity_gate((check,)).ok
+                    try:
+                        check: GroupArchiveCheck = await integrity_verifier(
+                            group_id, inp.category
+                        )
+                        integrity_ok = decide_integrity_gate((check,)).ok
+                    except httpx.TransportError:
+                        integrity_verifier = None
+                        unverified = UnverifiedSourceStorage(reason="unreachable")
+                if is_present and integrity_verifier is None:
+                    unchecked = True
                 input_facts.append(
                     CaseInputFacts(
                         category=inp.category,
@@ -143,6 +160,8 @@ class ConsistencyRunValidationService:
             dataset_snapshot_id=snapshot_id,
             cases=tuple(results),
             revalidated_case_codes=reverted.case_codes,
+            revalidation_groups=reverted.groups,
+            unverified_storages=(unverified,) if unchecked and unverified else (),
             quarantined_group_ids=tuple(sorted(all_quarantine)),
             affected_match_set_ids=affected,
             skipped_count=sum(1 for r in results if r.skipped),
@@ -271,7 +290,7 @@ UPDATE ops.source_file_groups
         # Gather the latest group validation per present group.
         group_ids = tuple(sorted(set(present.values())))
         if not group_ids:
-            return _RevertResult(case_codes=(), affected_match_set_ids=())
+            return _RevertResult(case_codes=(), groups=(), affected_match_set_ids=())
 
         reverted_codes: set[str] = set()
         affected: set[str] = set()
@@ -339,6 +358,11 @@ UPDATE ops.source_file_groups
 
         return _RevertResult(
             case_codes=tuple(sorted(reverted_codes)),
+            groups=tuple(
+                RevalidationGroup(source_file_group_id=gid, category=category)
+                for category, gid in sorted(present.items())
+                if gid in stale_group_ids
+            ),
             affected_match_set_ids=tuple(sorted(affected)),
         )
 

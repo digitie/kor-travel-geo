@@ -46,6 +46,10 @@ def test_operational_routes_and_their_aliases_answer_alike(
     ready, alias = client.get("/readyz"), client.get("/v1/readyz")
     assert ready.status_code == alias.status_code == 503
     assert ready.json() == alias.json()
+    # 명세도 503의 본문이 200과 같다고 적는다.
+    for path in ("/readyz", "/v1/readyz"):
+        answers = client.get("/v1/openapi.json").json()["paths"][path]["get"]["responses"]
+        assert answers["503"]["content"] == answers["200"]["content"]
 
 
 @pytest.mark.parametrize(
