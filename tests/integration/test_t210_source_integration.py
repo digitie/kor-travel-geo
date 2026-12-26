@@ -40,6 +40,7 @@ from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.source_validation import GroupValidation, PartValidation
 from kortravelgeo.dto.admin import UnverifiedSourceStorage
 from kortravelgeo.dto.source import UploadSessionCreateRequest
+from kortravelgeo.infra.consistency_registry_service import ConsistencyRegistryService
 from kortravelgeo.infra.consistency_run_validation_service import (
     ConsistencyRunValidationService,
 )
@@ -1375,6 +1376,7 @@ async def test_run_validation_names_groups_to_revalidate_and_unchecked_storage(
     """되돌린 그룹과 확인하지 못한 저장소를 응답에 담는다."""
     _, group_id = await _register_single_file_group(db, store, category="locsum_full")
     msid = await _build_validated_match_set(db, group_id=group_id)
+    await ConsistencyRegistryService(db).seed_registry()
     service = ConsistencyRunValidationService(db)
 
     async def lost(_group_id: str, _category: str) -> None:
@@ -1417,6 +1419,7 @@ async def test_run_validation_does_not_quarantine_a_group_waiting_for_revalidati
         db, store, category="locsum_full", sha256=hashlib.sha256(body).hexdigest(), body=body
     )
     msid = await _build_validated_match_set(db, group_id=group_id)
+    await ConsistencyRegistryService(db).seed_registry()
     service = ConsistencyRunValidationService(db)
     client = AsyncAddressClient.__new__(AsyncAddressClient)
     client._engine = lambda: db  # type: ignore[method-assign]

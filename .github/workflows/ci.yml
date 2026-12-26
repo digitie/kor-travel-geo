@@ -268,7 +268,10 @@ jobs:
             tests/integration/test_region_radius_swap.py \
             tests/integration/test_dead_client_statement_cancel.py \
             tests/integration/test_backup_size_reference.py \
-            tests/integration/test_provider_key_storage.py
+            tests/integration/test_provider_key_storage.py \
+            tests/integration/test_t210_source_integration.py \
+            --deselect tests/integration/test_t210_source_integration.py::test_s27_epost_fetch_skipped \
+            --deselect tests/integration/test_t210_source_integration.py::test_rebuild_and_restore_dag_scenarios_skipped
       - name: Require real coverage (no skips, enough tests)
         if: always()
         run: |
@@ -317,6 +320,7 @@ jobs:
               "test_dead_client_statement_cancel": 2,
               "test_backup_size_reference": 6,
               "test_provider_key_storage": 8,
+              "test_t210_source_integration": 25,
           }
           for module, floor in floors.items():
               assert ran[module] >= floor, f"{module}: {ran[module]} ran, expected >= {floor}"
