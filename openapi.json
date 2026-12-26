@@ -2629,7 +2629,7 @@
           },
           "revalidation_groups": {
             "default": [],
-            "description": "검증 기준이 바뀌어 이번에 되돌린 원천 그룹. 다시 검증해야 한다.",
+            "description": "검증 기준이 바뀌어 되돌린 원천 그룹. 다시 검증할 때까지 담긴다.",
             "items": {
               "$ref": "#/components/schemas/RevalidationGroup"
             },
@@ -18845,7 +18845,9 @@
               "credentials_missing",
               "credentials_unreadable",
               "invalid_config",
-              "unreachable"
+              "unreachable",
+              "bucket_missing",
+              "error_response"
             ],
             "title": "Reason",
             "type": "string"

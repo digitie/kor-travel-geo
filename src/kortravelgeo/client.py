@@ -2943,7 +2943,14 @@ SELECT source_file_id, part_kind, part_key, state, sha256, size_bytes, object_ke
         except InvalidInputError:
             return None, UnverifiedSourceStorage(reason="invalid_config")
 
+        bucket_seen = False
+
         async def verify(group_id: str, category: str) -> Any:
+            # 버킷이 없으면 모든 파일이 404라 멀쩡한 그룹을 격리하게 된다.
+            nonlocal bucket_seen
+            if not bucket_seen:
+                await rustfs.require_bucket()
+                bucket_seen = True
             return await self._group_archive_check(rustfs, group_id, category)
 
         return verify, None

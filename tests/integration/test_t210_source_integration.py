@@ -36,6 +36,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from kortravelgeo.client import AsyncAddressClient
 from kortravelgeo.core.source_validation import GroupValidation, PartValidation
 from kortravelgeo.dto.admin import UnverifiedSourceStorage
 from kortravelgeo.dto.source import UploadSessionCreateRequest
@@ -45,7 +46,9 @@ from kortravelgeo.infra.consistency_run_validation_service import (
 from kortravelgeo.infra.engine import make_async_engine
 from kortravelgeo.infra.rustfs import (
     EffectiveRustfsConfig,
+    RustfsBucketMissingError,
     RustfsClient,
+    RustfsResponseError,
 )
 from kortravelgeo.infra.source_group_service import (
     RegisterContext,
@@ -1358,8 +1361,16 @@ async def test_s13_revalidate_failed_marks_invalid_not_skipped(
     assert child_state == "quarantined"
 
 
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (httpx.ConnectError("refused"), "unreachable"),
+        (RustfsResponseError("RustFS HTTP 503"), "error_response"),
+        (RustfsBucketMissingError("no bucket"), "bucket_missing"),
+    ],
+)
 async def test_run_validation_names_groups_to_revalidate_and_unchecked_storage(
-    db: AsyncEngine, store: FakeS3Store
+    db: AsyncEngine, store: FakeS3Store, failure: Exception, reason: str
 ) -> None:
     """되돌린 그룹과 확인하지 못한 저장소를 응답에 담는다."""
     _, group_id = await _register_single_file_group(db, store, category="locsum_full")
@@ -1367,7 +1378,7 @@ async def test_run_validation_names_groups_to_revalidate_and_unchecked_storage(
     service = ConsistencyRunValidationService(db)
 
     async def lost(_group_id: str, _category: str) -> None:
-        raise httpx.ConnectError("refused")
+        raise failure
 
     same = await service.run_validation(
         msid,
@@ -1375,7 +1386,7 @@ async def test_run_validation_names_groups_to_revalidate_and_unchecked_storage(
         cases=None,
         integrity_verifier=lost,
     )
-    assert [item.reason for item in same.unverified_storages] == ["unreachable"]
+    assert [item.reason for item in same.unverified_storages] == [reason]
     assert same.revalidation_groups == ()
     assert same.quarantined_group_ids == ()
     assert (await _group_state(db, group_id))[0] == "available"
@@ -1395,6 +1406,37 @@ async def test_run_validation_names_groups_to_revalidate_and_unchecked_storage(
         (group_id, "locsum_full")
     ]
     assert (await _group_state(db, group_id))[0] == "validating"
+
+
+async def test_run_validation_does_not_quarantine_a_group_waiting_for_revalidation(
+    db: AsyncEngine, store: FakeS3Store, rustfs: FakeRustfsClient
+) -> None:
+    """되돌린 그룹은 파일이 맞으면 다시 검사해도 격리하지 않고, 파일이 없으면 격리한다."""
+    body = b"locsum-archive-bytes"
+    session_id, group_id = await _register_single_file_group(
+        db, store, category="locsum_full", sha256=hashlib.sha256(body).hexdigest(), body=body
+    )
+    msid = await _build_validated_match_set(db, group_id=group_id)
+    service = ConsistencyRunValidationService(db)
+    client = AsyncAddressClient.__new__(AsyncAddressClient)
+    client._engine = lambda: db  # type: ignore[method-assign]
+
+    async def verify(gid: str, category: str) -> object:
+        return await client._group_archive_check(rustfs, gid, category)
+
+    for _ in range(2):
+        result = await service.run_validation(
+            msid, actor="t", cases=None, integrity_verifier=verify, validator_version="next"
+        )
+        assert result.quarantined_group_ids == ()
+        assert [g.source_file_group_id for g in result.revalidation_groups] == [group_id]
+        assert (await _group_state(db, group_id))[0] == "validating"
+
+    store.drop(_object_key("ktg", session_id, "archive"))
+    broken = await service.run_validation(
+        msid, actor="t", cases=None, integrity_verifier=verify, validator_version="next"
+    )
+    assert broken.quarantined_group_ids == (group_id,)
 
 
 # ===========================================================================

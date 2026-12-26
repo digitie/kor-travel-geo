@@ -47,12 +47,13 @@ describe("원천 동작의 결과 알림", () => {
   it("원천 검사는 재검증할 그룹을 표와 같은 이름으로 셋까지 짚는다", () => {
     const groups = ["a", "b", "c", "d", "e"].map((c) => ({ source_file_group_id: `${c}23456789012345`, category: `${c}_full` }));
     expect(run({ revalidation_groups: groups.slice(0, 1) }).description).toBe(
-      "검증 기준이 바뀌어 재검증할 그룹: a_full(a23456789012…)"
+      "검증 기준이 바뀌어 목록에서 재검증할 그룹: a_full(a23456789012…)"
     );
     expect(run({ revalidation_groups: groups }).description).toMatch(/c_full\(c23456789012…\) 외 2개$/);
   });
 
   it("원천 검사는 파일을 확인하지 못한 까닭을 다른 문제와 함께 알린다", () => {
+    expect(run({ unverified_storages: [{ storage: "rustfs", reason: "later" }] }).tone).toBe("error");
     const unverified_storages = [{ storage: "rustfs", reason: "unreachable" }];
     expect(run({ unverified_storages })).toMatchObject({
       title: "원천 파일을 확인하지 못했습니다",

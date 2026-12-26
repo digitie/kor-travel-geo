@@ -3663,7 +3663,7 @@ export interface components {
             revalidated_case_codes: string[];
             /**
              * Revalidation Groups
-             * @description 검증 기준이 바뀌어 이번에 되돌린 원천 그룹. 다시 검증해야 한다.
+             * @description 검증 기준이 바뀌어 되돌린 원천 그룹. 다시 검증할 때까지 담긴다.
              * @default []
              */
             revalidation_groups: components["schemas"]["RevalidationGroup"][];
@@ -9350,7 +9350,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "disabled" | "credentials_missing" | "credentials_unreadable" | "invalid_config" | "unreachable";
+            reason: "disabled" | "credentials_missing" | "credentials_unreadable" | "invalid_config" | "unreachable" | "bucket_missing" | "error_response";
             /**
              * Storage
              * @default rustfs

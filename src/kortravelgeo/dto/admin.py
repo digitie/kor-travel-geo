@@ -580,6 +580,8 @@ class UnverifiedSourceStorage(FrozenModel):
         "credentials_unreadable",
         "invalid_config",
         "unreachable",
+        "bucket_missing",
+        "error_response",
     ]
 
 
@@ -600,7 +602,7 @@ class ConsistencyRunValidationResponse(FrozenModel):
     revalidated_case_codes: tuple[str, ...] = ()
     revalidation_groups: tuple[RevalidationGroup, ...] = Field(
         default=(),
-        description="검증 기준이 바뀌어 이번에 되돌린 원천 그룹. 다시 검증해야 한다.",
+        description="검증 기준이 바뀌어 되돌린 원천 그룹. 다시 검증할 때까지 담긴다.",
     )
     unverified_storages: tuple[UnverifiedSourceStorage, ...] = Field(
         default=(),

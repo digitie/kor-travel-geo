@@ -27,7 +27,7 @@ metrics, so the ``infra ↛ loaders`` rule holds.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -52,6 +52,7 @@ from kortravelgeo.dto.admin import (
 )
 from kortravelgeo.exceptions import NotFoundError
 from kortravelgeo.infra.consistency_registry_service import ConsistencyRegistryService
+from kortravelgeo.infra.rustfs import RustfsBucketMissingError, RustfsResponseError
 from kortravelgeo.infra.source_group_service import recompute_group_aggregates
 
 RUN_VALIDATION_INTEGRITY_TRIGGER = "run_validation_integrity_gate"
@@ -91,8 +92,8 @@ class ConsistencyRunValidationService:
 
         ``unverified`` says why there is no verifier. It is reported in
         ``unverified_storages`` only when an input was left unchecked. If the
-        storage stops answering midway, the remaining inputs are left unchecked and
-        reported as ``unreachable``.
+        storage stops answering or answers with an error midway, the remaining inputs
+        are left unchecked and the reason is reported the same way.
         """
         registry = await ConsistencyRegistryService(self.engine).list_case_definitions()
         augment_cases = tuple(
@@ -121,10 +122,13 @@ class ConsistencyRunValidationService:
                         check: GroupArchiveCheck = await integrity_verifier(
                             group_id, inp.category
                         )
+                        # 되돌린 그룹은 재검증을 기다릴 뿐이다. 파일이 맞으면 격리하지 않는다.
+                        if check.group_state == "validating":
+                            check = replace(check, group_state="available")
                         integrity_ok = decide_integrity_gate((check,)).ok
-                    except httpx.TransportError:
+                    except (httpx.TransportError, RustfsResponseError) as exc:
                         integrity_verifier = None
-                        unverified = UnverifiedSourceStorage(reason="unreachable")
+                        unverified = _unverified_from(exc)
                 if is_present and integrity_verifier is None:
                     unchecked = True
                 input_facts.append(
@@ -365,6 +369,14 @@ UPDATE ops.source_file_groups
             ),
             affected_match_set_ids=tuple(sorted(affected)),
         )
+
+
+def _unverified_from(exc: Exception) -> UnverifiedSourceStorage:
+    if isinstance(exc, RustfsBucketMissingError):
+        return UnverifiedSourceStorage(reason="bucket_missing")
+    if isinstance(exc, RustfsResponseError):
+        return UnverifiedSourceStorage(reason="error_response")
+    return UnverifiedSourceStorage(reason="unreachable")
 
 
 def _to_result_dto(decision: CaseRunDecision) -> ConsistencyCaseValidationResult:

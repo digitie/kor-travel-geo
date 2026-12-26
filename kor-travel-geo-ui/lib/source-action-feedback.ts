@@ -13,10 +13,10 @@ type RunValidationResponse = components["schemas"]["ConsistencyRunValidationResp
 type UnverifiedReason = components["schemas"]["UnverifiedSourceStorage"]["reason"];
 type GroupValidationResult = components["schemas"]["GroupValidationResult"];
 
-export type Feedback = { tone: "success" | "error" | "info"; title: string; description?: string };
+export type Feedback = { tone: "success" | "error" | "info"; title: string; description?: string; duration?: number };
 
-export function showFeedback({ tone, title, description }: Feedback): void {
-  toast[tone](title, description);
+export function showFeedback({ tone, title, description, duration }: Feedback): void {
+  toast[tone](title, description, duration);
 }
 
 /** 서버는 구성 검증을 통과하지 못해도 200으로 답한다. 통과하면 세트의 상태가 바로 바뀌어 따로 알리지 않는다. */
@@ -39,7 +39,9 @@ const UNVERIFIED_REASONS: Record<UnverifiedReason, string> = {
   credentials_missing: "RustFS 저장소의 접속 키가 없습니다",
   credentials_unreadable: "저장한 RustFS 비밀 키를 읽지 못했습니다",
   invalid_config: "RustFS 저장소 설정이 잘못되었습니다",
-  unreachable: "RustFS 저장소가 답하지 않습니다"
+  unreachable: "RustFS 저장소가 답하지 않습니다",
+  bucket_missing: "RustFS 저장소에 설정한 버킷이 없습니다",
+  error_response: "RustFS 저장소가 오류로 답했습니다"
 };
 const NAMED_GROUPS = 3;
 
@@ -50,7 +52,7 @@ function recheckText(groups: NonNullable<RunValidationResponse["revalidation_gro
     .map((group) => `${group.category}(${group.source_file_group_id.slice(0, 12)}…)`)
     .join(", ");
   const rest = groups.length - NAMED_GROUPS;
-  return `검증 기준이 바뀌어 재검증할 그룹: ${names}${rest > 0 ? ` 외 ${rest}개` : ""}`;
+  return `검증 기준이 바뀌어 목록에서 재검증할 그룹: ${names}${rest > 0 ? ` 외 ${rest}개` : ""}`;
 }
 
 /** 원천 검사는 접수가 아니라 끝난 결과를 준다. 원천을 격리해도 200이다. */
@@ -61,7 +63,7 @@ export function runValidationFeedback(result: RunValidationResponse): Feedback {
   // 검증기가 바뀌면 전에 통과한 그룹이 확인 중으로 돌아간다. 실패 수와 영향받은 세트에는 잡히지 않는다.
   const groups = result.revalidation_groups ?? [];
   const recheck = groups.length > 0 ? recheckText(groups) : null;
-  const unverified = (result.unverified_storages ?? []).map(({ reason }) => UNVERIFIED_REASONS[reason]).join(" · ") || null;
+  const unverified = (result.unverified_storages ?? []).map(({ reason }) => UNVERIFIED_REASONS[reason] ?? "RustFS 저장소를 확인하지 못했습니다").join(" · ") || null;
   if (failed > 0 || quarantined > 0) {
     return {
       tone: "error",
@@ -76,7 +78,10 @@ export function runValidationFeedback(result: RunValidationResponse): Feedback {
       description: [unverified, recheck].filter(Boolean).join(" · ")
     };
   }
-  if (recheck) return { tone: "info", title: "원천 검사를 마쳤지만 할 일이 남았습니다", description: recheck };
+  if (recheck) {
+    // 그룹 이름을 읽고 찾아갈 수 있게 오류만큼 오래 둔다.
+    return { tone: "info", title: "원천 검사를 마쳤지만 할 일이 남았습니다", description: recheck, duration: 8000 };
+  }
   return {
     tone: "success",
     title: "원천 검사를 마쳤습니다",
