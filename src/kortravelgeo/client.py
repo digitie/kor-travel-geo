@@ -100,6 +100,7 @@ from .dto.admin import (
     ServingRelease,
     TableStat,
     TableStatsSnapshot,
+    UnverifiedSourceStorage,
 )
 from .dto.file_inventory import (
     FileInventoryItem,
@@ -158,7 +159,12 @@ from .dto.v2 import (
     V2FallbackMode,
 )
 from .dto.zipcode import ZipcodeResponse
-from .exceptions import GeometryTimeoutError, InvalidAddressError, NotFoundError
+from .exceptions import (
+    GeometryTimeoutError,
+    InvalidAddressError,
+    InvalidInputError,
+    NotFoundError,
+)
 from .infra.admin_repo import AdminRepository
 from .infra.cache import GeoCacheRepository, make_cache_key
 from .infra.credentials import credential_cipher
@@ -1587,7 +1593,6 @@ class AsyncAddressClient:
         from pathlib import Path
 
         from .core.source_validation import VALIDATOR_VERSION, validate_group_manifest
-        from .exceptions import InvalidInputError
         from .infra.rustfs import RustfsClient, require_enabled_rustfs
         from .infra.source_janitor import _staging_object_key
         from .infra.source_member_scan import scan_group_manifest
@@ -1781,7 +1786,6 @@ class AsyncAddressClient:
         internal ``checksums.sha256`` and ``manifest.json``. Corruption is returned as
         ``ok=False`` (not raised).
         """
-        from .exceptions import InvalidInputError
         from .infra.backup import BACKUP_ARTIFACT_TYPE, verify_backup_artifact
 
         artifact = await self.get_artifact(artifact_id)
@@ -1792,7 +1796,6 @@ class AsyncAddressClient:
 
     async def copy_backup(self, artifact_id: str, *, target_dir: str) -> BackupCopyResult:
         """Copy a stored backup to another allowlisted dir with sha256 re-check (T-236)."""
-        from .exceptions import InvalidInputError
         from .infra.backup import BACKUP_ARTIFACT_TYPE, copy_backup_artifact
 
         artifact = await self.get_artifact(artifact_id)
@@ -2100,7 +2103,6 @@ class AsyncAddressClient:
         the batch root for the mv_refresh stage); it never bypasses the integrity
         gate run here (doc ~1559, ADR-049 #13).
         """
-        from .exceptions import InvalidInputError
         from .infra.rustfs import RustfsClient, require_enabled_rustfs
         from .infra.source_rebuild_service import SourceRebuildService
 
@@ -2353,7 +2355,6 @@ SELECT source_file_id, part_kind, part_key, state, sha256, size_bytes, object_ke
         at ``state='restored_from_backup'`` in one transaction (T-208, doc steps
         1-6). Rebuild stays disabled until relink completes.
         """
-        from .exceptions import InvalidInputError
         from .infra.backup import BACKUP_ARTIFACT_TYPE
         from .infra.source_restore_service import (
             create_restored_from_backup,
@@ -2906,34 +2907,53 @@ SELECT source_file_id, part_kind, part_key, state, sha256, size_bytes, object_ke
         )
 
         service = ConsistencyRunValidationService(self._engine())
-        verifier = await self._build_run_validation_verifier()
+        verifier, unverified = self._build_run_validation_verifier()
         return await service.run_validation(
             source_match_set_id,
             actor=actor,
             cases=cases,
             integrity_verifier=verifier,
+            unverified=unverified,
         )
 
-    async def _build_run_validation_verifier(self) -> Any | None:
-        """An ``(group_id, category) -> GroupArchiveCheck`` RustFS verifier or None.
+    def _build_run_validation_verifier(
+        self,
+    ) -> tuple[Any | None, UnverifiedSourceStorage | None]:
+        """An ``(group_id, category) -> GroupArchiveCheck`` RustFS verifier, or why not.
 
         Reuses the same per-group RustFS re-verification the rebuild integrity
-        gate uses. Returns ``None`` when RustFS is not enabled, in which case
-        present inputs are treated as integrity-ok (the absent→skipped and
-        runnable decision paths still run).
+        gate uses. Without a usable RustFS config, present inputs are treated as
+        integrity-ok (the absent→skipped and runnable decision paths still run)
+        and the response names the unchecked storage.
         """
-        try:
-            from .infra.rustfs import RustfsClient, require_enabled_rustfs
+        from .infra.rustfs import RustfsClient, load_rustfs_config
 
-            config = require_enabled_rustfs(self.settings)
-        except Exception:
-            return None
-        rustfs = RustfsClient(config)
+        try:
+            config = load_rustfs_config(self.settings)
+        except (InvalidInputError, OSError, ValueError):
+            return None, UnverifiedSourceStorage(reason="invalid_config")
+        if not config.enabled:
+            return None, UnverifiedSourceStorage(reason="disabled")
+        if config.secret_key_error is not None:
+            return None, UnverifiedSourceStorage(reason="credentials_unreadable")
+        if not config.credentials_configured:
+            return None, UnverifiedSourceStorage(reason="credentials_missing")
+        try:
+            rustfs = RustfsClient(config)
+        except InvalidInputError:
+            return None, UnverifiedSourceStorage(reason="invalid_config")
+
+        bucket_seen = False
 
         async def verify(group_id: str, category: str) -> Any:
+            # 버킷이 없으면 모든 파일이 404라 멀쩡한 그룹을 격리하게 된다.
+            nonlocal bucket_seen
+            if not bucket_seen:
+                await rustfs.require_bucket()
+                bucket_seen = True
             return await self._group_archive_check(rustfs, group_id, category)
 
-        return verify
+        return verify, None
 
     async def _group_archive_check(
         self, rustfs: Any, group_id: str, category: str

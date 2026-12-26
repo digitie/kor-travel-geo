@@ -1577,6 +1577,8 @@ POST /v1/admin/source-match-sets/{source_match_set_id}/run-validation
 - active release 또는 사용자가 고른 snapshot/match set 기준으로 실행한다.
 - optional 자료가 없으면 `skipped=true`를 report에 남긴다.
 - optional 자료가 있으면 materialize 직후와 validator 실행 직전 archive SHA-256/size를 registry와 대조한다. 불일치/누락은 `skipped`가 아니라 `failed`이며, `validation_inputs.<category>.state='failed'`, `failure_reason='source_integrity_mismatch'`를 남긴다. 새 DB 적재나 snapshot/release 생성은 하지 않고, 해당 group은 `quarantined`로 전환한다. 참조 match set 전파는 공통 규칙을 따른다(active는 `integrity_alert=true`, 비-active `validated`는 `invalid`, `draft`/`restored_from_backup` pre-hash는 유지).
+- 저장소가 꺼져 있거나, 버킷이 없거나, 답하지 않거나 오류로 답해 원천 파일을 확인하지 못하면 `unverified_storages`에 저장소와 까닭을 담는다. 이때 이상이 없다고 알리지 않는다.
+- 검증 기준이 바뀌어 되돌린 그룹은 `revalidation_groups`에 ID와 카테고리를 담는다.
 - 새 케이스가 생기면 C11부터 번호를 붙이고 UI 탭에 표시한다.
 - validation 결과는 `load_consistency_reports.source_set` 또는 별도 `validation_inputs`에 어떤 optional 자료가 있었고 무엇이 생략됐는지 기록한다.
 

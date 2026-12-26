@@ -51,6 +51,14 @@ RustfsSender = Callable[
 ]
 
 
+class RustfsResponseError(InvalidInputError):
+    """RustFS가 기대하지 않은 상태 코드로 답했다."""
+
+
+class RustfsBucketMissingError(RustfsResponseError):
+    """설정한 버킷이 없다. 객체의 404와 구분한다."""
+
+
 @dataclass(frozen=True)
 class EffectiveRustfsConfig:
     enabled: bool
@@ -157,6 +165,14 @@ class RustfsClient:
         )
         if put.status_code == 409 and "BucketAlready" not in put.text:
             raise InvalidInputError(_rustfs_error_message(put))
+
+    async def require_bucket(self) -> None:
+        """버킷이 있는지만 본다. :meth:`ensure_bucket`과 달리 만들지 않는다."""
+        head = await self._request(
+            "HEAD", bucket=self._config.bucket, expected_status=(200, 404)
+        )
+        if head.status_code == 404:
+            raise RustfsBucketMissingError("RustFS 버킷이 없습니다")
 
     async def check(self) -> RustfsConnectionCheck:
         try:
@@ -445,7 +461,7 @@ class RustfsClient:
         ):
             if response.status_code != 200:
                 text = await response.aread()
-                raise InvalidInputError(
+                raise RustfsResponseError(
                     _rustfs_error_message_from_text(
                         response.status_code, text.decode("utf-8", "replace")
                     )
@@ -481,7 +497,7 @@ class RustfsClient:
         )
         response = await self._sender(method, url, signed_headers, content)
         if response.status_code not in expected_status:
-            raise InvalidInputError(_rustfs_error_message(response))
+            raise RustfsResponseError(_rustfs_error_message(response))
         return response
 
     def _signed_request(

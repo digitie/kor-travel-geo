@@ -38,13 +38,13 @@ export const useToastStore = create<ToastStore>((set) => ({
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }))
 }));
 
-function push(tone: ToastTone, title: string, description?: string) {
-  useToastStore.getState().push({ tone, title, description });
+function push(tone: ToastTone, title: string, description?: string, duration?: number) {
+  useToastStore.getState().push({ tone, title, description, duration });
 }
 
 /** Imperative toast API for mutation feedback (rendered by components/ui/toaster.tsx). */
 export const toast = {
-  success: (title: string, description?: string) => push("success", title, description),
-  error: (title: string, description?: string) => push("error", title, description),
-  info: (title: string, description?: string) => push("info", title, description)
+  success: (title: string, description?: string, duration?: number) => push("success", title, description, duration),
+  error: (title: string, description?: string, duration?: number) => push("error", title, description, duration),
+  info: (title: string, description?: string, duration?: number) => push("info", title, description, duration)
 };
