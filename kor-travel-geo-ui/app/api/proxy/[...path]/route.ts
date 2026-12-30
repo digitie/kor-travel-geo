@@ -48,14 +48,17 @@ async function authorize(request: Request) {
   const admin = await requestAdmin(request);
   if (admin.status !== "valid") return adminDenied(admin.status);
   const pathname = internalPathname(request);
-  return {
-    headers: proxyIdentityHeaders(
-      request.headers,
-      process.env,
-      { actor: admin.actor, roles: admin.roles },
-      { forwardOrigin: shouldForwardOrigin(request.method, pathname) }
-    )
-  };
+  const headers = proxyIdentityHeaders(
+    request.headers,
+    process.env,
+    { actor: admin.actor, roles: admin.roles },
+    { forwardOrigin: shouldForwardOrigin(request.method, pathname) }
+  );
+  // requestAdmin이 세션을 검증하고 계정 저장소에서 읽은 이름이다. 관리 화면에도 같은 이름을 쓴다.
+  if (request.method === "POST" && pathname === "/v1/ops/actions") {
+    headers["X-KTG-Actor-Name"] = admin.actor;
+  }
+  return { headers };
 }
 
 const handle = createBffHandler({

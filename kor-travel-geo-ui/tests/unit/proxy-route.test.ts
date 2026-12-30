@@ -417,14 +417,34 @@ describe("BFF proxy route handler", () => {
       }
     );
 
+    it("동작 접수는 관리 화면에 표시하는 계정 이름만 전달한다", async () => {
+      const path = "v1/ops/actions";
+      const ctx = { params: Promise.resolve({ path: path.split("/") }) };
+      const headers = new Headers({
+        host: "ui.test", origin: "http://ui.test", "x-ktg-actor": "forged", "x-ktg-actor-name": "forged"
+      });
+      vi.mocked(requestAdmin).mockResolvedValueOnce({ status: "invalid" });
+      expect((await POST(requestFor("POST", path, headers), ctx)).status).toBe(401);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      vi.mocked(requestAdmin).mockResolvedValueOnce({ status: "valid", actor: "second", roles: ["operator"] });
+      fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+      expect((await POST(requestFor("POST", path, headers), ctx)).status).toBe(200);
+      const sent = fetchMock.mock.calls[0][1].headers as Headers;
+      expect(sent.get("x-ktg-actor")).toBe("second");
+      expect(sent.get("x-ktg-actor-name")).toBe("second");
+    });
+
     it("로그인한 계정의 이름과 권한을 싣고 브라우저가 보낸 값은 버린다", async () => {
       vi.mocked(requestAdmin).mockResolvedValueOnce({ status: "valid", actor: "second", roles: ["operator"] });
       fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
       const request = makeRequest(new AbortController().signal);
       request.headers.set("x-ktg-roles", "admin");
       request.headers.set("x-ktg-actor", "someone-else");
+      request.headers.set("x-ktg-actor-name", "someone-else");
       await GET(request, context);
       const headers = fetchMock.mock.calls.at(-1)![1].headers as Headers;
+      expect(headers.has("x-ktg-actor-name")).toBe(false);
       expect([headers.get("x-ktg-actor"), headers.get("x-ktg-roles")]).toEqual(["second", "operator"]);
     });
 

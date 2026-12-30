@@ -550,7 +550,9 @@ class GeoActionAccess(ActionAccess):
         return can_read_audit(self.scopes)
 
 
-def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
+def ops_access(
+    actor: str, roles: frozenset[str], *, actor_name: str | None = None
+) -> GeoActionAccess:
     """인증된 현재 역할로 조회 범위와 동작을 함께 정한다."""
     actions: set[str] = set()
     if roles & {ROLE_SOURCE_FILE_MANAGER, ROLE_REBUILD_OPERATOR, ROLE_DESTRUCTIVE_ADMIN}:
@@ -559,6 +561,7 @@ def ops_access(actor: str, roles: frozenset[str]) -> GeoActionAccess:
         actions.update(_DAGSTER)
     return GeoActionAccess(
         actor=actor,
+        actor_name=actor_name,
         scopes=ops_scopes(roles),
         actions=frozenset(actions),
         # 다른 계정의 동작 기록은 관리자만 본다(ADR-076).

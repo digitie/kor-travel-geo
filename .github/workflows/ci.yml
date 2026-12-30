@@ -20,7 +20,7 @@ jobs:
   # 의존성 버전, 문서, 작업 기록, 할 일, migration, 경보 규칙(promtool 시험 포함). 설정은 kor-travel-common.policy.toml이고
   # push 전에는 `python <common checkout>/tools/policy.py`로 같은 검사를 돌린다.
   policy:
-    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@27b878aba72911037e67d093e4f17a7f1b2ff7be
+    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@7835473e45c9df50eedd7a1fabc6caa1a7c7735d
 
   backend:
     runs-on: ubuntu-latest
@@ -31,10 +31,11 @@ jobs:
         with:
           python-version: "3.14"
           # pip cache keeps the GDAL binding wheel built from sdist (~30s per job) and downloads.
-          cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            docker/constraints-shared-python.txt
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: pip_archive
+        with:
+          path: ~/.cache/pip
+          key: ci-pip-py314-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pyproject.toml', 'docker/constraints-shared-python.txt') }}
       - name: Install GDAL system libraries
         timeout-minutes: 12
         env:
@@ -62,6 +63,11 @@ jobs:
           TMP: /tmp
           TEMP: /tmp
         run: pytest -q
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pip_archive.outputs.cache-hit != 'true' && steps.pip_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip_archive.outputs.cache-primary-key }}
 
   # Opt-in PostGIS integration suites (T-325 review M6): the data_token fingerprint/cache/lock
   # tests, the activation lineage race, the dataset-version projection and the live hot-swap
@@ -88,10 +94,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            docker/constraints-shared-python.txt
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: pip_archive
+        with:
+          path: ~/.cache/pip
+          key: ci-pip-py314-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pyproject.toml', 'docker/constraints-shared-python.txt') }}
       - name: Throwaway CI database tuning (durability is not needed here)
         run: >-
           docker exec ${{ job.services.postgres.id }} psql -U postgres
@@ -327,6 +334,11 @@ jobs:
           assert skipped == 0, f"{skipped} integration tests skipped"
           assert bad == 0
           PY
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pip_archive.outputs.cache-hit != 'true' && steps.pip_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip_archive.outputs.cache-primary-key }}
 
   # The Dagster image installs the main lib together with kor-travel-geo-dagster in one resolve
   # (SQLAlchemy 2.1 since T-322 lifted the Dagster package's <2.1 pin). This job tests that
@@ -349,11 +361,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            kor-travel-geo-dagster/pyproject.toml
-            kor-travel-geo-dagster/docker/constraints-dagster.txt
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: pip_archive
+        with:
+          path: ~/.cache/pip
+          key: ci-pip-py314-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pyproject.toml', 'kor-travel-geo-dagster/pyproject.toml', 'kor-travel-geo-dagster/docker/constraints-dagster.txt') }}
       - name: Throwaway CI database tuning (durability is not needed here)
         run: >-
           docker exec ${{ job.services.postgres.id }} psql -U postgres
@@ -418,6 +430,11 @@ jobs:
           assert any(e.dagster_event and e.dagster_event.event_type == DagsterEventType.RUN_SUCCESS for e in events)
           print("storage smoke ok:", result.run_id, len(events), "events")
           PY
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pip_archive.outputs.cache-hit != 'true' && steps.pip_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip_archive.outputs.cache-primary-key }}
 
   frontend:
     runs-on: ubuntu-24.04
@@ -429,8 +446,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.1"
-          cache: npm
-          cache-dependency-path: kor-travel-geo-ui/package-lock.json
+          package-manager-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: npm_archive
+        with:
+          path: ~/.npm
+          key: ci-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kor-travel-geo-ui/package-lock.json') }}
       - name: Install frontend
         run: |
           npm install --global npm@12.2.3
@@ -456,6 +477,11 @@ jobs:
         run: |
           node_modules/.bin/playwright install --with-deps chromium firefox
           bash ../scripts/ci_admin_shell.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.npm_archive.outputs.cache-hit != 'true' && steps.npm_archive.outputs.cache-primary-key != ''
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm_archive.outputs.cache-primary-key }}
 
   # 배포하는 Dockerfile로 관리 화면 이미지를 만들어 띄운다(T-341).
   admin-image:
@@ -475,6 +501,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: digitie/kor-travel-common/.github/actions/gate@27b878aba72911037e67d093e4f17a7f1b2ff7be
+      - uses: digitie/kor-travel-common/.github/actions/gate@7835473e45c9df50eedd7a1fabc6caa1a7c7735d
         with:
           needs: ${{ toJSON(needs) }}

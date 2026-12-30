@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from kortravelcommon.external_keys.runtime import ApiKeyRejected, PublicApiKeys
 from kortravelcommon.ops.request_log import route_template
 from kortravelcommon.web.callers import note_caller
+from pydantic import Field
 
 from kortravelgeo.api.security import presents_admin_identity, resolve_request_context
 from kortravelgeo.exceptions import (
@@ -24,6 +25,8 @@ from kortravelgeo.settings import Settings, get_settings
 
 PUBLIC_API_KEY_HEADER = "X-KTG-API-Key"
 PUBLIC_API_KEY_QUERY_PARAM = "key"
+
+_KeyContract = Annotated[str, Field(json_schema_extra={"minLength": 1, "maxLength": 128})]
 
 _REJECTIONS: dict[str, tuple[type[KorTravelGeoError], str]] = {
     "unavailable": (
@@ -44,25 +47,22 @@ _REJECTIONS: dict[str, tuple[type[KorTravelGeoError], str]] = {
 async def require_public_api_key(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
-    _query_key_contract: str | None = Query(
+    _query_key_contract: _KeyContract | None = Query(
         default=None,
         alias=PUBLIC_API_KEY_QUERY_PARAM,
-        min_length=1,
-        max_length=128,
         description=(
             "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다."
         ),
     ),
-    _header_key_contract: str | None = Header(
+    _header_key_contract: _KeyContract | None = Header(
         default=None,
         alias=PUBLIC_API_KEY_HEADER,
-        min_length=1,
-        max_length=128,
         description="서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
     ),
 ) -> None:
     """Require a valid public API key for public REST endpoints."""
 
+    # 길이 규칙은 OpenAPI에 표시하되, 원문을 예외에 담는 자동 검증 대신 아래에서 검사한다.
     api_key, source = _resolve_public_api_key(
         request.query_params.getlist(PUBLIC_API_KEY_QUERY_PARAM),
         request.headers.getlist(PUBLIC_API_KEY_HEADER),
@@ -120,20 +120,20 @@ def _validate_public_api_key_shape(
 ) -> None:
     if key is None:
         raise _public_api_key_validation_error(
-            "missing", "Field required", None, source=source
+            "missing", "Field required", source=source
         )
     if len(key) < 1:
         raise _public_api_key_validation_error(
             "string_too_short",
             "String should have at least 1 character",
-            key,
+            context={"min_length": 1},
             source=source,
         )
     if len(key) > 128:
         raise _public_api_key_validation_error(
             "string_too_long",
             "String should have at most 128 characters",
-            key,
+            context={"max_length": 128},
             source=source,
         )
 
@@ -141,9 +141,9 @@ def _validate_public_api_key_shape(
 def _public_api_key_validation_error(
     error_type: str,
     message: str,
-    value: str | None,
     *,
     source: Literal["query", "header"],
+    context: dict[str, int] | None = None,
 ) -> RequestValidationError:
     field = PUBLIC_API_KEY_HEADER if source == "header" else PUBLIC_API_KEY_QUERY_PARAM
     return RequestValidationError(
@@ -152,7 +152,7 @@ def _public_api_key_validation_error(
                 "type": error_type,
                 "loc": (source, field),
                 "msg": message,
-                "input": value,
+                "ctx": context or {},
             }
         ]
     )

@@ -966,8 +966,16 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
 
     async def caller_dep(request: Request) -> Caller:
         context = resolve_request_context(request, settings)
-        caller = ops_access(context.actor, context.roles) if context else None
-        if caller is None or SCOPE_READ not in caller.scopes:
+        if context is None:
+            raise OpsHttpError(403, "FORBIDDEN", "Forbidden")
+        # 신뢰한 프록시가 관리 화면 이름을 한 번만 보냈고 인증한 계정과 일치할 때만 쓴다.
+        # 이전 프록시나 식별자만 있는 호출의 이름을 추정하지 않는다.
+        names = request.headers.getlist("x-ktg-actor-name")
+        caller = ops_access(
+            context.actor, context.roles,
+            actor_name=names[0] if names == [context.actor] else None,
+        )
+        if SCOPE_READ not in caller.scopes:
             raise OpsHttpError(403, "FORBIDDEN", "Forbidden")
         request.state.actor = caller.actor
         actor_var.set(caller.actor)
@@ -1625,7 +1633,8 @@ def install_ops_rest(app: FastAPI, settings: Settings, engine: AsyncEngine) -> O
                                    action_id=action_id)
         else:
             begun = await rest.actions.begin(
-                actor=caller.actor, action_id=action_id, body=req.model_dump(), tier=tier,
+                actor=caller.actor, actor_name=caller.actor_name, action_id=action_id,
+                body=req.model_dump(), tier=tier,
                 request_id=getattr(request.state, "request_id", None))
             if begun.kind == "replay":
                 replay = _checked_record(caller, action_id, begun.record)

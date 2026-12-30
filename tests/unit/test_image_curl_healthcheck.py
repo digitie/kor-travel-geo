@@ -90,7 +90,7 @@ def test_api_healthcheck_argv_is_strict_curl_on_runtime_port(
     port: str | None, expected: str, tmp_path: Path,
 ) -> None:
     assert _expanded_argv(port, tmp_path) == [
-        *_CURL_FLAGS, f"http://127.0.0.1:{expected}/v1/healthz",
+        *_CURL_FLAGS, f"http://127.0.0.1:{expected}/health",
     ]
 
 
@@ -220,7 +220,7 @@ def test_declared_argv_with_host_curl(handler: _Handler, expected: int) -> None:
     assert result.returncode == expected
     assert result.stdout == result.stderr == ""
     assert len(seen) == 1
-    assert seen[0].split(b"\r\n", 1)[0] == b"GET /v1/healthz HTTP/1.1"
+    assert seen[0].split(b"\r\n", 1)[0] == b"GET /health HTTP/1.1"
 
 
 def test_stalled_server_times_out_within_budget() -> None:

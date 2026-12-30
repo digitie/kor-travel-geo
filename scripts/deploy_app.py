@@ -262,7 +262,7 @@ def render_remote_script(node: NodeSpec, options: DeployOptions) -> str:
         _remove_container_command(options.api_container),
         _shell_join(api_run),
         _shell_join(ui_run),
-        _healthcheck_command(options.api_host_port, "/v1/healthz", "api"),
+        _healthcheck_command(options.api_host_port, "/health", "api"),
         _healthcheck_command(options.ui_host_port, "/api/runtime-config", "ui"),
     ]
     lines.append(f"echo '[deploy:{node.label}] done'")

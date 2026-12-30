@@ -110,14 +110,21 @@ async def test_action_store_roundtrip_and_audit_guard(engine: AsyncEngine) -> No
     body = {"action": "failure.ack", "target": {"kind": "signature", "id": "v1:abc"},
             "reason": None, "confirm_text": None, "params": {"memo": "token=secret"},
             "dry_run": False}
-    begun = await store.begin(actor=actor, action_id=action_id, body=body, tier=0)
+    begun = await store.begin(
+        actor=actor, actor_name="sample-admin", action_id=action_id, body=body, tier=0,
+    )
     assert begun.kind == "new" and begun.token is not None
+    # 처리 도중 프로세스가 끊겨도 접수 시점의 이름을 읽을 수 있어야 한다.
+    pending = await store.get(actor, action_id)
+    assert pending is not None and pending.state == "in_progress"
+    assert pending.actor_name == "sample-admin"
     record = await store.complete(actor=actor, action_id=action_id, token=begun.token,
                                   result="accepted", http_status=200)
     assert record is not None and record.result == "accepted"
     assert record.params == {"memo": "token=[REDACTED]"}
     replay = await store.begin(actor=actor, action_id=action_id, body=body, tier=0)
     assert replay.kind == "replay"
+    assert replay.record is not None and replay.record.actor_name == "sample-admin"
     # 원장 action 이벤트가 같은 transaction에서 났다.
     assert [k for _, k, _ in await _events(engine, f"{actor}:{action_id}")] == ["action.accepted"]
     # 감사 행의 감사 열은 바꾸지 못한다(guard trigger: 허용되지 않는 상태 전이).
