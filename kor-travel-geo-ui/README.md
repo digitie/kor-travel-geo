@@ -55,7 +55,7 @@ VWorld 키가 없으면 지도 대신 같은 크기의 좌표 프리뷰 UI를 �
 
 프론트엔드 실행과 정적 검증은 WSL ext4 작업 디렉토리에서 Linux Node/npm으로 수행한다. Windows `npm`은 UNC cleanup 오류를 낼 수 있어 검증 결과가 흔들릴 수 있다.
 
-UI를 수정할 때는 [`docs/DESIGN-RULES.md`](docs/DESIGN-RULES.md)의 StyleSeed 기반 운영 콘솔 규칙을 먼저 확인한다. 새 색상과 컴포넌트를 늘리기 전에 `app/globals.css`와 `tailwind.config.ts`의 semantic token으로 표현할 수 있는지 본다.
+UI를 수정할 때는 [`docs/DESIGN-RULES.md`](docs/DESIGN-RULES.md)의 StyleSeed 기반 운영 콘솔 규칙을 먼저 확인한다. 새 색상과 컴포넌트를 늘리기 전에 `app/colors.css`와 `app/globals.css`의 semantic token으로 표현할 수 있는지 본다.
 
 ```bash
 npm run lint

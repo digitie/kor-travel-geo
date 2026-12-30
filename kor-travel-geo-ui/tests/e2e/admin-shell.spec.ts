@@ -261,6 +261,111 @@ test.describe("버튼 테두리(FS-7.8) — 변형별 상태", () => {
   });
 });
 
+// CSS 색을 문자열로 비교하면 oklch와 반투명 배경의 합성을 놓친다.
+// 1px 캔버스에 조상부터 차례로 칠해 실제 글자와 테두리의 대비를 계산한다.
+async function dangerStyle(button: Locator) {
+  return button.evaluate((node) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    function paint(color: string) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+    }
+    function luminance() {
+      const pixel = ctx.getImageData(0, 0, 1, 1).data;
+      const channel = (byte: number) => {
+        const n = byte / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(pixel[0]) + 0.7152 * channel(pixel[1]) + 0.0722 * channel(pixel[2]);
+    }
+    const layers = [];
+    for (let el = node.parentElement; el; el = el.parentElement) layers.push(getComputedStyle(el).backgroundColor);
+    paint("white");
+    layers.reverse().forEach(paint);
+    const outside = ctx.getImageData(0, 0, 1, 1);
+    const style = getComputedStyle(node);
+    function contrast(color: string) {
+      const base = luminance() + 0.05;
+      paint(color);
+      const ink = luminance() + 0.05;
+      return Math.max(base / ink, ink / base);
+    }
+    const border = parseFloat(style.borderTopWidth) > 0 ? contrast(style.borderTopColor) : 1;
+    ctx.putImageData(outside, 0, 0);
+    const fill = contrast(style.backgroundColor);
+    const text = contrast(style.color);
+    return { border, fill, text, background: style.backgroundColor, pressed: node.matches(":active") };
+  });
+}
+
+test("본문·펼친 메뉴·접은 메뉴·모바일 서랍에서 위험 단추의 글자와 상태를 구분한다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(ADMIN_PAGES.home.path);
+  const collapse = page.getByRole("button", { name: "좌측 메뉴 접기" });
+  await expect(collapse).toBeVisible();
+  // 실제 셸에서 상속하는 색과 배포 CSS를 쓴다. 시험용 단추에는 삭제 동작을 연결하지 않는다.
+  const variants = (["destructive", "destructive-solid"] as const).map((variant) => ({
+    variant, className: twMerge(buttonVariants({ variant, size: "icon" }))
+  }));
+  async function checkSurface(surface: Locator, label: string) {
+    await expect(surface).toBeVisible();
+    await surface.evaluate((root, items) => {
+      const group = document.createElement("div");
+      group.dataset.testid = "danger-controls";
+      group.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;flex-shrink:0;justify-content:center";
+      for (const item of items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.slot = "button";
+        button.dataset.variant = item.variant;
+        button.className = item.className;
+        button.style.transition = "none";
+        button.textContent = "삭제";
+        group.append(button);
+      }
+      root.prepend(group);
+    }, variants);
+    const group = surface.getByTestId("danger-controls");
+    for (const { variant } of variants) {
+      const button = group.locator(`[data-variant="${variant}"]`);
+      await page.mouse.move(1, 1);
+      const initial = await dangerStyle(button);
+      for (const state of ["기본", "올림", "누름"]) {
+        if (state === "올림") await button.hover();
+        if (state === "누름") await page.mouse.down();
+        const current = await dangerStyle(button);
+        if (state === "누름") await page.mouse.up();
+        const context = `${label} ${variant} ${state}`;
+        expect(current.pressed, context).toBe(state === "누름");
+        expect(current.text, context).toBeGreaterThanOrEqual(4.5);
+        if (variant === "destructive-solid") {
+          expect(current.fill, context).toBeGreaterThanOrEqual(3);
+        } else {
+          expect(current.background, context).toBe(initial.background);
+          if (state !== "기본") expect(current.border, context).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+    await group.evaluate((node) => node.remove());
+  }
+  await checkSurface(page.getByRole("main"), "본문");
+  const rail = page.locator('[data-slot="admin-shell-rail"]');
+  await expect(rail).toHaveAttribute("data-kt-service", "geo");
+  await checkSurface(rail, "펼침");
+  await collapse.click();
+  await expect(rail).toHaveAttribute("data-collapsed", "true");
+  await checkSurface(rail, "접힘");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "메뉴 열기" }).click();
+  const drawer = page.locator('[data-slot="admin-shell-drawer"]');
+  await expect(drawer).toHaveAttribute("data-kt-service", "geo");
+  await checkSurface(drawer, "서랍");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+});
+
 test("모바일 메뉴를 닫는 즉시 데스크톱으로 전환해도 메뉴와 본문을 사용할 수 있다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(ADMIN_PAGES.home.path);

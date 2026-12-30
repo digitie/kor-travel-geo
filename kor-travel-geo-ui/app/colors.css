@@ -54,3 +54,14 @@
   --caution-line: #fde68a;
   --guide-line: rgba(148, 163, 184, 0.4);
 }
+
+/* 기존 유틸리티의 색만 지정한다. reference로 같은 이름의 :root 변수를 덮지 않는다. */
+@theme inline reference {
+  --color-ink: #172033;
+  --color-line: #d8dee8;
+  --color-panel: #f7f9fc;
+  --color-info: #1d4ed8;
+  --color-success: var(--ok);
+  --color-warn: #b45309;
+  --color-danger: #b42318;
+}

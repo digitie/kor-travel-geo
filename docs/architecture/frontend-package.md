@@ -69,7 +69,7 @@ session id를 process-local revocation map에 등록한다. 비밀번호를 바�
 ```
 kor-travel-geo-ui/
 ├── package.json, package-lock.json, tsconfig.json, next.config.mjs
-├── tailwind.config.ts, postcss.config.mjs, eslint.config.mjs
+├── postcss.config.mjs, eslint.config.mjs
 ├── .env.local.example
 ├── README.md, SKILL.md, CHANGELOG.md
 ├── docs/                          # ARCHITECTURE, DECISIONS, COMPONENTS, PAGES, TASKS, RESUME, JOURNAL

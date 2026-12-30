@@ -1,11 +1,18 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { createAdminSession } from "@kor-travel/ui/admin-session";
 import { ADMIN_ROLES_ISSUES } from "@kor-travel/ui/admin-roles-issues";
 import { createAdminRolesIssueMetrics, parseAdminRolesIssueReport } from "@kor-travel/ui/admin-metrics";
 import { SESSION_COOKIE_NAME, createGeoSession } from "@/lib/auth";
 import { GET } from "@/app/api/metrics/route";
 import { POST } from "@/app/api/metrics/admin-roles-issues/route";
+import { proxy } from "@/proxy";
+
+vi.mock(import("@kor-travel/ui/admin-session"), async (importOriginal) => {
+  const session = await importOriginal();
+  return { ...session, createAdminSession: vi.fn(session.createAdminSession) };
+});
 
 function report(body: string, headers: Record<string, string> = {}): Request {
   return new Request("http://ui.test/api/metrics/admin-roles-issues", {
@@ -13,6 +20,18 @@ function report(body: string, headers: Record<string, string> = {}): Request {
     headers: { "content-type": "application/json", ...headers },
     body
   });
+}
+
+function reportRequest(headers: Record<string, string>) {
+  return new NextRequest("http://ui.test/api/metrics/admin-roles-issues?from=test", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ issues: ["not-array", "future-kind"] })
+  });
+}
+
+async function roleSamples() {
+  return (await GET().text()).split("\n").filter((line) => line.startsWith("ktg_ui_admin_roles_"));
 }
 
 function sample(text: string, line: string): number | null {
@@ -103,21 +122,32 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
     expect(sample(metrics.render(), 'cap_admin_roles_issues_total{issue="missing"}')).toBe(3);
   });
 
-  it("route는 Origin이 없거나 다른 요청을 403으로 막는다", async () => {
+  it("보고 POST는 proxy와 route에서 모두 Origin을 세션·본문보다 먼저 검사한다", async () => {
+    vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef".repeat(2));
+    const signed = SESSION_COOKIE_NAME + "=" + await createGeoSession().issue("admin");
     const cases: Record<string, string>[] = [
-      {},
+      {}, { origin: "" }, { origin: "null" }, { origin: "*" },
       { origin: "https://evil.example" },
+      { origin: "http://ui.test, https://evil.example" },
+      { origin: "http://ui.test/path" },
       { origin: "http://ui.test", "sec-fetch-site": "cross-site" }
     ];
-    for (const headers of cases) {
-      const request = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
-        method: "POST",
-        headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify({ issues: ["not-array"] })
-      });
-      expect((await POST(request)).status).toBe(403);
+    const before = await roleSamples();
+    for (const check of [proxy, POST]) {
+      for (const cookie of ["", signed]) {
+        for (const headers of cases) {
+          const request = reportRequest({ cookie, ...headers });
+          vi.mocked(createAdminSession).mockClear();
+          const response = await check(request);
+          expect(response.status).toBe(403);
+          expect(createAdminSession).not.toHaveBeenCalled();
+          expect(request.bodyUsed).toBe(false);
+          expect(response.headers.get("cache-control")).toBe("no-store");
+          expect(response.body).toBeNull();
+        }
+      }
     }
-    expect(sample(await GET().text(), 'ktg_ui_admin_roles_issues_total{issue="not-array"}')).toBe(0);
+    expect(await roleSamples()).toEqual(before);
   });
 
   it("세션 수의 상한은 전체 보고 수가 남아도 신규 세션을 거부한다", async () => {
@@ -131,15 +161,46 @@ describe("세션 역할 형식 오류 지표(onIssue → ktg_ui_admin_roles_issu
 
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it("같은 출처라도 세션이 없거나 유효하지 않으면 계측하지 않는다", async () => {
-    for (const cookie of ["", SESSION_COOKIE_NAME + "=invalid"]) {
-      const request = new NextRequest("http://ui.test/api/metrics/admin-roles-issues", {
-        method: "POST", headers: { origin: "http://ui.test", cookie },
-        body: JSON.stringify({ issues: ["not-array"] })
-      });
-      expect((await POST(request)).status).toBe(401);
+  it("정상 Origin이어도 세션이 없거나 잘못됐거나 폐기됐으면 401이고 dropped도 늘지 않는다", async () => {
+    vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef".repeat(2));
+    const session = createGeoSession();
+    const token = await session.issue("admin");
+    await session.revoke(token);
+    const before = await roleSamples();
+    for (const check of [proxy, POST]) {
+      for (const cookie of ["", SESSION_COOKIE_NAME + "=invalid", SESSION_COOKIE_NAME + "=" + token]) {
+        const request = reportRequest({ origin: "http://ui.test", cookie });
+        vi.mocked(createAdminSession).mockClear();
+        const response = await check(request);
+        expect(response.status).toBe(401);
+        expect(createAdminSession).toHaveBeenCalled();
+        expect(request.bodyUsed).toBe(false);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.body).toBeNull();
+      }
     }
-    expect(sample(await GET().text(), 'ktg_ui_admin_roles_issues_total{issue="not-array"}')).toBe(0);
+    expect(await roleSamples()).toEqual(before);
+  });
+
+  it("공개 Origin의 유효 세션은 proxy를 거쳐 보고하고 미등록 종류만 dropped로 센다", async () => {
+    vi.stubEnv("KTG_UI_SESSION_SECRET", "0123456789abcdef".repeat(2));
+    vi.stubEnv("KTG_UI_PUBLIC_ORIGINS", "https://geo.example");
+    const cookie = SESSION_COOKIE_NAME + "=" + await createGeoSession().issue("admin");
+    const issue = 'ktg_ui_admin_roles_issues_total{issue="not-array"}';
+    const dropped = "ktg_ui_admin_roles_issue_reports_dropped_total";
+    const before = await GET().text();
+    for (const count of [1, 2]) {
+      const request = reportRequest({ origin: "https://GEO.example:443", cookie });
+      expect((await proxy(request)).headers.get("x-middleware-next")).toBe("1");
+      expect(request.bodyUsed).toBe(false);
+      const response = await POST(request);
+      expect(response.status).toBe(204);
+      expect(response.body).toBeNull();
+      const text = await GET().text();
+      expect(sample(text, issue)).toBe(Number(sample(before, issue)) + 1);
+      expect(sample(text, dropped)).toBe(Number(sample(before, dropped)) + count);
+      expect(text).not.toContain("future-kind");
+    }
   });
 
   it("route는 다른 사이트 요청을 403으로 막고 같은 출처 보고를 scrape에 싣는다", async () => {

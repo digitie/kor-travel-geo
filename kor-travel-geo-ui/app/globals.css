@@ -42,6 +42,7 @@
   --color-surface-subtle: var(--surface-subtle);
   --color-surface-muted: var(--surface-muted);
   --color-surface-row: var(--surface-row);
+  --color-text-strong: var(--text-strong);
   --color-text-primary: var(--text-primary);
   --color-text-secondary: var(--text-secondary);
   --color-text-tertiary: var(--text-tertiary);
@@ -51,7 +52,7 @@
   --color-brand-hover: var(--brand-hover);
   --color-brand-tint: var(--brand-tint);
   --color-brand-foreground: var(--brand-foreground);
-  --color-destructive: var(--danger);
+  --color-destructive: var(--kt-destructive);
   --color-destructive-tint: var(--danger-surface);
   --color-focus: var(--focus);
 
@@ -89,8 +90,6 @@
   --shadow-elevated: var(--shadow-card-hover);
   --font-heading: var(--font-display);
 }
-
-@config "../tailwind.config.ts";
 
 @utility duration-fast {
   --tw-duration: var(--duration-fast);
@@ -2414,6 +2413,7 @@ body {
   --kt-success: var(--ok); --kt-warning: var(--warn); --kt-destructive: var(--danger);
   --kt-radius-control: var(--radius-control); --kt-radius-panel: var(--radius-panel);
 }
+
 
 .kt-dagster-operations .dagster-run-detail > section { border: 0; }
 .dagster-op-log { max-height: 24rem; overflow: auto; }
