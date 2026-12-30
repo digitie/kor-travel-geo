@@ -92,7 +92,7 @@ def test_remote_script_uses_env_file_without_expanding_secret_values() -> None:
     assert "-v /srv/kor-travel-geo/data:/data:ro" in script
     assert "KTG_PG_DSN=" not in script
     assert "KTG_RUSTFS_SECRET_KEY=" not in script
-    assert "curl -fsS http://127.0.0.1:12501/v1/healthz" in script
+    assert "curl -fsS http://127.0.0.1:12501/health" in script
 
 
 def test_markdown_renders_build_and_deploy_commands() -> None:

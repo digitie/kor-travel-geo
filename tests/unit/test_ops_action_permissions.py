@@ -1,5 +1,6 @@
 """현재 역할로 동작 표시·제출·원장 조회·복구를 매번 확인한다."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock, Mock, call
@@ -101,6 +102,36 @@ def _run_record(key: str, result: str | None) -> ActionRecord:
         lease_until=None, created_at=now, updated_at=now, attempt=1, params={},
         dry_run=False, recovered_request_id=None,
     )
+
+
+@pytest.mark.parametrize("names", [("same-user",), (), ("forged",), ("same-user", "same-user")])
+def test_action_name_requires_proxy_confirmation_and_stays_out_of_empty_effect(
+    api: tuple[TestClient, Mock], names: tuple[str, ...],
+) -> None:
+    client, store = api
+    key = str(uuid4())
+    record = replace(_run_record(key, "accepted"), effect={"actor_name": "same-user"})
+    store.begin.return_value = ActionBegin(kind="replay", record=record, token=None)
+    store.get.return_value = record
+    headers = [*_headers(_ADMIN).items(), ("Idempotency-Key", key)]
+    headers.extend(("X-KTG-Actor-Name", name) for name in names)
+    body = {"action": "run.reexecute", "target": {"kind": "run", "id": record.target_id}}
+    replay = client.post(_ACTIONS, headers=headers, json=body)
+    assert replay.status_code == 202
+    store.begin.assert_awaited_once()
+    args = store.begin.await_args.kwargs
+    assert args["actor"] == "same-user"
+    assert args["actor_name"] == ("same-user" if names == ("same-user",) else None)
+    assert "actor_name" not in args["body"]
+    for response in (replay, client.get(f"{_ACTIONS}/{key}", headers=headers)):
+        assert response.json()["data"]["effect"] is None
+        assert "same-user" not in response.text
+    store.complete.assert_not_awaited()
+
+    # 실제 동작 결과가 있으면 공용 shown_effect의 기존 응답을 보존한다.
+    effect = {"run_id": str(uuid4()), "actor_name": "same-user"}
+    store.get.return_value = replace(record, effect=effect)
+    assert client.get(f"{_ACTIONS}/{key}", headers=headers).json()["data"]["effect"] == effect
 
 
 def test_probe_race_reads_only_the_original_action(

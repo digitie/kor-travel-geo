@@ -102,7 +102,7 @@ PYTHON
 # public liveness는 2xx만 통과한다(3xx는 --max-redirs 0으로 exit 47). DB 준비는 /v1/readyz와 별개다.
 # 점검마다 Python interpreter를 띄우지 않도록 apt로 설치한 curl을 쓴다. CMD와 같은 PORT를 따르기 위해
 # sh(dash)가 변수만 펼치고 exec로 curl에 넘긴다 — 점검 중 셸 프로세스는 남지 않는다.
-HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh", "-c", "exec curl -q --silent --fail --location --max-redirs 0 --max-time 4 --max-filesize 1048576 --noproxy '*' --output /dev/null \"http://127.0.0.1:${PORT:-12501}/v1/healthz\""]
+HEALTHCHECK --interval=30s --timeout=5s --retries=12 --start-period=30s CMD ["sh", "-c", "exec curl -q --silent --fail --location --max-redirs 0 --max-time 4 --max-filesize 1048576 --noproxy '*' --output /dev/null \"http://127.0.0.1:${PORT:-12501}/health\""]
 
 EXPOSE 12501
 

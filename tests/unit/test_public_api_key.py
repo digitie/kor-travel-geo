@@ -8,7 +8,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from kortravelcommon.public_api_keys import hash_public_api_key
 from kortravelcommon.testing.api_callers import assert_external_key_stays_outside
@@ -540,3 +541,33 @@ async def test_admin_proxy_secret_gates_public_key_bypass() -> None:
     assert bypassed.json() == {"ok": True}
     # 관리자 헤더를 보내고 인증하지 못한 요청은 공개 키가 있어도 받지 않는다.
     assert denied.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["query", "header"])
+async def test_invalid_key_is_absent_from_validation_exception(source: str) -> None:
+    """외부 키는 응답뿐 아니라 검증 예외와 그 표시에도 담지 않는다."""
+    app = create_app()
+    app.dependency_overrides[get_client] = lambda: _FakeV2Client()
+    seen: list[bool] = []
+    original = app.exception_handlers[RequestValidationError]
+    marker = "synthetic-" + "z" * 130
+
+    @app.exception_handler(RequestValidationError)
+    async def capture(request: Request, exc: RequestValidationError) -> Response:
+        seen.append(all(marker not in text for text in (str(exc), repr(exc), repr(exc.errors()))))
+        return await original(request, exc)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/v2/geocode",
+            params={"key": marker} if source == "query" else {},
+            headers={PUBLIC_API_KEY_HEADER: marker} if source == "header" else {},
+            json={"query": "서울시청"},
+        )
+    assert response.status_code == 400
+    assert marker not in response.text
+    assert "128" in response.json()["error"]["hint"]
+    assert seen == [True]
