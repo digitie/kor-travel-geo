@@ -1,14 +1,15 @@
 "use client";
 
-import { setWorkerUrl } from "maplibre-gl";
+import { Map as MapLibreMap, setWorkerUrl } from "maplibre-gl";
 import type {
   ErrorEvent as MapLibreErrorEvent,
-  Map as MapLibreMap,
-  MapMouseEvent
+  MapMouseEvent,
+  MapSourceDataEvent
 } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getVWorldMaxZoom,
+  getVWorldStyle,
   isVWorldTileError,
   Marker,
   useMap,
@@ -61,7 +62,52 @@ type MapResourceError = Error & {
   statusText?: string;
 };
 
-type MapNotice = { message: string };
+type MapNotice = "runtime" | "auth" | null;
+type TileEvent = {
+  sourceId?: string;
+  source?: { type: string; tiles?: string[] };
+  tile?: { state?: string; aborted?: boolean };
+};
+type BasemapSources = ReturnType<typeof getVWorldStyle>["sources"];
+
+// 같은 sourceId를 재사용하는 스타일도 있다. 이전 스타일과 앱 오버레이의 이벤트는 제외한다.
+function activeTileSource(event: TileEvent, sources: BasemapSources): string | null {
+  const { sourceId, source, tile } = event;
+  if (!sourceId || !tile || tile.aborted || source?.type !== "raster") return null;
+  const current = sources[sourceId];
+  const template = source.tiles?.[0];
+  return current?.type === "raster" && template && current.tiles?.[0] === template ? sourceId : null;
+}
+
+// SDK는 첫 load 이후에만 자식을 마운트한다. 첫 거절과 같은 호출 안에서 구독해야
+// 첫 화면의 후속 성공을 놓치지 않는다. load·idle은 전량 거절된 지도에서도 발생한다.
+function useMapNotice() {
+  const [notice, setNotice] = useState<MapNotice>(null);
+  const pending = useRef(new Map<string, () => void>());
+  const stop = useCallback(() => {
+    for (const cancel of pending.current.values()) cancel();
+    pending.current.clear();
+  }, []);
+  useEffect(() => stop, [stop]);
+
+  const reset = useCallback(() => {
+    stop();
+    setNotice(null);
+  }, [stop]);
+  const denied = useCallback((target: unknown, sourceId: string, sources: BasemapSources) => {
+    setNotice("auth");
+    if (!(target instanceof MapLibreMap) || pending.current.has(sourceId)) return;
+    const listener = (event: MapSourceDataEvent) => {
+      if (event.tile?.state !== "loaded" || activeTileSource(event, sources) !== sourceId) return;
+      target.off("sourcedata", listener);
+      pending.current.delete(sourceId);
+      if (!pending.current.size) setNotice((current) => current === "auth" ? null : current);
+    };
+    target.on("sourcedata", listener);
+    pending.current.set(sourceId, () => target.off("sourcedata", listener));
+  }, []);
+  return { notice, setNotice, reset, denied };
+}
 
 export function CoordinateMap({
   point,
@@ -116,26 +162,30 @@ function LoadedCoordinateMap({
   const [initialCenter] = useState(() => point ?? DEFAULT_CENTER);
   // 로딩 지연 안내의 다시 시도는 지도를 새로 마운트한다(엔진 실패 판의 다시 시도는 엔진 `retry`).
   const { attempt, retry } = useMapRetry();
-  const basemap = useMapBasemap({ initialLayer: layerType });
   const loadedOnceRef = useRef(false);
-  const [notice, setNotice] = useState<MapNotice | null>(null);
+  const { notice, setNotice, reset, denied } = useMapNotice();
+  const basemap = useMapBasemap({ initialLayer: layerType, onLayerChange: reset });
+  const sources = useMemo(
+    () => getVWorldStyle(apiKey, basemap.mapProps.layerType).sources,
+    [apiKey, basemap.mapProps.layerType]
+  );
   // 지연 안내의 다시 시도: 이전 시도의 타일 누적·겹침 안내를 지우고 지도를 새로 마운트한다.
   const retryMap = useCallback(() => {
     loadedOnceRef.current = false;
-    setNotice(null);
+    reset();
     retry();
-  }, [retry]);
+  }, [reset, retry]);
   // 엔진 실패 판이 지도 자리를 덮으면 이전 겹침 안내(타일 지연·인증)는 지운다 — 판이 둘 겹치지 않게.
   // 엔진 오류는 원본 메시지·주소에 VWorld 키가 경로 조각으로 들어갈 수 있어 코드만 남긴다.
   const mapStatusFallback = useMemo(
     () =>
       createMapStatusFallback({
         onFailure: ({ code }) => {
-          setNotice(null);
+          reset();
           console.error("[VWorldMap] 지도를 표시할 수 없습니다", { code });
         }
       }),
-    []
+    [reset]
   );
   const mapBounds = useMemo(
     () => boundsFromBBox(bbox, point) ?? boundsFromGeoJson(geometry?.geojson, point),
@@ -147,24 +197,22 @@ function LoadedCoordinateMap({
   }, [mapBounds, point]);
   const handleLoad = useCallback(() => {
     loadedOnceRef.current = true;
-    setNotice(null);
-  }, []);
-  const handleError = useCallback((event: MapLibreErrorEvent) => {
-    if (!isVWorldTileError(event)) {
-      // 첫 load 전 지도 자체 오류(스타일 실패 등)는 엔진이 분류해 `errorFallback` 판으로 보인다.
-      // load 뒤 실행 중 오류만 겹침 안내로 알린다.
-      if (loadedOnceRef.current) setNotice({ message: "지도 로딩 실패" });
+    setNotice((current) => current === "runtime" ? null : current);
+  }, [setNotice]);
+  const handleError = useCallback((event: MapLibreErrorEvent & TileEvent) => {
+    // 장애·복구 로그와 재시도는 SDK가 전이마다 처리한다. 인증 거절만 소스별로 기억한다.
+    if (event.sourceId || event.tile) {
+      const sourceId = activeTileSource(event, sources);
+      if (!sourceId || isAbortedTileError(event)) return;
+      const status = tileErrorStatus(event);
+      if (status === 401 || status === 403) {
+        denied(event.target, sourceId, sources);
+      }
       return;
     }
-    if (isAbortedTileError(event)) return;
-
-    const status = tileErrorStatus(event);
-    // 오류 본문과 주소에 인증키가 들어갈 수 있으므로 상태 코드만 기록한다.
-    console.warn("VWorld tile load warning", { status });
-    if (status === 401 || status === 403) {
-      setNotice({ message: "VWorld 인증키 또는 도메인 설정을 확인하세요" });
-    }
-  }, []);
+    // 첫 load 전의 지도 자체 오류는 엔진의 errorFallback이 처리한다.
+    if (loadedOnceRef.current && !isVWorldTileError(event)) setNotice("runtime");
+  }, [denied, setNotice, sources]);
   const emitClickedCoordinate = useCallback((event: MapMouseEvent) => {
     onClick?.({ x: event.lngLat.lng, y: event.lngLat.lat });
   }, [onClick]);
@@ -197,7 +245,9 @@ function LoadedCoordinateMap({
         {point ? <Marker color="#2563eb" lngLat={[point.x, point.y]} /> : null}
       </VWorldMap>
       {basemap.controls}
-      {notice && !basemap.notice ? <MapOverlay text={notice.message} /> : null}
+      {notice && !basemap.notice ? (
+        <MapOverlay text={notice === "runtime" ? "지도 로딩 실패" : "VWorld 인증키 또는 도메인 설정을 확인하세요"} />
+      ) : null}
     </div>
   );
 }
@@ -349,6 +399,7 @@ function isAbortedTileError(event: MapLibreErrorEvent): boolean {
   const message = error.message.toLowerCase();
   const statusText = (error.statusText ?? "").toLowerCase();
   return (
+    error.name === "AbortError" ||
     message.includes("aborted") ||
     message.includes("aborterror") ||
     message.includes("cancelled") ||

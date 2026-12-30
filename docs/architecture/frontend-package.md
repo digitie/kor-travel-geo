@@ -195,9 +195,9 @@ GitHub `digitie/maplibre-vworld-react`의 web package가 제공하는 `VWorldMap
 
 현재 UI dependency는 npm registry가 아니라 GitHub tarball로 고정한다. SHA는 `a7cb0f8f41ec00b44b1d106664506730b87033bd`이고, 의존성 spec은 `https://github.com/digitie/maplibre-vworld-react/archive/a7cb0f8f41ec00b44b1d106664506730b87033bd.tar.gz`다. SSH key 없이 `npm ci`가 재현되어야 하므로 `git@github.com:` 또는 `github:` shorthand를 쓰지 않는다. `maplibre-vworld-react` root tarball은 monorepo source를 포함하고, `vworld-map-web`은 bare import `vworld-map-core`를 사용하므로 `tsconfig.json`, `vitest.config.ts`, `next.config.mjs`에서 `vworld-map-core`와 `vworld-map-web` alias를 둔다. Next.js 16 build path는 Turbopack을 타므로 `turbopack.resolveAlias`도 webpack alias와 함께 유지한다.
 
-지도 키는 `/api/runtime-config`가 반환한 VWorld 키를 사용한다. 기본값은 Python API `.env`의 `KTG_VWORLD_API_KEY`이며, UI 전용 `NEXT_PUBLIC_VWORLD_API_KEY`는 Python 키가 없을 때만 fallback이다. 키가 없으면 지도 대신 같은 크기의 좌표 프리뷰 UI를 보여 주지만, MapLibre/VWorld 타일 렌더링을 대체하는 별도 fallback 지도는 만들지 않는다. MapLibre/VWorld tile error는 upstream `isVWorldTileError()`와 `redactVWorldUrl()`로 일시적 네트워크 실패와 치명 오류를 구분한다. tile fetch 실패는 redacted URL로 `console.warn`만 남기고, 누적 임계치 이상이거나 style/WebGL 계열 오류일 때만 overlay를 보여 준다.
+지도 키는 `/api/runtime-config`가 반환한 VWorld 키를 사용한다. 기본값은 Python API `.env`의 `KTG_VWORLD_API_KEY`이며, UI 전용 `NEXT_PUBLIC_VWORLD_API_KEY`는 Python 키가 없을 때만 fallback이다. 키가 없으면 지도 대신 같은 크기의 좌표 프리뷰 UI를 보여 주지만, MapLibre/VWorld 타일 렌더링을 대체하는 별도 fallback 지도는 만들지 않는다. 바탕지도 장애 감지·재시도·복구는 SDK와 공용 `useMapBasemap`이 맡는다. Geo는 401·403 인증 안내를 별도로 표시한다. 첫 거절부터 해당 지도의 같은 스타일·소스에서 정상 타일이 도착하는지 관찰한다. 첫 화면에서도 복구되면 안내를 지우고, 모두 거절됐다면 지도 load 후에도 유지한다. 지도 자체의 실행 오류와 앱 오버레이 오류를 구분한다.
 
-VWorld raster layer는 레이어별 zoom 한계를 둔다. `Base`/`gray`/`midnight`는 z19까지, `Hybrid`/`Satellite`는 z18까지만 요청한다. `maplibre-vworld-react` core의 style source id는 `Base`/`gray`/`midnight`에서 `vworld-base`이고, `Hybrid`는 `vworld-satellite`와 `vworld-base`를 함께 쓴다. tile error source 판별은 `vworld` prefix 기준으로 한다. marker와 카메라는 upstream `Marker`, `bbox`, `cameraTarget`, `cameraTransition="instant"` 조합으로 갱신한다.
+VWorld raster layer는 레이어별 zoom 한계를 둔다. `Base`/`gray`/`midnight`는 z19까지, `Hybrid`/`Satellite`는 z18까지만 요청한다. `maplibre-vworld-react` core의 style source id는 `Base`/`gray`/`midnight`에서 `vworld-base`이고, `Hybrid`는 `vworld-satellite`와 `vworld-base`를 함께 쓴다. 현재 스타일의 소스 ID와 타일 URL 템플릿을 함께 대조해 스타일 교체 전 이벤트를 제외한다. marker와 카메라는 upstream `Marker`, `bbox`, `cameraTarget`, `cameraTransition="instant"` 조합으로 갱신한다.
 
 T-067부터 `CoordinateMap`은 v2 geocode 후보의 `geometry`도 overlay로 표시한다. `point` marker는 항상 유지하고, polygon은 fill+outline, road line은 line layer, point geometry는 circle layer로 추가한다. 지도 viewport는 후보 `bbox`만 보지 않고 `point`도 함께 포함한다. 주소 대표점이나 출입구점이 건물 polygon 바깥 도로 쪽에 있을 수 있기 때문이다.
 
@@ -209,7 +209,7 @@ T-067부터 `CoordinateMap`은 v2 geocode 후보의 `geometry`도 overlay로 표
 
 - 지도 클릭 시 `(lon, lat)` 순서의 `{ x, y }` 값을 reverse/geocode 디버그 입력으로 전달한다.
 - VWorld 키가 없으면 WebGL 지도를 만들지 않고 같은 크기의 좌표 preview UI를 렌더링한다. MapLibre를 대체하는 별도 fallback 지도는 두지 않는다.
-- VWorld tile 404/408/429/5xx와 네트워크 실패는 upstream helper로 분류한 뒤 즉시 치명 오류로 고정하지 않고 redacted warning과 누적 임계치로 처리한다.
+- SDK는 404를 장애 집계에서 제외하고 408·429·5xx와 네트워크 실패는 누적 임계치로 판정한다. 장애 진입과 복구 때만 한 번씩 기록하고 개별 타일의 오류 메시지·URL은 기록하지 않는다.
 - marker 갱신 시 애니메이션 되튐을 피하고, SSR 단계에서는 `next/dynamic(..., { ssr: false })`와 skeleton만 노출한다.
 
 리뷰 기준:
