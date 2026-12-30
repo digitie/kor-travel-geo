@@ -135,7 +135,7 @@ async def test_v2_accepts_vworld_default_key_when_no_db_key_exists() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post(
             "/v2/geocode",
-            params={"key": _VWORLD_DEFAULT_KEY},
+            headers={PUBLIC_API_KEY_HEADER: _VWORLD_DEFAULT_KEY},
             json={"query": "서울시청"},
         )
 
@@ -188,6 +188,10 @@ def test_public_api_key_header_and_401_are_published_for_all_public_routes() -> 
         assert value_schema["minLength"] == 1
         assert value_schema["maxLength"] == 128
         assert "401" in operation["responses"]
+        assert ({"KtgApiKeyQuery": []} in operation["security"]) == (method == "get")
+        assert any(p["in"] == "query" and p["name"] == "key" for p in operation["parameters"]) == (
+            method == "get"
+        )
 
 
 @pytest.mark.asyncio
@@ -364,15 +368,15 @@ async def _ask(app: FastAPI, **request: Any) -> httpx.Response:
 
 
 @pytest.mark.asyncio
-async def test_key_issued_before_limits_works_in_header_and_url_and_replaces_the_default() -> None:
+async def test_legacy_key_is_header_only_and_replaces_the_default() -> None:
     app = create_app()
     await _accept(app, _issued("issued-long-ago"))
 
     in_url = await _ask(app, params={"key": "issued-long-ago"})
     in_header = await _ask(app, headers={PUBLIC_API_KEY_HEADER: "issued-long-ago"})
-    default = await _ask(app, params={"key": _VWORLD_DEFAULT_KEY})
+    default = await _ask(app, headers={PUBLIC_API_KEY_HEADER: _VWORLD_DEFAULT_KEY})
 
-    assert (in_url.status_code, in_header.status_code) == (200, 200)
+    assert (in_url.status_code, in_header.status_code) == (403, 200)
     assert default.status_code == 401
 
 
@@ -388,8 +392,9 @@ async def test_rejections_use_the_v2_error_format() -> None:
     )
     site = {"Origin": "https://map.example"}
     assert (await _ask(app, headers={PUBLIC_API_KEY_HEADER: "header-only"})).status_code == 200
-    assert (await _ask(app, params={"key": "one-site"}, headers=site)).status_code == 200
-    assert (await _ask(app, params={"key": "limited"})).status_code == 200
+    assert (await _ask(app, params={"key": "one-site"}, headers=site)).status_code == 403
+    assert (await _ask(app, headers={**site, PUBLIC_API_KEY_HEADER: "one-site"})).status_code == 200
+    assert (await _ask(app, headers={PUBLIC_API_KEY_HEADER: "limited"})).status_code == 200
 
     for params, code in (
         ({"key": "header-only"}, "E0403"),
@@ -397,7 +402,9 @@ async def test_rejections_use_the_v2_error_format() -> None:
         ({"key": "expired"}, "E0401"),
         ({"key": "limited"}, "E0200"),
     ):
-        refused = await _ask(app, params=params)
+        refused = await _ask(app, params=params) if code == "E0403" else await _ask(
+            app, headers={PUBLIC_API_KEY_HEADER: params["key"]}
+        )
         assert refused.json()["error"]["code"] == code
         assert refused.status_code == {"E0403": 403, "E0401": 401, "E0200": 429}[code]
         assert ("retry-after" in refused.headers) == (code == "E0200")
@@ -407,7 +414,7 @@ async def test_rejections_use_the_v2_error_format() -> None:
 async def test_keys_not_read_yet_are_temporarily_unavailable() -> None:
     app = create_app()
     app.state.public_api_keys = make_public_api_keys(SimpleNamespace(), get_settings())  # type: ignore[arg-type]
-    refused = await _ask(app, params={"key": _VWORLD_DEFAULT_KEY})
+    refused = await _ask(app, headers={PUBLIC_API_KEY_HEADER: _VWORLD_DEFAULT_KEY})
     assert refused.status_code == 503 and int(refused.headers["retry-after"]) > 0
     assert refused.json()["error"]["code"] == "E0500"
 
@@ -418,8 +425,8 @@ async def test_metrics_count_checks_without_key_ids() -> None:
     app = create_app()
     row = _issued("issued-long-ago")
     await _accept(app, row)
-    await _ask(app, params={"key": "issued-long-ago"})
-    await _ask(app, params={"key": "wrong"})
+    await _ask(app, headers={PUBLIC_API_KEY_HEADER: "issued-long-ago"})
+    await _ask(app, headers={PUBLIC_API_KEY_HEADER: "wrong"})
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -571,3 +578,26 @@ async def test_invalid_key_is_absent_from_validation_exception(source: str) -> N
     assert marker not in response.text
     assert "128" in response.json()["error"]["hint"]
     assert seen == [True]
+
+
+@pytest.mark.asyncio
+async def test_browser_key_requires_registered_origin_on_v1() -> None:
+    app = FastAPI()
+    register_exception_handlers(app)
+    await _accept(app, _issued("site-key", sites=["https://map.example"]))
+
+    @app.get("/v1/address/geocode")
+    @app.get("/v1/other")
+    async def protected(_api_key: None = Depends(require_public_api_key)) -> dict[str, bool]:
+        return {"ok": True}
+
+    site = {"Origin": "https://map.example"}
+    url = "/v1/address/geocode?key=site-key"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.get(url, headers=site)).status_code == 200
+        assert (await client.get(url)).status_code == 403
+        mixed = {**site, PUBLIC_API_KEY_HEADER: "site-key"}
+        assert (await client.get(url, headers=mixed)).status_code == 401
+        assert (await client.get("/v1/other?key=site-key", headers=site)).status_code == 403

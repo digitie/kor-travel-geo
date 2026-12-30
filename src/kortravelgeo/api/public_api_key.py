@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import hmac
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from fastapi import Depends, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from kortravelcommon.external_keys.runtime import ApiKeyRejected, PublicApiKeys
-from kortravelcommon.ops.request_log import route_template
-from kortravelcommon.web.callers import note_caller
+from kortravelcommon.web.external_keys import ExternalReadPolicy
 from pydantic import Field
 
 from kortravelgeo.api.security import presents_admin_identity, resolve_request_context
@@ -23,7 +21,19 @@ from kortravelgeo.exceptions import (
 )
 from kortravelgeo.settings import Settings, get_settings
 
-PUBLIC_API_KEY_HEADER = "X-KTG-API-Key"
+# v2는 검색 조건을 본문으로 받는 읽기 전용 POST다. 주소의 키는 v1에서만 받는다.
+_PUBLIC_READ = ExternalReadPolicy(
+    "geo",
+    frozenset({
+        "/v1/address/geocode", "/v1/address/reverse", "/v1/address/search",
+        "/v1/address/zipcode", "/v1/address/pobox",
+    }),
+    header_read_posts=frozenset({
+        "/v2/geocode", "/v2/reverse", "/v2/search", "/v2/regions/within-radius",
+        "/v2/dataset/version", "/v2/dataset/history",
+    }),
+)
+PUBLIC_API_KEY_HEADER = _PUBLIC_READ.header
 PUBLIC_API_KEY_QUERY_PARAM = "key"
 
 _KeyContract = Annotated[str, Field(json_schema_extra={"minLength": 1, "maxLength": 128})]
@@ -51,7 +61,7 @@ async def require_public_api_key(
         default=None,
         alias=PUBLIC_API_KEY_QUERY_PARAM,
         description=(
-            "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다."
+            "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다."
         ),
     ),
     _header_key_contract: _KeyContract | None = Header(
@@ -80,18 +90,12 @@ async def require_public_api_key(
     assert source is not None
     keys: PublicApiKeys = request.app.state.public_api_keys
     try:
-        caller = keys.authenticate(
-            api_key,
-            via=source,
-            site=request.headers.get("origin") or request.headers.get("referer"),
-            operation=route_template(request.scope),
-        )
+        _PUBLIC_READ.check(request, keys)
     except ApiKeyRejected as rejected:
         error, message = _REJECTIONS.get(
             rejected.reason, (ApiKeyError, "VWorld 호환 인증키가 유효하지 않습니다.")
         )
         raise error(message, retry_after=rejected.retry_after) from None
-    note_caller(request, caller)
 
 
 def _resolve_public_api_key(
@@ -103,9 +107,7 @@ def _resolve_public_api_key(
     query_key = query_keys[0] if query_keys else None
     header_key = header_keys[0] if header_keys else None
     if query_key is not None and header_key is not None:
-        if not hmac.compare_digest(query_key.encode(), header_key.encode()):
-            raise ApiKeyError("공개 API 인증키 전달값이 서로 다릅니다.")
-        return header_key, "header"
+        raise ApiKeyError("공개 API 인증키는 주소와 헤더 중 한 곳에만 전달하세요.")
     if header_key is not None:
         return header_key, "header"
     if query_key is not None:

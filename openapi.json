@@ -20549,7 +20549,7 @@
             }
           },
           {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+            "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
             "in": "query",
             "name": "key",
             "required": false,
@@ -20564,7 +20564,7 @@
                   "type": "null"
                 }
               ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+              "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
               "title": "Key"
             }
           },
@@ -20735,7 +20735,7 @@
             }
           },
           {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+            "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
             "in": "query",
             "name": "key",
             "required": false,
@@ -20750,7 +20750,7 @@
                   "type": "null"
                 }
               ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+              "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
               "title": "Key"
             }
           },
@@ -20946,7 +20946,7 @@
             }
           },
           {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+            "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
             "in": "query",
             "name": "key",
             "required": false,
@@ -20961,7 +20961,7 @@
                   "type": "null"
                 }
               ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+              "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
               "title": "Key"
             }
           },
@@ -21126,7 +21126,7 @@
             }
           },
           {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+            "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
             "in": "query",
             "name": "key",
             "required": false,
@@ -21141,7 +21141,7 @@
                   "type": "null"
                 }
               ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+              "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
               "title": "Key"
             }
           },
@@ -21300,7 +21300,7 @@
             }
           },
           {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+            "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
             "in": "query",
             "name": "key",
             "required": false,
@@ -21315,7 +21315,7 @@
                   "type": "null"
                 }
               ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
+              "description": "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다.",
               "title": "Key"
             }
           },
@@ -29472,26 +29472,6 @@
         "operationId": "dataset_history_v2_dataset_history_post",
         "parameters": [
           {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-            "in": "query",
-            "name": "key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-              "title": "Key"
-            }
-          },
-          {
             "description": "서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
             "in": "header",
             "name": "X-KTG-API-Key",
@@ -29559,9 +29539,6 @@
             "KtgApiKey": []
           },
           {
-            "KtgApiKeyQuery": []
-          },
-          {
             "KtgActor": [],
             "KtgAdminProxySecret": [],
             "KtgRoles": []
@@ -29577,26 +29554,6 @@
       "post": {
         "operationId": "dataset_version_v2_dataset_version_post",
         "parameters": [
-          {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-            "in": "query",
-            "name": "key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-              "title": "Key"
-            }
-          },
           {
             "description": "서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
             "in": "header",
@@ -29665,9 +29622,6 @@
             "KtgApiKey": []
           },
           {
-            "KtgApiKeyQuery": []
-          },
-          {
             "KtgActor": [],
             "KtgAdminProxySecret": [],
             "KtgRoles": []
@@ -29683,26 +29637,6 @@
       "post": {
         "operationId": "geocode_v2_v2_geocode_post",
         "parameters": [
-          {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-            "in": "query",
-            "name": "key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-              "title": "Key"
-            }
-          },
           {
             "description": "서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
             "in": "header",
@@ -29771,9 +29705,6 @@
             "KtgApiKey": []
           },
           {
-            "KtgApiKeyQuery": []
-          },
-          {
             "KtgActor": [],
             "KtgAdminProxySecret": [],
             "KtgRoles": []
@@ -29789,26 +29720,6 @@
       "post": {
         "operationId": "regions_within_radius_v2_v2_regions_within_radius_post",
         "parameters": [
-          {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-            "in": "query",
-            "name": "key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-              "title": "Key"
-            }
-          },
           {
             "description": "서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
             "in": "header",
@@ -29877,9 +29788,6 @@
             "KtgApiKey": []
           },
           {
-            "KtgApiKeyQuery": []
-          },
-          {
             "KtgActor": [],
             "KtgAdminProxySecret": [],
             "KtgRoles": []
@@ -29895,26 +29803,6 @@
       "post": {
         "operationId": "reverse_v2_v2_reverse_post",
         "parameters": [
-          {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-            "in": "query",
-            "name": "key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-              "title": "Key"
-            }
-          },
           {
             "description": "서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
             "in": "header",
@@ -29983,9 +29871,6 @@
             "KtgApiKey": []
           },
           {
-            "KtgApiKeyQuery": []
-          },
-          {
             "KtgActor": [],
             "KtgAdminProxySecret": [],
             "KtgRoles": []
@@ -30001,26 +29886,6 @@
       "post": {
         "operationId": "search_v2_v2_search_post",
         "parameters": [
-          {
-            "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-            "in": "query",
-            "name": "key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다.",
-              "title": "Key"
-            }
-          },
           {
             "description": "서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다.",
             "in": "header",
@@ -30087,9 +29952,6 @@
         "security": [
           {
             "KtgApiKey": []
-          },
-          {
-            "KtgApiKeyQuery": []
           },
           {
             "KtgActor": [],
