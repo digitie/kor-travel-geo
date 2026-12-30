@@ -20,7 +20,7 @@ jobs:
   # 의존성 버전, 문서, 작업 기록, 할 일, migration, 경보 규칙(promtool 시험 포함). 설정은 kor-travel-common.policy.toml이고
   # push 전에는 `python <common checkout>/tools/policy.py`로 같은 검사를 돌린다.
   policy:
-    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@a92853879305820c0739c729551750001382193d
+    uses: digitie/kor-travel-common/.github/workflows/policy-check.yml@7835473e45c9df50eedd7a1fabc6caa1a7c7735d
 
   backend:
     runs-on: ubuntu-latest
@@ -501,6 +501,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: digitie/kor-travel-common/.github/actions/gate@a92853879305820c0739c729551750001382193d
+      - uses: digitie/kor-travel-common/.github/actions/gate@7835473e45c9df50eedd7a1fabc6caa1a7c7735d
         with:
           needs: ${{ toJSON(needs) }}
