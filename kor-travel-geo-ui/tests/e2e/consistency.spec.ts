@@ -274,3 +274,104 @@ test.describe("손가락으로 쓰는 화면", () => {
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
   });
 });
+
+async function openSampleMap(page: Page, initialStatus: number, afterFirst?: Promise<void>) {
+  await mockConsistencyApi(page);
+  await page.route("**/api/runtime-config", (route) =>
+    route.fulfill({ json: { vworldApiKey: "local-tile-fixture" } })
+  );
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64"
+  );
+  const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
+  const tiles = { status: initialStatus, successes: 0, failures: 0 };
+  const transitions: string[] = [];
+  let individualWarnings = 0;
+  page.on("console", (message) => {
+    const text = message.text();
+    if (text.includes("VWorld tile load warning")) individualWarnings++;
+    if (text.startsWith("[VWorldMap] basemap ")) transitions.push(text);
+  });
+  let requests = 0;
+  await page.route("https://api.vworld.kr/**", async (route) => {
+    if (afterFirst && ++requests > 1) await afterFirst;
+    if (tiles.status === 200) {
+      await route.fulfill({ headers, contentType: "image/png", body: png });
+      tiles.successes++;
+    } else {
+      await route.fulfill({ headers, status: tiles.status, body: "unavailable" });
+      tiles.failures++;
+    }
+  });
+  await page.goto("/admin/consistency");
+  await page.getByRole("button", { name: "#1" }).click();
+  const canvas = page.locator(".maplibregl-canvas").first();
+  await expect(canvas).toBeVisible();
+  return { canvas, tiles, transitions, individualWarnings: () => individualWarnings };
+}
+
+test("바탕지도 첫 화면 전체가 인증 거절이면 load 뒤에도 인증 안내를 유지한다", async ({ page }) => {
+  const { tiles, transitions } = await openSampleMap(page, 403);
+  // 표본 마커는 SDK의 첫 load 이후에만 마운트된다.
+  await expect(page.locator(".maplibregl-marker").first()).toBeVisible();
+  expect(tiles.failures).toBeGreaterThan(1);
+  expect(tiles.successes).toBe(0);
+  await expect(page.getByText("VWorld 인증키 또는 도메인 설정을 확인하세요")).toBeVisible();
+  expect(transitions).toEqual([]);
+});
+
+for (const status of [401, 403]) {
+  test(`바탕지도 첫 타일만 ${status}이면 이동 없이 최초 로드에서 인증 안내가 사라진다`, async ({ page }) => {
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => { resume = resolve; });
+    const { tiles, transitions, individualWarnings } = await openSampleMap(page, status, pending);
+    const notice = page.getByText("VWorld 인증키 또는 도메인 설정을 확인하세요");
+    try {
+      await expect(notice).toBeVisible();
+      await expect(page.locator(".maplibregl-marker")).toHaveCount(0);
+    } finally {
+      tiles.status = 200;
+      resume();
+    }
+    await expect(page.locator(".maplibregl-marker").first()).toBeVisible();
+    expect(tiles.failures).toBe(1);
+    expect(tiles.successes).toBeGreaterThan(0);
+    await expect(notice).toHaveCount(0);
+    expect(transitions).toEqual([]);
+    expect(individualWarnings()).toBe(0);
+  });
+
+  test(`바탕지도 ${status} 뒤 정상 타일을 받으면 같은 지도에서 인증 안내가 사라진다`, async ({ page }) => {
+    const { canvas, tiles, transitions, individualWarnings } = await openSampleMap(page, 200);
+    await expect.poll(() => tiles.successes).toBeGreaterThan(5);
+    const notice = page.getByText("VWorld 인증키 또는 도메인 설정을 확인하세요");
+    // 중앙 표본 마커와 모서리의 지도 조작부를 피한다.
+    await canvas.hover({ position: { x: 100, y: 140 } });
+    tiles.status = status;
+    await page.mouse.wheel(0, 480);
+    await expect(notice).toBeVisible();
+    await expect.poll(() => tiles.failures).toBeGreaterThan(2);
+    const before = tiles.successes;
+    tiles.status = 200;
+    await page.mouse.wheel(0, 480);
+    await expect.poll(() => tiles.successes).toBeGreaterThan(before + 2);
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByText("분류 C4")).toBeVisible();
+    expect(transitions).toEqual([]);
+    expect(individualWarnings()).toBe(0);
+  });
+}
+
+test("바탕지도 500이 반복되면 장애와 복구를 한 번씩만 기록한다", async ({ page }) => {
+  const { tiles, transitions, individualWarnings } = await openSampleMap(page, 500);
+  const banner = page.locator('[data-slot="basemap-notice"]');
+  await expect(banner).toHaveCount(1);
+  expect(tiles.failures).toBeGreaterThanOrEqual(6);
+  tiles.status = 200;
+  await banner.getByRole("button", { name: "바탕지도 다시 불러오기" }).click();
+  await expect.poll(() => tiles.successes).toBeGreaterThanOrEqual(3);
+  await expect(banner).toHaveCount(0);
+  expect(transitions).toEqual(["[VWorldMap] basemap degraded", "[VWorldMap] basemap ok"]);
+  expect(individualWarnings()).toBe(0);
+});

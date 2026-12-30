@@ -1,19 +1,35 @@
-import { act, render, screen } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CoordinateMap } from "@/components/vworld/CoordinateMap";
 
+type TileEvent = {
+  sourceId?: string;
+  source?: { type: string; tiles: string[] };
+  tile?: { state: string; aborted?: boolean };
+};
 type MapEvents = {
-  onError: (event: { error: Error; sourceId: string }) => void;
+  children: ReactNode;
+  onError: (event: TileEvent & { error: Error; target: unknown }) => void;
   onLoad: () => void;
   onBasemapStatus: (event: { status: "ok" | "degraded"; retry: () => void; since: number; failures: number }) => void;
   errorFallback?: unknown;
   loadTimeoutMs?: number;
 };
 
-const map = vi.hoisted(() => vi.fn<(props: MapEvents) => null>(() => null));
+// 첫 load 전에는 실제 SDK처럼 지도 자식이 마운트되지 않는다.
+const map = vi.hoisted(() => vi.fn<(_props: MapEvents) => null>(() => null));
+const { TestMap, sourceEvents } = vi.hoisted(() => {
+  type Listener = (event: TileEvent) => void;
+  class TestMap {
+    listeners = new Set<Listener>();
+    on = vi.fn((_type: string, listener: Listener) => this.listeners.add(listener));
+    off = vi.fn((_type: string, listener: Listener) => this.listeners.delete(listener));
+  }
+  return { TestMap, sourceEvents: new TestMap() };
+});
 
-vi.mock("maplibre-gl", () => ({ setWorkerUrl: vi.fn() }));
+vi.mock("maplibre-gl", () => ({ Map: TestMap, setWorkerUrl: vi.fn() }));
 vi.mock("@kor-travel/ui/map-engine", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@kor-travel/ui/map-engine")>()),
   useVWorldKey: () => ({ apiKey: "fixture", configured: true, loading: false })
@@ -21,22 +37,39 @@ vi.mock("@kor-travel/ui/map-engine", async (importOriginal) => ({
 vi.mock("@/lib/vworld", () => ({
   VWorldMap: map,
   getVWorldMaxZoom: () => 19,
-  isVWorldTileError: ({ sourceId }: { sourceId: string }) => sourceId === "tile"
+  getVWorldStyle: (_key: string, layer: string) => ({
+    sources: {
+      "vworld-base": { type: "raster", tiles: [layer] },
+      ...(layer === "Hybrid" ? { "vworld-satellite": { type: "raster", tiles: ["Satellite"] } } : {})
+    }
+  }),
+  isVWorldTileError: ({ sourceId }: TileEvent) => sourceId?.startsWith("vworld"),
+  useMap: () => sourceEvents,
+  useMapLoaded: () => false
 }));
 
-function setup() {
+function tile(sourceId = "vworld-base", template = "Base", state = "loaded") {
+  return { sourceId, source: { type: "raster", tiles: [template] }, tile: { state } };
+}
+
+function setup(layer: "Base" | "Hybrid" = "Base") {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  render(<CoordinateMap point={null} />);
+  const { unmount } = render(<CoordinateMap point={null} layerType={layer} />);
   const { onError, onLoad } = map.mock.calls[0][0];
-  function fail(status: number, message = "원본 메시지", sourceId = "tile") {
+  function fail(status: number, message = "원본 메시지", event: TileEvent = tile("vworld-base", layer, "errored")) {
     const error = Object.assign(new Error(message), { status, url: "원본 주소", statusText: "원본 상태" });
-    act(() => onError({ error, sourceId }));
+    act(() => onError({ error, target: sourceEvents, ...event }));
   }
-  return { warn, fail, load: () => act(onLoad) };
+  function data(event: TileEvent) {
+    expect(sourceEvents.listeners.size).toBeGreaterThan(0);
+    act(() => { for (const listener of sourceEvents.listeners) listener(event); });
+  }
+  return { warn, fail, data, load: () => act(onLoad), unmount };
 }
 
 afterEach(() => {
-  map.mockClear();
+  sourceEvents.listeners.clear();
+  vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
@@ -44,7 +77,8 @@ it("타일 한 건과 취소를 장애로 오인하지 않고 엔진의 감지�
   const { fail, warn } = setup();
   fail(500, "AbortError");
   expect(warn).not.toHaveBeenCalled();
-  fail(500);
+  for (let i = 0; i < 10; i++) fail(500);
+  expect(warn).not.toHaveBeenCalled();
   expect(screen.queryByRole("status")).toBeNull();
   const { onBasemapStatus } = map.mock.calls[0][0];
   const event = { since: 1, failures: 8, retry: vi.fn() };
@@ -55,15 +89,75 @@ it("타일 한 건과 취소를 장애로 오인하지 않고 엔진의 감지�
   expect(screen.getByRole("combobox", { name: "바탕지도" })).toHaveValue("Base");
 });
 
-it.each([401, 403])("로드 이후에도 %i 인증 오류를 알리고 원본 오류를 노출하지 않는다", status => {
-  const { fail, load, warn } = setup();
-  load();
+it.each([401, 403])("첫 load 전에 %i 거절 다음 같은 소스가 복구되면 안내와 구독을 지운다", status => {
+  const { fail, data, load } = setup();
   fail(status);
-  expect(JSON.stringify(warn.mock.calls)).not.toContain("원본");
-  expect(screen.getByRole("status")).toHaveTextContent("VWorld 인증키 또는 도메인 설정을 확인하세요");
-  expect(screen.queryByText(/원본/)).toBeNull();
+  fail(status);
+  expect(sourceEvents.on).toHaveBeenCalledOnce();
+  expect(screen.getByRole("status")).toHaveTextContent("인증키");
+  data(tile());
+  expect(sourceEvents.listeners.size).toBe(0);
   load();
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("전량 거절 뒤 load만으로 지우지 않고 레이어 교체와 지도 해제 때 구독을 정리한다", () => {
+  const { fail, load, unmount } = setup();
+  fail(403);
+  load();
+  expect(screen.getByRole("status")).toHaveTextContent("인증키");
+  expect(sourceEvents.listeners.size).toBe(1);
+  fireEvent.change(screen.getByRole("combobox", { name: "바탕지도" }), { target: { value: "Satellite" } });
+  expect(sourceEvents.listeners.size).toBe(0);
+  expect(screen.queryByRole("status")).toBeNull();
+  const { onError } = map.mock.calls.at(-1)![0];
+  const error = Object.assign(new Error("거절"), { status: 401 });
+  act(() => onError({ error, target: sourceEvents, ...tile("vworld-base", "Satellite", "errored") }));
+  expect(sourceEvents.listeners.size).toBe(1);
+  unmount();
+  expect(sourceEvents.listeners.size).toBe(0);
+});
+
+it.each([401, 403])("로드 이후에도 %i 인증 오류를 알리고 원본 오류를 노출하지 않는다", status => {
+  const { fail, load, data, warn, unmount } = setup();
+  load();
+  fail(status);
+  expect(warn).not.toHaveBeenCalled();
+  expect(screen.getByRole("status")).toHaveTextContent("VWorld 인증키 또는 도메인 설정을 확인하세요");
+  expect(screen.queryByText(/원본/)).toBeNull();
+  data(tile("overlay"));
+  data(tile("vworld-base", "old"));
+  data(tile("vworld-base", "Base", "errored"));
+  data({ ...tile(), tile: { state: "loaded", aborted: true } });
+  expect(screen.getByRole("status")).toHaveTextContent("인증키");
+  data(tile());
+  expect(screen.queryByRole("status")).toBeNull();
+  unmount();
+  expect(sourceEvents.off).toHaveBeenCalledWith("sourcedata", sourceEvents.on.mock.calls[0][1]);
+});
+
+it("서로 다른 위성·지명 소스는 실패한 쪽이 복구될 때까지 안내를 유지한다", () => {
+  const { fail, load, data } = setup("Hybrid");
+  load();
+  fail(403);
+  data(tile("vworld-satellite", "Satellite"));
+  expect(screen.getByRole("status")).toHaveTextContent("인증키");
+  fail(401, "위성", tile("vworld-satellite", "Satellite", "errored"));
+  data(tile("vworld-base", "Hybrid"));
+  expect(screen.getByRole("status")).toHaveTextContent("인증키");
+  data(tile("vworld-satellite", "Satellite"));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("오버레이·교체된 타일·취소 오류는 로딩 실패나 인증 오류가 아니다", () => {
+  const { fail, load, warn } = setup();
+  load();
+  fail(403, "overlay", tile("custom"));
+  fail(500, "geometry", { sourceId: "geometry" });
+  fail(401, "old", tile("vworld-base", "old"));
+  fail(401, "AbortError");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(warn).not.toHaveBeenCalled();
 });
 
 it("404만으로는 안내를 띄우지 않고 load 뒤 지도 자체 오류는 별도로 표시한다", () => {
@@ -71,10 +165,10 @@ it("404만으로는 안내를 띄우지 않고 load 뒤 지도 자체 오류는 
   for (let i = 0; i < 12; i++) fail(404);
   expect(screen.queryByText(/로딩이 지연/)).toBeNull();
   // load 전 지도 자체 오류는 엔진이 분류해 errorFallback 판으로 보인다 — 겹침 안내를 따로 띄우지 않는다.
-  fail(500, "지도 초기화", "style");
+  fail(500, "지도 초기화", {});
   expect(screen.queryByText("지도 로딩 실패")).toBeNull();
   load();
-  fail(500, "실행 중 오류", "style");
+  fail(500, "실행 중 오류", {});
   expect(screen.getByText("지도 로딩 실패")).toBeInTheDocument();
   load();
   expect(screen.queryByText("지도 로딩 실패")).toBeNull();
