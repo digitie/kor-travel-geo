@@ -61,7 +61,7 @@ async def require_public_api_key(
         default=None,
         alias=PUBLIC_API_KEY_QUERY_PARAM,
         description=(
-            "브라우저/VWorld 호환 공개 API 인증키(v1 GET 전용). 서버 간 호출은 X-KTG-API-Key를 사용한다."
+            "브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다."
         ),
     ),
     _header_key_contract: _KeyContract | None = Header(
