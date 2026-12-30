@@ -52,7 +52,9 @@ _PUBLIC: list[dict[str, list[str]]] = [{"KtgApiKey": []}, {"KtgApiKeyQuery": []}
 def _requirement(path: str) -> list[dict[str, list[str]]]:
     if path.startswith(("/v1/admin/", "/v1/ops/")):
         return [_ADMIN]
-    if path.startswith(("/v1/address/", "/v2/")):
+    if path.startswith("/v2/"):
+        return [{"KtgApiKey": []}, _ADMIN]
+    if path.startswith("/v1/address/"):
         return _PUBLIC
     return []
 
@@ -63,4 +65,10 @@ def declare_security(schema: dict[str, Any]) -> None:
     for path, item in schema.get("paths", {}).items():
         for method in _METHODS:
             if method in item:
-                item[method]["security"] = _requirement(path)
+                operation = item[method]
+                operation["security"] = _requirement(path)
+                if path.startswith("/v2/") and "parameters" in operation:
+                    operation["parameters"] = [
+                        p for p in operation["parameters"]
+                        if p.get("in") != "query" or p.get("name") != PUBLIC_API_KEY_QUERY_PARAM
+                    ]
