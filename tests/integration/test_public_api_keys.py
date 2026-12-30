@@ -96,7 +96,7 @@ class _Api:
     async def admin(self, method: str, path: str = PATH, **kwargs: Any) -> httpx.Response:
         return await self.call(method, path, peer="127.0.0.1", **{"headers": ADMIN, **kwargs})
 
-    async def lookup(self, key: str, *, header: bool = False) -> int:
+    async def lookup(self, key: str, *, header: bool) -> int:
         carried = {"headers": {"X-KTG-API-Key": key}} if header else {"params": {"key": key}}
         body = {"query": "서울시청"}
         response = await self.call(
@@ -108,7 +108,9 @@ class _Api:
 async def test_issue_change_revoke_and_usage(engine: AsyncEngine) -> None:
     api = _Api(engine)
     assert await api.keys.refresh()
-    assert await api.lookup(DEFAULT) == 200
+    # v2 본문 조회는 발급 여부와 관계없이 주소의 키를 거부한다.
+    assert await api.lookup(DEFAULT, header=False) == 403
+    assert await api.lookup(DEFAULT, header=True) == 200
 
     body = {"label": "연동 앱", "per_minute": None, "per_day": 2}
     issued = await api.admin("POST", json=body)
@@ -117,8 +119,8 @@ async def test_issue_change_revoke_and_usage(engine: AsyncEngine) -> None:
     assert (item["created_by"], item["sites"], item["per_day"]) == ("ops-admin", [], 2)
 
     # 첫 키를 발급하면 기본 키는 막힌다. 새 키는 헤더로만 받는다.
-    assert await api.lookup(DEFAULT) == 401
-    assert await api.lookup(key) == 403
+    assert await api.lookup(DEFAULT, header=True) == 401
+    assert await api.lookup(key, header=False) == 403
     assert [await api.lookup(key, header=True) for _ in range(3)] == [200, 200, 429]
 
     path = f"{PATH}/{item['id']}"
@@ -255,7 +257,10 @@ async def test_migration_keeps_issued_keys_and_refuses_to_drop_limits(engine: As
 
     api = _Api(engine)
     assert await api.keys.refresh()
-    assert (await api.lookup(OLD), await api.lookup(OLD, header=True)) == (200, 200)
+    # 이관한 키도 헤더로만 쓸 수 있고 기본 키를 대체한다.
+    assert await api.lookup(OLD, header=False) == 403
+    assert await api.lookup(OLD, header=True) == 200
+    assert await api.lookup(DEFAULT, header=True) == 401
 
     # 제한이 있는 키를 옛 이미지가 제한 없이 받지 않게 멈춘다.
     row = (await api.admin("GET")).json()[0]
