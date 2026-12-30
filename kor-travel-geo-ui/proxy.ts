@@ -14,10 +14,16 @@ import { PATHNAME_HEADER } from "@/lib/session-headers";
 const PUBLIC_PATHS = new Set(["/login", "/api/metrics"]);
 const PUBLIC_PATH_PREFIXES = ["/api/auth/", "/_next/", "/favicon.ico"];
 
-const gate = createAdminPageGate({
+const gateOptions = {
   session: adminAuthOptions.session,
   origin: adminAuthOptions.origin,
   sanitizeNext: sanitizeLocalPath
+};
+const gate = createAdminPageGate(gateOptions);
+// 브라우저 전용 보고는 route에 도달하기 전에도 Origin이 없으면 세션을 읽지 않는다.
+const rolesReportGate = createAdminPageGate({
+  ...gateOptions,
+  origin: () => ({ ...gateOptions.origin(), allowMissingOrigin: false })
 });
 
 export async function proxy(request: NextRequest) {
@@ -26,8 +32,16 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const refused = await gate(request);
-  if (refused) return refused;
+  const rolesReport = request.method === "POST" && pathname === "/api/metrics/admin-roles-issues";
+  const refused = await (rolesReport ? rolesReportGate : gate)(request);
+  if (refused) {
+    if (!rolesReport) return refused;
+    // 공용 보고 처리기와 같은 빈 응답을 돌려주고 장애 시 재시도 정보는 유지한다.
+    const headers = new Headers({ "cache-control": "no-store" });
+    const retryAfter = refused.headers.get("retry-after");
+    if (retryAfter) headers.set("retry-after", retryAfter);
+    return new Response(null, { status: refused.status, headers });
+  }
   // Pass the requested path down to the Node-side guard (`lib/session-guard.ts`), which
   // re-checks revocation and needs somewhere to send the operator back to. `headers()` has
   // no reliable pathname in the App Router, so the middleware supplies it. A spoofed value

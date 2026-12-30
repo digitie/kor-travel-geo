@@ -147,16 +147,88 @@ test.describe("백업/복원 콘솔 /admin/backups", () => {
     await createRequest;
   });
 
-  test("artifact 목록 검색으로 행을 필터링한다 (VirtualTable)", async ({ page }) => {
+  test("백업 이력 표에서 일치하지 않는 검색을 지우면 행과 집계가 돌아온다", async ({ page }) => {
     await mockBackupsApi(page);
     await page.goto("/admin/backups");
     await page.getByRole("tab", { name: "백업" }).click();
     await expect(page.getByText("kor_travel_geo-20260616.tar.zst")).toBeVisible();
 
+    const count = page.locator(".vtable-count");
+    await expect(count).toHaveText("1 / 1");
     await page.getByLabel("목록 검색").fill("nomatch-xyz");
+    await expect(count).toHaveText("0 / 1");
+    await expect(page.getByText("백업본이 없습니다.", { exact: true })).toBeVisible();
     await expect(page.getByText("kor_travel_geo-20260616.tar.zst")).toHaveCount(0);
-    await page.getByLabel("목록 검색").fill("20260616");
+    await page.getByLabel("목록 검색").clear();
+    await expect(count).toHaveText("1 / 1");
+    await expect(page.getByText("백업본이 없습니다.", { exact: true })).toHaveCount(0);
     await expect(page.getByText("kor_travel_geo-20260616.tar.zst")).toBeVisible();
+  });
+
+  test("모바일에서 검색한 백업만 삭제하고 실패 후에는 확인을 다시 받는다", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockBackupsApi(page);
+    const other = {
+      ...ARTIFACTS[0],
+      artifact_id: "art-other",
+      display_name: "kor_travel_geo-20260617.tar.zst",
+      download_url: null
+    };
+    const writes: string[] = [];
+    let removed = false;
+    await page.route("**/api/proxy/v1/admin/backups**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "GET" && path.endsWith("/admin/backups")) {
+        return route.fulfill(jsonRoute(removed ? ARTIFACTS : [...ARTIFACTS, other]));
+      }
+      if (!path.endsWith("/delete")) return route.fallback();
+      writes.push(request.method() + " " + path);
+      if (writes.length === 1) {
+        return route.fulfill({ status: 503, json: { detail: "잠시 뒤 다시 시도하세요." } });
+      }
+      removed = true;
+      return route.fulfill(jsonRoute({ ...other, state: "deleted" }));
+    });
+
+    await page.goto("/admin/backups");
+    await page.getByRole("tab", { name: "백업" }).click();
+    const search = page.getByLabel("목록 검색");
+    const target = page.getByTestId("backup-row-art-other");
+    const kept = page.getByTestId("backup-row-art-available");
+    await expect(kept).toBeVisible();
+    await search.fill("GEO-20260617");
+    await expect(kept).toHaveCount(0);
+    await expect(target.getByRole("link", { name: "다운로드" })).toHaveCount(0);
+    const trigger = target.getByRole("button", { name: "삭제", exact: true });
+    const dialog = page.getByRole("alertdialog", { name: "백업본을 삭제할까요?" });
+    const confirm = dialog.getByRole("button", { name: "삭제", exact: true });
+    await trigger.click();
+    await expect(dialog).toContainText(other.display_name);
+    await expect(confirm).toBeInViewport({ ratio: 0.95 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(writes).toEqual([]);
+
+    await trigger.press("Enter");
+    await confirm.click();
+    await expect(page.getByText("백업본 삭제 실패", { exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(target).toBeVisible();
+    await expect(search).toHaveValue("GEO-20260617");
+    const expected = "POST /api/proxy/v1/admin/backups/art-other/delete";
+    expect(writes).toEqual([expected]);
+
+    await trigger.click();
+    await expect(dialog).toContainText(other.display_name);
+    await confirm.click();
+    await expect(target).toHaveCount(0);
+    await search.clear();
+    await expect(kept).toBeVisible();
+    await expect(target).toHaveCount(0);
+    await expect(page.locator(".vtable-count")).toHaveText("1 / 1");
+    expect(writes).toEqual([expected, expected]);
   });
 
   test("artifact 삭제: 확인 다이얼로그를 거쳐야 삭제 요청을 보낸다", async ({ page }) => {

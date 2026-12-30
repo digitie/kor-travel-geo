@@ -211,8 +211,16 @@ test.describe("파일 관리 /admin/files (T-283)", () => {
     await expect(dialog.getByRole("link", { name: "RustFS 정합성으로 이동" })).toBeVisible();
   });
 
-  test("목록 오류 시 재시도 가능한 경고를 보여 준다", async ({ page }) => {
+  test("임시 파일 목록을 다시 읽지 못해도 필터를 보존하고 키보드로 복구한다", async ({ page }) => {
+    const temporary = page.getByRole("checkbox", { name: "임시/정리 대상만" });
+    const table = page.getByRole("table", { name: "파일 인벤토리 목록" });
+    await expect(table.getByText("도로명주소 한글 전체분")).toBeVisible();
+    await temporary.check();
+    await expect(table.getByText("도로명주소 한글 전체분")).toHaveCount(0);
+    await expect(table.getByText("sources/tmp/unknown.zip")).toBeVisible();
+    let failing = true;
     await page.route("**/api/proxy/v1/admin/storage/files**", async (route) => {
+      if (!failing) return route.fallback();
       await route.fulfill({
         status: 500,
         contentType: "application/json",
@@ -220,7 +228,19 @@ test.describe("파일 관리 /admin/files (T-283)", () => {
       });
     });
     await page.getByRole("button", { name: "새로고침" }).click();
-    await expect(page.getByRole("alert").getByText("파일 목록을 불러오지 못했습니다")).toBeVisible();
-    await expect(page.getByRole("button", { name: "다시 시도" })).toBeVisible();
+    const alert = page.getByRole("alert").filter({ hasText: "파일 목록을 불러오지 못했습니다" });
+    await expect(alert).toBeVisible({ timeout: 15_000 });
+    await expect(temporary).toBeChecked();
+    await expect(table).toHaveCount(0);
+    failing = false;
+    const retry = alert.getByRole("button", { name: "다시 시도" });
+    await retry.press("Enter");
+    await expect(alert).toHaveCount(0);
+    await expect(temporary).toBeChecked();
+    await expect(table.getByText("sources/tmp/unknown.zip")).toBeVisible();
+    await expect(table.getByText("도로명주소 한글 전체분")).toHaveCount(0);
+    expect(requestedUrls.at(-1)).toContain("temporary_only=true");
+    await temporary.uncheck();
+    await expect(table.getByText("도로명주소 한글 전체분")).toBeVisible();
   });
 });
