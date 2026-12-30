@@ -9986,7 +9986,7 @@ export interface operations {
                 fallback?: "off" | "local_only" | "api";
                 sig_cd?: string | null;
                 bjd_cd?: string | null;
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
+                /** @description 브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다. */
                 key?: string | null;
             };
             header?: {
@@ -10036,7 +10036,7 @@ export interface operations {
                 kind?: "PO" | "PG" | "ALL";
                 page?: number;
                 size?: number;
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
+                /** @description 브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다. */
                 key?: string | null;
             };
             header?: {
@@ -10089,7 +10089,7 @@ export interface operations {
                 radius_m?: number | null;
                 sig_cd?: string | null;
                 bjd_cd?: string | null;
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
+                /** @description 브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다. */
                 key?: string | null;
             };
             header?: {
@@ -10139,7 +10139,7 @@ export interface operations {
                 size?: number;
                 sig_cd?: string | null;
                 bjd_cd?: string | null;
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
+                /** @description 브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다. */
                 key?: string | null;
             };
             header?: {
@@ -10188,7 +10188,7 @@ export interface operations {
                 y?: number | null;
                 bd_mgt_sn?: string | null;
                 include_bulk?: boolean;
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
+                /** @description 브라우저 전용(v1 GET). 서버는 X-KTG-API-Key 헤더를 사용한다. */
                 key?: string | null;
             };
             header?: {
@@ -14866,10 +14866,7 @@ export interface operations {
     };
     dataset_history_v2_dataset_history_post: {
         parameters: {
-            query?: {
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
-                key?: string | null;
-            };
+            query?: never;
             header?: {
                 /** @description 서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다. */
                 "X-KTG-API-Key"?: string | null;
@@ -14914,10 +14911,7 @@ export interface operations {
     };
     dataset_version_v2_dataset_version_post: {
         parameters: {
-            query?: {
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
-                key?: string | null;
-            };
+            query?: never;
             header?: {
                 /** @description 서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다. */
                 "X-KTG-API-Key"?: string | null;
@@ -14962,10 +14956,7 @@ export interface operations {
     };
     geocode_v2_v2_geocode_post: {
         parameters: {
-            query?: {
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
-                key?: string | null;
-            };
+            query?: never;
             header?: {
                 /** @description 서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다. */
                 "X-KTG-API-Key"?: string | null;
@@ -15010,10 +15001,7 @@ export interface operations {
     };
     regions_within_radius_v2_v2_regions_within_radius_post: {
         parameters: {
-            query?: {
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
-                key?: string | null;
-            };
+            query?: never;
             header?: {
                 /** @description 서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다. */
                 "X-KTG-API-Key"?: string | null;
@@ -15058,10 +15046,7 @@ export interface operations {
     };
     reverse_v2_v2_reverse_post: {
         parameters: {
-            query?: {
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
-                key?: string | null;
-            };
+            query?: never;
             header?: {
                 /** @description 서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다. */
                 "X-KTG-API-Key"?: string | null;
@@ -15106,10 +15091,7 @@ export interface operations {
     };
     search_v2_v2_search_post: {
         parameters: {
-            query?: {
-                /** @description 브라우저/VWorld 호환 공개 API 인증키. 서버 간 호출은 X-KTG-API-Key를 사용한다. */
-                key?: string | null;
-            };
+            query?: never;
             header?: {
                 /** @description 서버 간 공개 API 인증키. 관리자 권한을 부여하지 않는다. */
                 "X-KTG-API-Key"?: string | null;
